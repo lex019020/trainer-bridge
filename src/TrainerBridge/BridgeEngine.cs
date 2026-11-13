@@ -319,8 +319,14 @@ sealed class BridgeEngine : IAsyncDisposable
 
             switch (_mode)
             {
+                case AppMode.Idle when _dircon?.ClientCount > 0:
+                    // MyWhoosh is connected but sends nothing (after a workout, before the first command):
+                    // ride on the flat with the virtual gears until it sends its own target.
+                    _sim = SimParams.Flat;
+                    desired = SimCommand(dt);
+                    break;
                 case AppMode.Idle:
-                    desired = null; // trainer released until MyWhoosh sends a command
+                    desired = null; // no MyWhoosh: the trainer is released
                     _targetW = 0;
                     break;
                 case AppMode.Erg:
@@ -413,6 +419,7 @@ sealed class BridgeEngine : IAsyncDisposable
                 AppMode.Erg => ("ERG", _ergIntensity == 100 ? $"цель {_targetW} W" : $"{_ergIntensity} %  цель {_targetW} W"),
                 AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {(_lowCadence ? "крутите" : $"{_targetW} W")}"),
                 AppMode.Resistance => ("RES", $"сопр. {_resistance:0.0}"),
+                _ when _dircon?.ClientCount > 0 => ("SIM", $"ровно  {(_lowCadence ? "крутите" : $"{_targetW} W")}"),
                 _ => ("—", "станок свободен"),
             };
             string? warn = StartError
