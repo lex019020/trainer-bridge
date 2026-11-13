@@ -17,6 +17,7 @@ sealed class ClickClient : BleLink
     Dictionary<Guid, GattCharacteristic> _ch = new();
     CancellationTokenSource? _keepAliveCts;
     uint? _lastMap;
+    int _getPage;
 
     public ClickClient(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, bool verbose)
         : base("click", address, waitForAdvertisement: true)
@@ -108,7 +109,11 @@ sealed class ClickClient : BleLink
                         case ClickKeepAlive.Handshake when _ch.TryGetValue(ZwiftClick.SyncRx, out var rx):
                             await WriteAsync(rx, ZwiftClick.Handshake, cts.Token); break;
                         case ClickKeepAlive.Get when _ch.TryGetValue(ZwiftClick.SyncRx, out var rx2):
-                            await WriteAsync(rx2, [0x00, 0x08, 0x00], cts.Token); break;
+                            // read-only GET of a data page (cycles through page ids), plus the battery level
+                            byte page = (byte)(_getPage++ % 8);
+                            await WriteAsync(rx2, [0x00, 0x08, page], cts.Token);
+                            await ReadBatteryAsync(dev, cts.Token);
+                            break;
                         case ClickKeepAlive.BatteryRead:
                             await ReadBatteryAsync(dev, cts.Token); break;
                     }
