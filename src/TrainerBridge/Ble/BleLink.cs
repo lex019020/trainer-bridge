@@ -17,8 +17,10 @@ abstract class BleLink : IAsyncDisposable
     BluetoothLEDevice? _dev;
     GattSession? _session;
     TaskCompletionSource<string> _lost = NewLost();
+    readonly SemaphoreSlim _setupLock = new(1, 1);
     int _ready;
     int _generation;
+    bool _droppedWhileReady;
 
     protected BleLink(string label, string address, bool waitForAdvertisement)
     {
@@ -68,7 +70,10 @@ abstract class BleLink : IAsyncDisposable
         }
         catch (Exception ex) { Log.Warn($"{Label}: GattSession: {ex.Message}"); }
         Log.Info($"{Label}: {_dev.Name} [{FormatAddress(_address)}] status {_dev.ConnectionStatus}");
-        if (!await SetupAsync(_dev, ct)) return false;
+        await _setupLock.WaitAsync(ct);
+        try { if (!await SetupAsync(_dev, ct)) return false; }
+        finally { _setupLock.Release(); }
+        _droppedWhileReady = false;
         Volatile.Write(ref _ready, 1);
         ReadyChanged?.Invoke(true);
         await OnReadyAsync(ct);
@@ -79,13 +84,36 @@ abstract class BleLink : IAsyncDisposable
     {
         var status = sender.ConnectionStatus;
         Log.Info($"{Label}: connection {status}");
-        if (status != BluetoothConnectionStatus.Disconnected) return;
         int gen = Volatile.Read(ref _generation);
+        if (status == BluetoothConnectionStatus.Connected)
+        {
+            // Windows restored the link by itself, but an unbonded device forgets its subscriptions: set up again.
+            if (_droppedWhileReady && IsReady) _ = Task.Run(() => ResetupAsync(sender, gen));
+            return;
+        }
+        if (IsReady) _droppedWhileReady = true;
         _ = Task.Delay(DisconnectGrace).ContinueWith(_ =>
         {
             if (gen == Volatile.Read(ref _generation) && _dev?.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
                 SignalLost($"disconnected for {DisconnectGrace.TotalSeconds:0} s");
         }, TaskScheduler.Default);
+    }
+
+    async Task ResetupAsync(BluetoothLEDevice dev, int gen)
+    {
+        await _setupLock.WaitAsync();
+        try
+        {
+            if (gen != Volatile.Read(ref _generation) || !IsReady) return;
+            _droppedWhileReady = false;
+            Log.Info($"{Label}: link restored, subscribing again");
+            await TeardownAsync(final: false);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            if (!await SetupAsync(dev, cts.Token)) { SignalLost("set-up after reconnect failed"); return; }
+            await OnReadyAsync(cts.Token);
+        }
+        catch (Exception ex) { Log.Warn($"{Label}: set-up after reconnect: {ex.Message}"); SignalLost("set-up after reconnect failed"); }
+        finally { _setupLock.Release(); }
     }
 
     /// <summary>Keeps the device connected until cancelled.</summary>
@@ -103,6 +131,7 @@ abstract class BleLink : IAsyncDisposable
                     var reason = await WaitLostAsync(ct);
                     Log.Warn($"{Label}: link lost ({reason}), reconnecting");
                 }
+                else if (_waitForAdvertisement) delay = TimeSpan.FromMilliseconds(300); // retry while it still advertises
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex) { Log.Error($"{Label}: connect failed", ex); }
@@ -127,10 +156,21 @@ abstract class BleLink : IAsyncDisposable
     {
         Interlocked.Increment(ref _generation);
         if (Interlocked.Exchange(ref _ready, 0) == 1) ReadyChanged?.Invoke(false);
+        await _setupLock.WaitAsync();
         try { await TeardownAsync(final); } catch (Exception ex) { Log.Warn($"{Label}: teardown: {ex.Message}"); }
+        finally { _setupLock.Release(); }
         if (_dev is not null) _dev.ConnectionStatusChanged -= OnConnectionStatusChanged;
+        // Stop Windows from reconnecting the old session in the background: when a sleeping Click woke up, that
+        // stale session raced with the new one and the first connection attempt failed.
+        try { if (_session is not null) _session.MaintainConnection = false; } catch { }
         _session?.Dispose(); _session = null;
         _dev?.Dispose(); _dev = null;
+        if (!final)
+        {
+            // Release WinRT objects (characteristics) of the old connection now rather than at some later GC.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
     }
 
     public virtual async ValueTask DisposeAsync() => await DropAsync(final: true);

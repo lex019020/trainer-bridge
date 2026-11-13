@@ -88,6 +88,7 @@ static class Tests
         int every = int.TryParse(Option(a, "--every"), out var e) ? e : cfg.ClickKeepAliveSeconds;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         Console.CancelKeyPress += (_, ev) => { ev.Cancel = true; cts.Cancel(); };
+        AdvertisementHub.Verbose = true;
         await using var click = new ClickClient(cfg.ClickAddress, ka, every, verbose: true);
         var start = DateTime.UtcNow;
         click.Pressed += b => Log.Info($">>> PRESSED {b} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");

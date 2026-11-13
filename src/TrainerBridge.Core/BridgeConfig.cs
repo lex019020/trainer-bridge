@@ -53,6 +53,10 @@ public sealed class BridgeConfig
     /// <summary>Largest change of the computed target per second, W.</summary>
     public double MaxPowerRateWps { get; set; } = 250;
 
+    /// <summary>
+    /// Tried live: neither repeating the handshake nor GET page requests nor battery reads keep the right puck on;
+    /// it switches off 66 s after the last press whatever the host sends. Kept for experiments.
+    /// </summary>
     public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.None;
     public int ClickKeepAliveSeconds { get; set; } = 20;
 
@@ -65,14 +69,17 @@ public sealed class BridgeConfig
     public string DeviceName { get; set; } = "Trainer Bridge";
     /// <summary>DirCon serial number (digits only: MyWhoosh parses it as a number).</summary>
     public string SerialNumber { get; set; } = "202611130";
-    /// <summary>Also put the FTMS control point reply into the DirCon write response (qdomyos-zwift style).</summary>
-    public bool ReplyInWriteResponse { get; set; } = false;
+    /// <summary>
+    /// Also put the FTMS control point reply into the DirCon write response (qdomyos-zwift style). MyWhoosh never
+    /// enables 2AD9 indications, so this is where it can see the reply.
+    /// </summary>
+    public bool ReplyInWriteResponse { get; set; } = true;
     /// <summary>Seconds without any MyWhoosh connection before the trainer is released.</summary>
     public int AppGoneSeconds { get; set; } = 5;
 
     public bool ShowOverlay { get; set; } = true;
     /// <summary>Overlay position: TopLeft, TopRight, BottomLeft, BottomRight.</summary>
-    public string OverlayCorner { get; set; } = "TopRight";
+    public string OverlayCorner { get; set; } = "BottomLeft";
 
     static readonly JsonSerializerOptions Json = new()
     {

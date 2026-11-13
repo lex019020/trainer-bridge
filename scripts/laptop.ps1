@@ -104,7 +104,7 @@ if ($Deploy) {
     Invoke-Scp @($zip, "${HostAlias}:trainer-bridge-deploy/")
     $startLine = if ($Start) { 'Start-Bridge' } else { '' }
     $code = Invoke-Remote @"
-`$wasRunning = [bool](Get-Bridge)
+if (Get-Bridge | Where-Object { `$_.CommandLine -match 'trainer-test|click-test|meter-test|dircon-probe' }) { throw 'A test command is running on the laptop; wait for it to finish' }
 Stop-Bridge
 New-Item -ItemType Directory -Force -Path `$AppDir | Out-Null
 Get-ChildItem `$AppDir | Remove-Item -Recurse -Force

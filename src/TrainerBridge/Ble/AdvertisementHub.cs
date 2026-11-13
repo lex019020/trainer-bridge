@@ -15,10 +15,13 @@ static class AdvertisementHub
     static readonly ConcurrentDictionary<ulong, TaskCompletionSource> Waiters = new();
     static BluetoothLEAdvertisementWatcher? _watcher;
 
+    /// <summary>Log advertisements of the devices being waited for (test commands).</summary>
+    public static bool Verbose { get; set; }
+
     public static async Task WaitSeenAsync(ulong address, string label, CancellationToken ct)
     {
         EnsureStarted();
-        if (LastSeen.TryGetValue(address, out var t) && DateTime.UtcNow - t < TimeSpan.FromSeconds(2)) return;
+        if (LastSeen.TryGetValue(address, out var t) && DateTime.UtcNow - t < TimeSpan.FromSeconds(4)) return;
         var tcs = Waiters.GetOrAdd(address, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         Log.Info($"{label}: waiting for it to wake up (advertising)");
         await tcs.Task.WaitAsync(ct);
@@ -33,6 +36,11 @@ static class AdvertisementHub
             _watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Passive };
             _watcher.Received += (_, e) =>
             {
+                if (Verbose && Waiters.ContainsKey(e.BluetoothAddress))
+                {
+                    var md = string.Join(" | ", e.Advertisement.ManufacturerData.Select(m => $"{m.CompanyId:X4}: {Log.Hex(m.Data.ToArray())}"));
+                    Log.Info($"advert {e.BluetoothAddress:X12} {e.AdvertisementType} rssi {e.RawSignalStrengthInDBm} name '{e.Advertisement.LocalName}' md [{md}]");
+                }
                 LastSeen[e.BluetoothAddress] = DateTime.UtcNow;
                 if (Waiters.TryRemove(e.BluetoothAddress, out var w)) w.TrySetResult();
             };

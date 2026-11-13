@@ -33,7 +33,24 @@ sealed class ClickClient : BleLink
 
     protected override async Task<bool> SetupAsync(BluetoothLEDevice dev, CancellationToken ct)
     {
-        _svc = await BleUtil.GetServiceAsync(dev, ZwiftClick.Service, ct) ?? await BleUtil.GetServiceAsync(dev, ZwiftClick.ServiceAlt, ct);
+        // A woken puck connects within a second; give up after 3 s and retry with a fresh device object
+        // (the next attempt starts at once while it is still advertising). Live: the first attempt after the puck
+        // wakes up often never connects, the next one does.
+        using (var quick = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            quick.CancelAfter(TimeSpan.FromSeconds(3));
+            try
+            {
+                _svc = await BleUtil.GetServiceAsync(dev, ZwiftClick.Service, quick.Token, rounds: 1);
+                if (_svc is null && dev.ConnectionStatus == BluetoothConnectionStatus.Connected)
+                    _svc = await BleUtil.GetServiceAsync(dev, ZwiftClick.ServiceAlt, quick.Token, rounds: 1);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                Log.Info("click: no connection within 3 s, retrying");
+                return false;
+            }
+        }
         if (_svc is null) return false;
         _ch = await BleUtil.GetCharacteristicsAsync(_svc, ct);
         if (!_ch.TryGetValue(ZwiftClick.Async, out var async) || !_ch.TryGetValue(ZwiftClick.SyncTx, out var tx) || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rx))

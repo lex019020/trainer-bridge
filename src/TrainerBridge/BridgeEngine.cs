@@ -102,7 +102,7 @@ sealed class BridgeEngine : IAsyncDisposable
             new VirtualCharacteristic(Uuids.SupportedResistanceRange, DirConProps.Read) { OnRead = () => Ftms.Range(0, 100, 1) },
             new VirtualCharacteristic(Uuids.SupportedPowerRange, DirConProps.Read) { OnRead = () => Ftms.Range(0, (short)_cfg.MaxPowerW, 1) },
             new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate) { OnWrite = OnControlPoint },
-            new VirtualCharacteristic(Uuids.FitnessMachineStatus, DirConProps.Notify));
+            new VirtualCharacteristic(Uuids.FitnessMachineStatus, DirConProps.Notify) { Quiet = true });
         var power = new VirtualService(Uuids.CyclingPowerService,
             new VirtualCharacteristic(Uuids.CyclingPowerMeasurement, DirConProps.Notify) { Quiet = true, OnSubscribed = PowerFrame },
             new VirtualCharacteristic(Uuids.CyclingPowerFeature, DirConProps.Read) { OnRead = () => [0x08, 0x00, 0x00, 0x00] }, // crank revolution data
@@ -122,6 +122,11 @@ sealed class BridgeEngine : IAsyncDisposable
             switch (op)
             {
                 case FtmsOp.RequestControl:
+                    // MyWhoosh sends it once per connection, and it reconnects whenever a ride or workout starts or
+                    // ends: forget the old target (an ERG target must not outlive its workout) until the next command.
+                    SetMode(AppMode.Idle);
+                    _sim = SimParams.Flat;
+                    break;
                 case FtmsOp.StartOrResume:
                 case FtmsOp.StopOrPause:
                 case FtmsOp.SetWheelCircumference:
@@ -161,9 +166,10 @@ sealed class BridgeEngine : IAsyncDisposable
 
     void LogAppCommand(byte[] data)
     {
-        // MyWhoosh may repeat the same command often; log changes and a reminder every 30 s.
+        // MyWhoosh repeats the simulation about once a second; log changes and a reminder every 30 s.
         bool same = _lastCpWrite is not null && data.AsSpan().SequenceEqual(_lastCpWrite);
-        if (same && DateTime.UtcNow - _lastCpLog < TimeSpan.FromSeconds(30)) return;
+        bool periodic = data[0] is (byte)FtmsOp.SetIndoorBikeSimulation or (byte)FtmsOp.SetTargetPower;
+        if (same && periodic && DateTime.UtcNow - _lastCpLog < TimeSpan.FromSeconds(30)) return;
         _lastCpWrite = data;
         _lastCpLog = DateTime.UtcNow;
         Log.Info($"MyWhoosh -> {Ftms.Describe(data)}{(same ? " (repeated)" : "")}");
@@ -247,11 +253,26 @@ sealed class BridgeEngine : IAsyncDisposable
         try { return await t.WaitForNextTickAsync(ct); } catch (OperationCanceledException) { return false; }
     }
 
+    double _lastTrainerCadence;
+    DateTime _lastTrainerCadenceAt;
+
+    /// <summary>
+    /// Cadence from the crank power meter when it delivers data, otherwise from the trainer. The D500 sometimes
+    /// reports 0 rpm for a few seconds while the flywheel still turns fast; the last value is held then.
+    /// </summary>
     double CurrentCadence()
     {
-        var d = _trainer.LastData;
-        if (d?.CadenceRpm is { } c && (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 && c > 0) return c;
         if (_meter is { IsFresh: true, LastCadence: { } mc }) return mc;
+        var d = _trainer.LastData;
+        if (d is null || (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds >= 3) return 0;
+        double c = d.CadenceRpm ?? 0;
+        if (c > 0)
+        {
+            _lastTrainerCadence = c;
+            _lastTrainerCadenceAt = DateTime.UtcNow;
+            return c;
+        }
+        if ((d.SpeedKmh ?? 0) > 15 && (DateTime.UtcNow - _lastTrainerCadenceAt).TotalSeconds < 4) return _lastTrainerCadence;
         return 0;
     }
 

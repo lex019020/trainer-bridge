@@ -14,10 +14,10 @@ static class BleUtil
     public static byte[] ToArray(this IBuffer buffer) => WindowsRuntimeBufferExtensions.ToArray(buffer);
 
     /// <summary>Gets one service, trying the cache first (fast) and then the device (slow, needs a connection).</summary>
-    public static async Task<GattDeviceService?> GetServiceAsync(BluetoothLEDevice dev, Guid uuid, CancellationToken ct)
+    public static async Task<GattDeviceService?> GetServiceAsync(BluetoothLEDevice dev, Guid uuid, CancellationToken ct, int rounds = 3)
     {
         // The device may drop the link right after connecting and come back a moment later: a few rounds.
-        for (int round = 0; round < 3; round++)
+        for (int round = 0; round < rounds; round++)
         {
             foreach (var mode in new[] { BluetoothCacheMode.Cached, BluetoothCacheMode.Uncached })
             {
@@ -27,7 +27,7 @@ static class BleUtil
                 Log.Info($"{dev.Name}: service {Short(uuid)} ({mode}): {r.Status}, {r.Services?.Count ?? 0} found");
                 if (r.Status == GattCommunicationStatus.Success && mode == BluetoothCacheMode.Uncached) return null; // really absent
             }
-            await Task.Delay(1000, ct);
+            if (round + 1 < rounds) await Task.Delay(1000, ct);
         }
         return null;
     }
