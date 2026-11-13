@@ -71,7 +71,11 @@ public sealed class BridgeConfig
     /// without a waking press. Costs a gap of about 5 s per minute of idling.
     /// </summary>
     public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.Reset;
-    public int ClickKeepAliveSeconds { get; set; } = 55;
+    /// <summary>
+    /// 45 s: on a ride the puck once switched off 66 s after it came back from a RESET although it had been pressed
+    /// 13 s after that, so its timer is not strictly "66 s after the last press"; 45 s leaves room for that.
+    /// </summary>
+    public int ClickKeepAliveSeconds { get; set; } = 45;
 
     /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>
     public int DirConPort { get; set; } = 36868;
