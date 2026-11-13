@@ -13,7 +13,9 @@ namespace TrainerBridge.Core;
 /// </summary>
 public sealed class ObcServer : IAsyncDisposable
 {
+    public const byte MsgPing = 0x00;
     public const byte MsgButtonState = 0x01;
+    public const byte MsgDeviceStatus = 0x02;
     public const byte MsgHaptic = 0x03;
     public const byte MsgAppInfo = 0x04;
     public const string ServiceUuid = "d273f680-d548-419d-b9d1-fa0472345229";
@@ -34,11 +36,16 @@ public sealed class ObcServer : IAsyncDisposable
     public int ClientCount => _clients.Count;
     /// <summary>Last App Info from the app, for the status.</summary>
     public string? AppInfo { get; private set; }
+    /// <summary>MyWhoosh sends a single 0x00 byte every 4 s while connected.</summary>
+    public DateTime LastPingUtc { get; private set; }
+    /// <summary>Battery percent reported in Device Status messages (null = unknown).</summary>
+    public Func<int?>? Battery { get; set; }
 
     public void Start()
     {
         _listener.Start();
         _accept = AcceptAsync(_cts.Token);
+        _ = StatusLoopAsync(_cts.Token);
         Log.Info($"obc: listening on port {Port}");
     }
 
@@ -61,6 +68,18 @@ public sealed class ObcServer : IAsyncDisposable
                 c.Close();
                 Log.Info($"obc: app #{c.Id} disconnected");
             }, TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>Device Status [0x02, battery or 0xFF, connected] every 30 s, as the protocol suggests.</summary>
+    async Task StatusLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(30), ct); } catch (OperationCanceledException) { break; }
+            int? pct = Battery?.Invoke();
+            byte[] msg = [MsgDeviceStatus, (byte)(pct is { } p and >= 0 and <= 100 ? p : 0xFF), 0x01];
+            foreach (var c in _clients.Values) c.Send(msg);
         }
     }
 
@@ -95,6 +114,9 @@ public sealed class ObcServer : IAsyncDisposable
     {
         switch (b[0])
         {
+            case MsgPing:
+                LastPingUtc = DateTime.UtcNow;
+                return 1;
             case MsgHaptic:
                 return b.Count >= 4 ? 4 : 0;
             case MsgAppInfo:

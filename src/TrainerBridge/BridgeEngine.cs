@@ -86,7 +86,7 @@ sealed class BridgeEngine : IAsyncDisposable
         {
             try
             {
-                _obc = new ObcServer(_cfg.ObcPort);
+                _obc = new ObcServer(_cfg.ObcPort) { Battery = () => _click.BatteryPercent };
                 _obc.Start();
                 _mdns.StartService(_cfg.DeviceName, "_openbikecontrol._tcp", _obc.Port,
                     "version=1", "id=4242", $"name={_cfg.DeviceName}", $"service-uuids={ObcServer.ServiceUuid}",
@@ -475,7 +475,7 @@ sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %");
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
-            sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}")}");
+            sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();
