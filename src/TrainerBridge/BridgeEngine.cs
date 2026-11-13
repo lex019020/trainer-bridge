@@ -274,6 +274,18 @@ sealed class BridgeEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>Test hook: press an OpenBikeControl button for <paramref name="holdMs"/> (menu exploration).</summary>
+    public string ObcTap(string idText, int holdMs)
+    {
+        if (_obc is null) return "OpenBikeControl is off";
+        if (!TryParseByte(idText, out byte id)) return "usage: obc 0x10 [ms]";
+        _obc.Button(id, true);
+        Thread.Sleep(Math.Clamp(holdMs, 20, 5000));
+        _obc.Button(id, false);
+        Log.Info($"obc: tapped 0x{id:X2} for {holdMs} ms -> {_obc.ClientCount} app(s)");
+        return $"tapped 0x{id:X2} for {holdMs} ms, {_obc.ClientCount} app(s)";
+    }
+
     /// <summary>Test hook: pretend MyWhoosh sent a command (sim GRADE | erg WATTS | idle).</summary>
     public string Simulate(string[] a)
     {

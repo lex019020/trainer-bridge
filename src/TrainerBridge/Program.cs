@@ -32,6 +32,7 @@ static class Program
                 "scan" => Tests.Scan(rest).GetAwaiter().GetResult(),
                 "key" => Print(KeySender.Press(rest.FirstOrDefault() ?? "H", rest.Length > 1 ? int.Parse(rest[1]) : 60)),
                 "app" => ControlClient.Send("app " + string.Join(' ', rest)),
+                "obc" => ControlClient.Send("obc " + string.Join(' ', rest)),
                 "log" => ControlClient.Send("log " + string.Join(' ', rest)),
                 "--status" or "status" => ControlClient.Send("status"),
                 "--shutdown" or "shutdown" => ControlClient.Send("shutdown"),

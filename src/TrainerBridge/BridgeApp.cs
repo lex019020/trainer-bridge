@@ -117,8 +117,9 @@ sealed class TrayContext : ApplicationContext
                 return "shutting down";
             case "gear": return _engine.Shift(parts.Length > 1 ? parts[1] : "");
             case "app": return _engine.Simulate(parts.Skip(1).ToArray());
+            case "obc": return _engine.ObcTap(parts.Length > 1 ? parts[1] : "", parts.Length > 2 && int.TryParse(parts[2], out var ms) ? ms : 150);
             case "log": return string.Join("\n", Log.Tail(parts.Length > 1 && int.TryParse(parts[1], out var n) ? n : 40));
-            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | log [N]";
+            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N]";
         }
     }
 
