@@ -1,14 +1,124 @@
 using TrainerBridge.Core;
+using TrainerBridge.Ui;
 
 namespace TrainerBridge;
 
-/// <summary>The bridge with its overlay (filled in by later stages).</summary>
+/// <summary>The bridge as a tray app with the gear overlay.</summary>
 static class BridgeApp
 {
     public static int Run(string[] args)
     {
         Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "bridge", console: false);
-        Log.Info($"TrainerBridge {Program.Version} (not implemented yet)");
+        ApplicationConfiguration.Initialize();
+        using var mutex = new Mutex(true, @"Local\TrainerBridge", out bool first);
+        if (!first)
+        {
+            MessageBox.Show("Trainer Bridge уже запущен.", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 1;
+        }
+        while (OtherApps.Running() is { } other)
+        {
+            var r = MessageBox.Show($"Закройте {other}: он держит Click и станок.\nПотом нажмите «Повтор».", "Trainer Bridge",
+                MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning);
+            if (r != DialogResult.Retry) return 1;
+        }
+
+        BridgeConfig cfg;
+        try { cfg = BridgeConfig.Load(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Ошибка в config.json: {ex.Message}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        Log.Info($"TrainerBridge {Program.Version} starting; config {BridgeConfig.DefaultPath}");
+        Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
+
+        var engine = new BridgeEngine(cfg);
+        engine.Start();
+
+        using var ctx = new TrayContext(engine, cfg);
+        using var control = new ControlServer(cfg.ControlPort, line => ctx.HandleControl(line));
+        try { control.Start(); } catch (Exception ex) { Log.Warn($"control port {cfg.ControlPort}: {ex.Message}"); }
+
+        Application.Run(ctx);
+
+        // Release the trainer before the process ends (off the UI thread: the engine's awaits must not need it).
+        try { Task.Run(async () => await engine.DisposeAsync()).Wait(TimeSpan.FromSeconds(8)); }
+        catch (Exception ex) { Log.Error("shutdown", ex); }
         return 0;
+    }
+}
+
+sealed class TrayContext : ApplicationContext
+{
+    readonly BridgeEngine _engine;
+    readonly NotifyIcon _tray;
+    readonly OverlayForm? _overlay;
+    readonly SynchronizationContext _ui;
+
+    public TrayContext(BridgeEngine engine, BridgeConfig cfg)
+    {
+        _engine = engine;
+        _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Передача +", null, (_, _) => _engine.Shift("up"));
+        menu.Items.Add("Передача −", null, (_, _) => _engine.Shift("down"));
+        menu.Items.Add("Открыть лог", null, (_, _) => OpenLog());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Выход (отпустить станок)", null, (_, _) => ExitThread());
+        _tray = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "Trainer Bridge",
+            ContextMenuStrip = menu,
+            Visible = true,
+        };
+        if (cfg.ShowOverlay)
+        {
+            _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner);
+            _overlay.Show();
+        }
+        SystemEvents_SessionEnding();
+    }
+
+    void SystemEvents_SessionEnding()
+    {
+        Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => { Log.Info("Windows session ending"); ExitThread(); };
+    }
+
+    static void OpenLog()
+    {
+        if (Log.FilePath is { } f) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(f) { UseShellExecute = true });
+    }
+
+    /// <summary>Runs on the control port thread.</summary>
+    public string HandleControl(string line)
+    {
+        var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        switch (parts.FirstOrDefault()?.ToLowerInvariant())
+        {
+            case "status": return _engine.Status();
+            case "shutdown":
+                _ui.Post(_ => ExitThread(), null);
+                return "shutting down";
+            case "gear": return _engine.Shift(parts.Length > 1 ? parts[1] : "");
+            case "app": return _engine.Simulate(parts.Skip(1).ToArray());
+            case "log": return string.Join("\n", Log.Tail(parts.Length > 1 && int.TryParse(parts[1], out var n) ? n : 40));
+            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | log [N]";
+        }
+    }
+
+    protected override void ExitThreadCore()
+    {
+        Log.Info("exit requested");
+        _tray.Visible = false;
+        _overlay?.Close();
+        base.ExitThreadCore();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _tray.Dispose(); _overlay?.Dispose(); }
+        base.Dispose(disposing);
     }
 }

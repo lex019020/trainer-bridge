@@ -24,7 +24,7 @@ static class Tests
         var cfg = BridgeConfig.Load();
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-        await using var trainer = new TrainerClient(cfg.TrainerAddress, takeControl: active);
+        await using var trainer = new TrainerClient(cfg.TrainerAddress);
         if (!await trainer.ConnectOnceAsync(cts.Token)) { Log.Info("trainer: setup failed"); return 1; }
 
         if (await trainer.ReadAsync(Uuids.FtmsFeature, cts.Token) is { Length: >= 8 } f)
@@ -62,12 +62,136 @@ static class Tests
         Log.Info($"bike data samples: {samples} ({samples / (double)seconds:0.0}/s)");
         if (active)
         {
-            await trainer.ReleaseAsync();
             cts.Cancel();
             try { await loop; } catch (OperationCanceledException) { }
+            trainer.SetDesired(null);
+            await trainer.ReleaseAsync();
         }
         return 0;
     }
+
+    /// <summary>click-test N [--keepalive none|handshake|battery|get] [--every S]: log presses and connection events.</summary>
+    public static async Task<int> ClickTest(string[] a)
+    {
+        if (ControlClient.IsBridgeRunning()) { Console.WriteLine("The bridge is running; stop it first (TrainerBridge shutdown)."); return 2; }
+        if (OtherApps.Running() is { } other) { Console.WriteLine($"Close {other} first: the Click accepts one connection."); return 2; }
+        var cfg = BridgeConfig.Load();
+        int seconds = Arg(a, 0, 60);
+        var ka = Option(a, "--keepalive") switch
+        {
+            "handshake" => ClickKeepAlive.Handshake,
+            "battery" => ClickKeepAlive.BatteryRead,
+            "get" => ClickKeepAlive.Get,
+            "none" => ClickKeepAlive.None,
+            _ => cfg.ClickKeepAlive,
+        };
+        int every = int.TryParse(Option(a, "--every"), out var e) ? e : cfg.ClickKeepAliveSeconds;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        Console.CancelKeyPress += (_, ev) => { ev.Cancel = true; cts.Cancel(); };
+        await using var click = new ClickClient(cfg.ClickAddress, ka, every, verbose: true);
+        var start = DateTime.UtcNow;
+        click.Pressed += b => Log.Info($">>> PRESSED {b} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
+        click.ReadyChanged += r => Log.Info($"click ready: {r} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
+        Log.Info($"click-test {seconds} s, keep-alive {ka} every {every} s; press + and B on the right Click");
+        try { await click.RunAsync(cts.Token); } catch (OperationCanceledException) { }
+        return 0;
+    }
+
+    public static async Task<int> MeterTest(string[] a)
+    {
+        var cfg = BridgeConfig.Load();
+        if (string.IsNullOrWhiteSpace(cfg.PowerMeterAddress)) { Console.WriteLine("No PowerMeterAddress in the config."); return 2; }
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(Arg(a, 0, 30)));
+        await using var meter = new PowerMeterClient(cfg.PowerMeterAddress);
+        var last = DateTime.MinValue;
+        meter.Data += (w, rpm) =>
+        {
+            if ((DateTime.UtcNow - last).TotalSeconds < 1) return;
+            last = DateTime.UtcNow;
+            Log.Info($"meter: {w} W cadence {rpm:0}");
+        };
+        try { await meter.RunAsync(cts.Token); } catch (OperationCanceledException) { }
+        return 0;
+    }
+
+    /// <summary>dircon-probe [host] [port] [seconds]: act like MyWhoosh (discover, read, subscribe) without writing commands.</summary>
+    public static async Task<int> DirConProbe(string[] a)
+    {
+        var cfg = BridgeConfig.Load();
+        string host = a.Length > 0 ? a[0] : Net.MdnsAdvertiser.PickLanAddress().ip?.ToString() ?? "127.0.0.1";
+        int port = Arg(a, 1, cfg.DirConPort), seconds = Arg(a, 2, 5);
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync(host, port);
+        Log.Info($"connected to {host}:{port}");
+        var s = tcp.GetStream();
+        var buf = new List<byte>();
+        byte seq = 0;
+        async Task<Core.DirCon.DirConPacket> Next(int timeoutMs = 3000)
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            var tmp = new byte[2048];
+            while (true)
+            {
+                if (Core.DirCon.DirConPacket.TryParse(buf.ToArray(), out var p, out int used, out _)) { buf.RemoveRange(0, used); return p!; }
+                int n = await s.ReadAsync(tmp, cts.Token);
+                if (n == 0) throw new IOException("closed");
+                buf.AddRange(tmp.AsSpan(0, n).ToArray());
+            }
+        }
+        async Task<Core.DirCon.DirConPacket> Ask(Core.DirCon.DirConMsg id, byte[] payload)
+        {
+            await s.WriteAsync(new Core.DirCon.DirConPacket(id, ++seq, Core.DirCon.DirConRc.Success, payload).Encode());
+            while (true)
+            {
+                var p = await Next();
+                if (p.Id == id) return p;
+                Log.Info($"  (notification [{Log.Hex(p.Payload)}])");
+            }
+        }
+        var svc = await Ask(Core.DirCon.DirConMsg.DiscoverServices, []);
+        var services = Enumerable.Range(0, svc.Payload.Length / 16).Select(i => Core.DirCon.DirConPacket.Uuid(svc.Payload.AsSpan(i * 16))).ToList();
+        Log.Info($"services: {string.Join(", ", services.Select(Core.DirCon.UuidNames.Of))}");
+        var notifiable = new List<Guid>();
+        foreach (var su in services)
+        {
+            var ch = await Ask(Core.DirCon.DirConMsg.DiscoverCharacteristics, Core.DirCon.DirConPacket.Uuid(su));
+            for (int o = 16; o + 17 <= ch.Payload.Length; o += 17)
+            {
+                var cu = Core.DirCon.DirConPacket.Uuid(ch.Payload.AsSpan(o));
+                var props = (Core.DirCon.DirConProps)ch.Payload[o + 16];
+                string value = "";
+                if (props.HasFlag(Core.DirCon.DirConProps.Read))
+                {
+                    var r = await Ask(Core.DirCon.DirConMsg.Read, Core.DirCon.DirConPacket.Uuid(cu));
+                    value = $" = [{Log.Hex(r.Payload.AsSpan(16))}]";
+                }
+                if (props.HasFlag(Core.DirCon.DirConProps.Notify) && cu != Uuids.FitnessMachineStatus) notifiable.Add(cu);
+                Log.Info($"  {Core.DirCon.UuidNames.Of(su)}/{Core.DirCon.UuidNames.Of(cu)} {props}{value}");
+            }
+        }
+        foreach (var cu in notifiable)
+        {
+            var r = await Ask(Core.DirCon.DirConMsg.EnableNotifications, Core.DirCon.DirConPacket.Concat(Core.DirCon.DirConPacket.Uuid(cu), [1]));
+            Log.Info($"enable {Core.DirCon.UuidNames.Of(cu)}: {r.Rc}");
+        }
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            try
+            {
+                var p = await Next(1500);
+                var cu = Core.DirCon.DirConPacket.Uuid(p.Payload);
+                var v = p.Payload.AsSpan(16);
+                string text = cu == Uuids.IndoorBikeData && IndoorBikeData.Parse(v) is { } d ? $"speed {d.SpeedKmh:0.0} cadence {d.CadenceRpm:0} power {d.PowerW}" :
+                              cu == Uuids.CyclingPowerMeasurement && CyclingPowerMeasurement.Parse(v) is { } m ? $"power {m.PowerW} revs {m.CrankRevs} t {m.CrankEventTime}" : Log.Hex(v);
+                Log.Info($"notify {Core.DirCon.UuidNames.Of(cu)}: {text}");
+            }
+            catch (OperationCanceledException) { }
+        }
+        return 0;
+    }
+
+    static string? Option(string[] a, string name) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
 
     static int Arg(string[] a, int i, int def) => a.Length > i && int.TryParse(a[i], out var v) ? v : def;
     static double ArgD(string[] a, int i, double def) =>

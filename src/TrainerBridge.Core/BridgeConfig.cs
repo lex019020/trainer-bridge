@@ -5,6 +5,9 @@ namespace TrainerBridge.Core;
 
 public enum PowerSource { Auto, Trainer, Meter }
 
+/// <summary>How the bridge tries to keep the right Click v2 awake between presses (it switches off after about a minute).</summary>
+public enum ClickKeepAlive { None, Handshake, BatteryRead, Get }
+
 public enum GearMode
 {
     /// <summary>Compute target power from virtual speed (cadence x gear) and road physics, send Set Target Power.</summary>
@@ -50,9 +53,22 @@ public sealed class BridgeConfig
     /// <summary>Largest change of the computed target per second, W.</summary>
     public double MaxPowerRateWps { get; set; } = 250;
 
-    public int DirConPort { get; set; } = 36866;
+    public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.None;
+    public int ClickKeepAliveSeconds { get; set; } = 20;
+
+    /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>
+    public int DirConPort { get; set; } = 36868;
+    /// <summary>Indoor Bike Data notifications to MyWhoosh per second.</summary>
+    public double DataRateHz { get; set; } = 2;
     public int ControlPort { get; set; } = 36890;
+    /// <summary>Name MyWhoosh shows; the mDNS host becomes the same with hyphens.</summary>
     public string DeviceName { get; set; } = "Trainer Bridge";
+    /// <summary>DirCon serial number (digits only: MyWhoosh parses it as a number).</summary>
+    public string SerialNumber { get; set; } = "202611130";
+    /// <summary>Also put the FTMS control point reply into the DirCon write response (qdomyos-zwift style).</summary>
+    public bool ReplyInWriteResponse { get; set; } = false;
+    /// <summary>Seconds without any MyWhoosh connection before the trainer is released.</summary>
+    public int AppGoneSeconds { get; set; } = 5;
 
     public bool ShowOverlay { get; set; } = true;
     /// <summary>Overlay position: TopLeft, TopRight, BottomLeft, BottomRight.</summary>

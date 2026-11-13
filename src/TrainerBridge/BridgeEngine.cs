@@ -1,0 +1,411 @@
+using System.Diagnostics;
+using System.Text;
+using TrainerBridge.Ble;
+using TrainerBridge.Core;
+using TrainerBridge.Core.DirCon;
+using TrainerBridge.Net;
+using TrainerBridge.Ui;
+
+namespace TrainerBridge;
+
+enum AppMode { Idle, Erg, Sim, Resistance }
+
+/// <summary>
+/// The bridge: MyWhoosh talks to a virtual FTMS trainer over DirCon; ERG targets go to the real trainer as they are,
+/// in free ride the bridge turns MyWhoosh's grade, the rider's cadence and its own virtual gear into a power target.
+/// </summary>
+sealed class BridgeEngine : IAsyncDisposable
+{
+    readonly BridgeConfig _cfg;
+    readonly TrainerClient _trainer;
+    readonly ClickClient _click;
+    readonly PowerMeterClient? _meter;
+    readonly MdnsAdvertiser _mdns = new();
+    readonly GearBox _gears;
+    readonly GearPowerModel _model;
+    readonly CrankSynth _crank = new();
+    readonly object _gate = new();
+    readonly CancellationTokenSource _cts = new();
+    readonly CancellationTokenSource _tickCts = new();
+    readonly List<Task> _tasks = new();
+    DirConServer? _dircon;
+
+    AppMode _mode = AppMode.Idle;
+    int _ergTarget;
+    SimParams _sim = SimParams.Flat;
+    double _resistance;
+    DateTime _noClientsSince = DateTime.UtcNow;
+    bool _lowCadence = true;
+    int _targetW;
+    int _sentW = -1;
+    DateTime _sentAt;
+    double _cadence;
+    byte[]? _lastCpWrite;
+    DateTime _lastCpLog;
+    readonly DateTime _started = DateTime.UtcNow;
+
+    public BridgeEngine(BridgeConfig cfg)
+    {
+        _cfg = cfg;
+        _trainer = new TrainerClient(cfg.TrainerAddress);
+        _click = new ClickClient(cfg.ClickAddress, cfg.ClickKeepAlive, cfg.ClickKeepAliveSeconds, verbose: false);
+        if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
+            _meter = new PowerMeterClient(cfg.PowerMeterAddress);
+        _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
+        _model = new GearPowerModel(cfg);
+        _click.Pressed += OnClick;
+        _trainer.ReadyChanged += r => Log.Info($"trainer {(r ? "connected" : "disconnected")}");
+        _click.ReadyChanged += r => Log.Info($"click {(r ? "connected" : "asleep/disconnected")}");
+    }
+
+    public string? StartError { get; private set; }
+
+    public bool Start()
+    {
+        try
+        {
+            _dircon = new DirConServer(BuildServices(), _cfg.DirConPort) { ReplyInWriteResponse = _cfg.ReplyInWriteResponse };
+            _dircon.ClientsChanged += n =>
+            {
+                Log.Info($"MyWhoosh connections: {n}");
+                if (n == 0) lock (_gate) _noClientsSince = DateTime.UtcNow;
+            };
+            _dircon.Start();
+        }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            StartError = $"Порт {_cfg.DirConPort} занят (BikeControl?)";
+            Log.Error($"dircon: cannot listen on {_cfg.DirConPort}", ex);
+            return false;
+        }
+        if (!_mdns.Start(_cfg.DeviceName, _dircon.Port, _cfg.SerialNumber)) StartError = "Нет Bonjour (dns-sd)";
+        var ct = _cts.Token;
+        _tasks.Add(Task.Run(() => _trainer.RunAsync(ct)));
+        _tasks.Add(Task.Run(() => _trainer.CommandLoopAsync(ct)));
+        _tasks.Add(Task.Run(() => _click.RunAsync(ct)));
+        if (_meter is not null) _tasks.Add(Task.Run(() => _meter.RunAsync(ct)));
+        _tasks.Add(Task.Run(() => TickLoopAsync(_tickCts.Token)));
+        return true;
+    }
+
+    // ------------------------------------------------------------------ virtual device
+
+    IReadOnlyList<VirtualService> BuildServices()
+    {
+        // Machine: average speed, cadence, power measurement (MyWhoosh shows 0 W without bit 14).
+        // Targets: resistance, power, indoor bike simulation.
+        var feature = Ftms.Feature(0x00004003, 0x0000200C);
+        var ftms = new VirtualService(Uuids.FtmsService,
+            new VirtualCharacteristic(Uuids.FtmsFeature, DirConProps.Read) { OnRead = () => feature },
+            new VirtualCharacteristic(Uuids.IndoorBikeData, DirConProps.Notify) { Quiet = true, OnSubscribed = BikeDataFrame },
+            new VirtualCharacteristic(Uuids.TrainingStatus, DirConProps.Read) { OnRead = () => [0x00, 0x01] },
+            new VirtualCharacteristic(Uuids.SupportedResistanceRange, DirConProps.Read) { OnRead = () => Ftms.Range(0, 100, 1) },
+            new VirtualCharacteristic(Uuids.SupportedPowerRange, DirConProps.Read) { OnRead = () => Ftms.Range(0, (short)_cfg.MaxPowerW, 1) },
+            new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate) { OnWrite = OnControlPoint },
+            new VirtualCharacteristic(Uuids.FitnessMachineStatus, DirConProps.Notify));
+        var power = new VirtualService(Uuids.CyclingPowerService,
+            new VirtualCharacteristic(Uuids.CyclingPowerMeasurement, DirConProps.Notify) { Quiet = true, OnSubscribed = PowerFrame },
+            new VirtualCharacteristic(Uuids.CyclingPowerFeature, DirConProps.Read) { OnRead = () => [0x08, 0x00, 0x00, 0x00] }, // crank revolution data
+            new VirtualCharacteristic(Uuids.SensorLocation, DirConProps.Read) { OnRead = () => [0x0D] });
+        return [ftms, power];
+    }
+
+    WriteResult OnControlPoint(byte[] data)
+    {
+        if (data.Length == 0) return new WriteResult(DirConRc.WriteFailed);
+        LogAppCommand(data);
+        var op = (FtmsOp)data[0];
+        var result = FtmsResult.Success;
+        byte[]? status = null;
+        lock (_gate)
+        {
+            switch (op)
+            {
+                case FtmsOp.RequestControl:
+                case FtmsOp.StartOrResume:
+                case FtmsOp.StopOrPause:
+                case FtmsOp.SetWheelCircumference:
+                    break;
+                case FtmsOp.Reset:
+                    SetMode(AppMode.Idle);
+                    _sim = SimParams.Flat;
+                    status = Ftms.StatusReset();
+                    break;
+                case FtmsOp.SetTargetPower when data.Length >= 3:
+                    _ergTarget = BitConverter.ToInt16(data, 1);
+                    SetMode(AppMode.Erg);
+                    status = Ftms.StatusTargetPower(_ergTarget);
+                    break;
+                case FtmsOp.SetIndoorBikeSimulation when data.Length >= 5:
+                    _sim = SimParams.Parse(data.AsSpan(1));
+                    SetMode(AppMode.Sim);
+                    status = Ftms.StatusSimulation(_sim);
+                    break;
+                case FtmsOp.SetTargetResistance when data.Length >= 2:
+                    _resistance = data[1] / 10.0;
+                    SetMode(AppMode.Resistance);
+                    status = Ftms.StatusTargetResistance(data[1]);
+                    break;
+                case FtmsOp.SetTargetPower or FtmsOp.SetIndoorBikeSimulation or FtmsOp.SetTargetResistance:
+                    result = FtmsResult.InvalidParameter;
+                    break;
+                default:
+                    result = FtmsResult.OpCodeNotSupported;
+                    break;
+            }
+        }
+        if (status is { } st && _dircon is { } dc)
+            _ = Task.Delay(50).ContinueWith(_ => dc.Notify(Uuids.FitnessMachineStatus, st), TaskScheduler.Default);
+        return new WriteResult(DirConRc.Success, Ftms.Response(data[0], result));
+    }
+
+    void LogAppCommand(byte[] data)
+    {
+        // MyWhoosh may repeat the same command often; log changes and a reminder every 30 s.
+        bool same = _lastCpWrite is not null && data.AsSpan().SequenceEqual(_lastCpWrite);
+        if (same && DateTime.UtcNow - _lastCpLog < TimeSpan.FromSeconds(30)) return;
+        _lastCpWrite = data;
+        _lastCpLog = DateTime.UtcNow;
+        Log.Info($"MyWhoosh -> {Ftms.Describe(data)}{(same ? " (repeated)" : "")}");
+    }
+
+    void SetMode(AppMode mode)
+    {
+        if (_mode == mode) return;
+        Log.Info($"mode {_mode} -> {mode}");
+        _mode = mode;
+        _model.Reset();
+        _sentW = -1;
+    }
+
+    void OnClick(ClickButtons pressed)
+    {
+        lock (_gate)
+        {
+            bool changed = false;
+            if (pressed.HasFlag(ClickButtons.Plus)) changed |= _gears.Up();
+            if (pressed.HasFlag(ClickButtons.B)) changed |= _gears.Down();
+            if (!changed) { Log.Info($"click {pressed}: gear stays {_gears.Gear}"); return; }
+            _model.OnGearChanged();
+            _sentW = -1;
+            Log.Info($"click {pressed}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00}){(_mode == AppMode.Erg ? ", ERG: power unchanged" : "")}");
+        }
+    }
+
+    public string Shift(string arg)
+    {
+        lock (_gate)
+        {
+            if (arg == "up") _gears.Up();
+            else if (arg == "down") _gears.Down();
+            else if (int.TryParse(arg, out var g)) _gears.Set(g);
+            _model.OnGearChanged();
+            _sentW = -1;
+            Log.Info($"gear {_gears.Gear} (control port)");
+            return $"gear {_gears.Gear}";
+        }
+    }
+
+    /// <summary>Test hook: pretend MyWhoosh sent a command (sim GRADE | erg WATTS | idle).</summary>
+    public string Simulate(string[] a)
+    {
+        byte[]? cp = a.FirstOrDefault() switch
+        {
+            "sim" when a.Length > 1 && double.TryParse(a[1], System.Globalization.CultureInfo.InvariantCulture, out var g) => (SimParams.Flat with { GradePercent = g }).Encode(),
+            "erg" when a.Length > 1 && int.TryParse(a[1], out var w) => Ftms.SetTargetPower(w),
+            "idle" => Ftms.Reset(),
+            _ => null,
+        };
+        if (cp is null) return "usage: app sim GRADE | app erg WATTS | app idle";
+        OnControlPoint(cp);
+        return "ok: " + Ftms.Describe(cp);
+    }
+
+    // ------------------------------------------------------------------ periodic work
+
+    async Task TickLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        var sw = Stopwatch.StartNew();
+        double last = 0, dataAcc = 0;
+        while (await SafeWait(timer, ct))
+        {
+            double now = sw.Elapsed.TotalSeconds, dt = now - last;
+            last = now;
+            try
+            {
+                Tick(dt);
+                dataAcc += dt;
+                if (dataAcc >= 1.0 / Math.Clamp(_cfg.DataRateHz, 0.5, 4)) { dataAcc = 0; SendData(); }
+            }
+            catch (Exception ex) { Log.Error("tick", ex); }
+        }
+    }
+
+    static async Task<bool> SafeWait(PeriodicTimer t, CancellationToken ct)
+    {
+        try { return await t.WaitForNextTickAsync(ct); } catch (OperationCanceledException) { return false; }
+    }
+
+    double CurrentCadence()
+    {
+        var d = _trainer.LastData;
+        if (d?.CadenceRpm is { } c && (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 && c > 0) return c;
+        if (_meter is { IsFresh: true, LastCadence: { } mc }) return mc;
+        return 0;
+    }
+
+    void Tick(double dt)
+    {
+        TrainerCommand? desired;
+        lock (_gate)
+        {
+            _cadence = CurrentCadence();
+            _crank.Advance(_cadence, dt);
+
+            if (_dircon?.ClientCount == 0 && _mode != AppMode.Idle && (DateTime.UtcNow - _noClientsSince).TotalSeconds > _cfg.AppGoneSeconds)
+            {
+                Log.Warn("MyWhoosh is gone: releasing the trainer");
+                SetMode(AppMode.Idle);
+                _sim = SimParams.Flat;
+            }
+
+            switch (_mode)
+            {
+                case AppMode.Idle:
+                    desired = null; // trainer released until MyWhoosh sends a command
+                    _targetW = 0;
+                    break;
+                case AppMode.Erg:
+                    _targetW = Math.Clamp(_ergTarget, 0, _cfg.MaxPowerW);
+                    desired = new TrainerCommand.Power(_targetW);
+                    break;
+                case AppMode.Resistance:
+                    desired = new TrainerCommand.Resistance(_resistance);
+                    break;
+                default:
+                    desired = SimCommand(dt);
+                    break;
+            }
+        }
+        _trainer.SetDesired(desired);
+    }
+
+    TrainerCommand SimCommand(double dt)
+    {
+        if (_cfg.GearMode == GearMode.GradeOffset)
+        {
+            double grade = _sim.GradePercent * _cfg.GradeScale + _cfg.GradePerGear * (_gears.Gear - _cfg.StartGear);
+            grade = Math.Round(Math.Clamp(grade, -10, 20), 1);
+            _targetW = (int)_model.RawPower(_cadence, _gears.Ratio, _sim);
+            return new TrainerCommand.Simulation(_sim with { GradePercent = grade });
+        }
+
+        if (_lowCadence && _cadence >= _cfg.LowCadenceRpm + 5) _lowCadence = false;
+        else if (!_lowCadence && _cadence < _cfg.LowCadenceRpm) _lowCadence = true;
+        if (_lowCadence)
+        {
+            _model.Reset();
+            _sentW = -1;
+            _targetW = 0;
+            return new TrainerCommand.Simulation(SimParams.Flat); // light, natural resistance to start pedalling
+        }
+
+        int w = _model.Update(_cadence, _gears.Ratio, _sim, dt);
+        _targetW = w;
+        // Avoid a control point write every 250 ms for tiny changes.
+        if (_sentW < 0 || Math.Abs(w - _sentW) >= 5 || (w != _sentW && DateTime.UtcNow - _sentAt > TimeSpan.FromSeconds(1)))
+        {
+            _sentW = w;
+            _sentAt = DateTime.UtcNow;
+        }
+        return new TrainerCommand.Power(_sentW);
+    }
+
+    int ReportedPower()
+    {
+        bool meter = _meter is { IsFresh: true } && _cfg.PowerSource != PowerSource.Trainer;
+        if (meter) return _meter!.LastPowerW ?? 0;
+        if (_cfg.PowerSource == PowerSource.Meter) return 0;
+        return (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.PowerW ?? 0 : 0;
+    }
+
+    double ReportedSpeedKmh()
+    {
+        if (_mode is AppMode.Sim or AppMode.Idle) return Physics.Speed(_cadence, _gears.Ratio, _cfg.WheelCircumferenceM) * 3.6;
+        return (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.SpeedKmh ?? 0 : 0;
+    }
+
+    byte[] BikeDataFrame()
+    {
+        lock (_gate) return new IndoorBikeData(ReportedSpeedKmh(), _cadence, ReportedPower(), null).Encode();
+    }
+
+    byte[] PowerFrame()
+    {
+        lock (_gate) return CyclingPowerMeasurement.Encode(ReportedPower(), _crank.Revs, _crank.EventTime1024);
+    }
+
+    void SendData()
+    {
+        if (_dircon is not { ClientCount: > 0 } dc) return;
+        dc.Notify(Uuids.IndoorBikeData, BikeDataFrame());
+        dc.Notify(Uuids.CyclingPowerMeasurement, PowerFrame());
+    }
+
+    // ------------------------------------------------------------------ status
+
+    public OverlayState Overlay()
+    {
+        lock (_gate)
+        {
+            var (mode, detail) = _mode switch
+            {
+                AppMode.Erg => ("ERG", $"цель {_targetW} W"),
+                AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {(_lowCadence ? "крутите" : $"{_targetW} W")}"),
+                AppMode.Resistance => ("RES", $"сопр. {_resistance:0.0}"),
+                _ => ("—", "станок свободен"),
+            };
+            string? warn = StartError
+                ?? (!_trainer.IsReady ? "нет связи со станком"
+                : _dircon?.ClientCount == 0 ? "ждём MyWhoosh" : null);
+            return new OverlayState(_gears.Gear, _gears.Count, mode, detail, _trainer.IsReady, _click.IsReady, _dircon?.ClientCount > 0, warn);
+        }
+    }
+
+    public string Status()
+    {
+        lock (_gate)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"TrainerBridge {Program.Version}, up {(DateTime.UtcNow - _started):hh\\:mm\\:ss}");
+            sb.AppendLine($"mode {_mode}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W");
+            var d = _trainer.LastData;
+            sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
+            sb.AppendLine($"click: ready {_click.IsReady}, battery {_click.BatteryPercent?.ToString() ?? "?"} %");
+            if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
+            sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
+            sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
+            if (StartError is not null) sb.AppendLine($"error: {StartError}");
+            return sb.ToString();
+        }
+    }
+
+    // ------------------------------------------------------------------ shutdown
+
+    public async ValueTask DisposeAsync()
+    {
+        Log.Info("stopping");
+        _tickCts.Cancel();
+        _trainer.SetDesired(null);
+        await _trainer.ReleaseAsync();
+        _cts.Cancel();
+        try { await Task.WhenAll(_tasks).WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
+        if (_dircon is not null) await _dircon.DisposeAsync();
+        _mdns.Dispose();
+        await _click.DisposeAsync();
+        if (_meter is not null) await _meter.DisposeAsync();
+        await _trainer.DisposeAsync();
+        Log.Info("stopped");
+    }
+}

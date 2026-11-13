@@ -1,0 +1,50 @@
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using TrainerBridge.Core;
+
+namespace TrainerBridge.Ble;
+
+/// <summary>Bike power meter over the standard Cycling Power service (read-only, shared access).</summary>
+sealed class PowerMeterClient : BleLink
+{
+    readonly CrankCadence _cadence = new();
+    GattDeviceService? _svc;
+    GattCharacteristic? _measurement;
+
+    public PowerMeterClient(string address) : base("meter", address, waitForAdvertisement: true) { }
+
+    public event Action<int, double?>? Data;
+    public int? LastPowerW { get; private set; }
+    public double? LastCadence => _cadence.Rpm;
+    public DateTime LastDataUtc { get; private set; }
+
+    /// <summary>True while the meter delivered data in the last few seconds.</summary>
+    public bool IsFresh => IsReady && (DateTime.UtcNow - LastDataUtc).TotalSeconds < 4;
+
+    protected override async Task<bool> SetupAsync(BluetoothLEDevice dev, CancellationToken ct)
+    {
+        _svc = await BleUtil.GetServiceAsync(dev, Uuids.CyclingPowerService, ct);
+        if (_svc is null) return false;
+        var ch = await BleUtil.GetCharacteristicsAsync(_svc, ct);
+        if (!ch.TryGetValue(Uuids.CyclingPowerMeasurement, out _measurement)) { Log.Warn("meter: no power measurement"); return false; }
+        _measurement.ValueChanged += OnMeasurement;
+        return await BleUtil.SubscribeAsync(_measurement, ct);
+    }
+
+    protected override Task TeardownAsync(bool final)
+    {
+        if (_measurement is not null) _measurement.ValueChanged -= OnMeasurement;
+        _measurement = null;
+        _svc?.Dispose(); _svc = null;
+        return Task.CompletedTask;
+    }
+
+    void OnMeasurement(GattCharacteristic sender, GattValueChangedEventArgs e)
+    {
+        if (CyclingPowerMeasurement.Parse(e.CharacteristicValue.ToArray()) is not { } m) return;
+        if (m.CrankRevs is { } r && m.CrankEventTime is { } t) _cadence.Feed(r, t, DateTime.UtcNow);
+        LastPowerW = m.PowerW;
+        LastDataUtc = DateTime.UtcNow;
+        Data?.Invoke(m.PowerW, _cadence.Rpm);
+    }
+}

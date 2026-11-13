@@ -16,12 +16,18 @@ static class BleUtil
     /// <summary>Gets one service, trying the cache first (fast) and then the device (slow, needs a connection).</summary>
     public static async Task<GattDeviceService?> GetServiceAsync(BluetoothLEDevice dev, Guid uuid, CancellationToken ct)
     {
-        foreach (var mode in new[] { BluetoothCacheMode.Cached, BluetoothCacheMode.Uncached })
+        // The device may drop the link right after connecting and come back a moment later: a few rounds.
+        for (int round = 0; round < 3; round++)
         {
-            ct.ThrowIfCancellationRequested();
-            var r = await dev.GetGattServicesForUuidAsync(uuid, mode).AsTask(ct);
-            if (r.Status == GattCommunicationStatus.Success && r.Services.Count > 0) return r.Services[0];
-            Log.Info($"{dev.Name}: service {uuid} ({mode}): {r.Status}, {r.Services?.Count ?? 0} found");
+            foreach (var mode in new[] { BluetoothCacheMode.Cached, BluetoothCacheMode.Uncached })
+            {
+                ct.ThrowIfCancellationRequested();
+                var r = await dev.GetGattServicesForUuidAsync(uuid, mode).AsTask(ct);
+                if (r.Status == GattCommunicationStatus.Success && r.Services.Count > 0) return r.Services[0];
+                Log.Info($"{dev.Name}: service {Short(uuid)} ({mode}): {r.Status}, {r.Services?.Count ?? 0} found");
+                if (r.Status == GattCommunicationStatus.Success && mode == BluetoothCacheMode.Uncached) return null; // really absent
+            }
+            await Task.Delay(1000, ct);
         }
         return null;
     }

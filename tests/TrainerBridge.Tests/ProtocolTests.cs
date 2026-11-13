@@ -1,0 +1,98 @@
+using TrainerBridge.Core;
+
+namespace TrainerBridge.Tests;
+
+public class ProtocolTests
+{
+    [Fact]
+    public void IndoorBikeDataRoundTrip()
+    {
+        var d = new IndoorBikeData(31.25, 88.5, 215, null);
+        var parsed = IndoorBikeData.Parse(d.Encode())!;
+        Assert.Equal(31.25, parsed.SpeedKmh);
+        Assert.Equal(88.5, parsed.CadenceRpm);
+        Assert.Equal(215, parsed.PowerW);
+    }
+
+    [Fact]
+    public void ParsesTrainerBikeDataWithResistance()
+    {
+        // flags 0x0064: speed, cadence, resistance, power
+        byte[] b = [0x64, 0x00, 0xC4, 0x09, 0xA0, 0x00, 0x05, 0x00, 0xC8, 0x00];
+        var d = IndoorBikeData.Parse(b)!;
+        Assert.Equal(25.0, d.SpeedKmh);
+        Assert.Equal(80.0, d.CadenceRpm);
+        Assert.Equal(200, d.PowerW);
+    }
+
+    [Fact]
+    public void SimulationEncodingMatchesTheProbe()
+    {
+        // ftmsprobe sent 11 00 00 00 00 28 33 for a flat simulation
+        Assert.Equal(new byte[] { 0x11, 0, 0, 0, 0, 40, 51 }, SimParams.Flat.Encode());
+        var s = SimParams.Parse(new byte[] { 0x00, 0x00, 0x2C, 0x01, 0x28, 0x33 });
+        Assert.Equal(3.0, s.GradePercent);
+        Assert.Equal(0.004, s.Crr, 6);
+        Assert.Equal(0.51, s.CwKgPerM, 6);
+        var neg = SimParams.Parse(new byte[] { 0x00, 0x00, 0x38, 0xFF, 0x28, 0x33 });
+        Assert.Equal(-2.0, neg.GradePercent);
+    }
+
+    [Fact]
+    public void ControlPointBuilders()
+    {
+        Assert.Equal(new byte[] { 0x05, 0xFA, 0x00 }, Ftms.SetTargetPower(250));
+        Assert.Equal(new byte[] { 0x80, 0x05, 0x01 }, Ftms.Response(0x05, FtmsResult.Success));
+        Assert.Equal("SetTargetPower 250 W", Ftms.Describe(Ftms.SetTargetPower(250)));
+    }
+
+    [Fact]
+    public void ClickButtonFrames()
+    {
+        // all released
+        Assert.Equal(ClickButtons.None, ZwiftClick.Pressed(ZwiftClick.ButtonMap([0x23, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F])!.Value));
+        // B (bit 0x20 cleared)
+        Assert.Equal(ClickButtons.B, ZwiftClick.Pressed(ZwiftClick.ButtonMap([0x23, 0x08, 0xDF, 0xFF, 0xFF, 0xFF, 0x0F])!.Value));
+        // "+" with either published bit (0x1000 or 0x2000)
+        Assert.Equal(ClickButtons.Plus, ZwiftClick.Pressed(ZwiftClick.ButtonMap([0x23, 0x08, 0xFF, 0xDF, 0xFF, 0xFF, 0x0F])!.Value));
+        Assert.Equal(ClickButtons.Plus, ZwiftClick.Pressed(ZwiftClick.ButtonMap([0x23, 0x08, 0xFF, 0xBF, 0xFF, 0xFF, 0x0F])!.Value));
+        // other opcodes are not button frames
+        Assert.Null(ZwiftClick.ButtonMap([0x19, 0x10, 0x50]));
+        Assert.Equal(80, ZwiftClick.Battery([0x19, 0x10, 0x50]));
+        Assert.True(ZwiftClick.IsHandshakeReply([0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E, 0x02, 0x03]));
+    }
+
+    [Fact]
+    public void ClickEdgesFireOncePerPress()
+    {
+        var e = new ClickEdgeDetector();
+        Assert.Equal(ClickButtons.Plus, e.Feed(ClickButtons.Plus));
+        Assert.Equal(ClickButtons.None, e.Feed(ClickButtons.Plus)); // repeated frame while held
+        Assert.Equal(ClickButtons.None, e.Feed(ClickButtons.None));
+        Assert.Equal(ClickButtons.Plus, e.Feed(ClickButtons.Plus));
+        Assert.Equal(ClickButtons.B, e.Feed(ClickButtons.Plus | ClickButtons.B));
+    }
+
+    [Fact]
+    public void CyclingPowerAndCadence()
+    {
+        var b = CyclingPowerMeasurement.Encode(230, 100, 2048);
+        var m = CyclingPowerMeasurement.Parse(b)!.Value;
+        Assert.Equal(230, m.PowerW);
+        Assert.Equal((ushort)100, m.CrankRevs);
+        var c = new CrankCadence();
+        var t0 = DateTime.UtcNow;
+        c.Feed(100, 0, t0);
+        c.Feed(101, 683, t0.AddSeconds(0.67)); // one revolution in 0.667 s = 90 rpm
+        Assert.InRange(c.Rpm!.Value, 89, 91);
+    }
+
+    [Fact]
+    public void CrankSynthCountsRevolutions()
+    {
+        var s = new CrankSynth();
+        for (int i = 0; i < 40; i++) s.Advance(90, 0.25); // 10 s at 90 rpm
+        Assert.Equal(15, s.Revs);
+        Assert.InRange(s.EventTime1024 / 1024.0, 9.3, 10.0);
+    }
+}

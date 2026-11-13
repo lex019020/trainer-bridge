@@ -126,11 +126,11 @@ if ($Stop) { exit (Invoke-Remote 'Stop-Bridge') }
 
 if ($Status) {
     exit (Invoke-Remote @'
-"Bridge:   " + $(if (Test-Path $Exe) { & $Exe --version } else { 'not installed' })
+"Bridge:   " + $(if (Test-Path $Exe) { (& $Exe --version | Out-String).Trim() } else { 'not installed' })
 $p = Get-Bridge
 "Process:  " + $(if ($p) { ($p | ForEach-Object { "pid $($_.ProcessId) $($_.CommandLine)" }) -join '; ' } else { 'none' })
 "Others:   " + ((Get-Process | Where-Object { $_.ProcessName -match 'MyWhoosh|bike_control' } | ForEach-Object { $_.ProcessName }) -join ', ')
-if ($p -and (Test-Path $Exe)) { & $Exe status }
+if ($p -and (Test-Path $Exe)) { & $Exe status | ForEach-Object { "$_" } }
 '@)
 }
 

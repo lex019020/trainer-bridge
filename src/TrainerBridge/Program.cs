@@ -26,6 +26,11 @@ static class Program
                 "--version" or "version" => Print($"TrainerBridge {Version}"),
                 "overlay-test" => OverlayTest(rest),
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
+                "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
+                "meter-test" => Tests.MeterTest(rest).GetAwaiter().GetResult(),
+                "dircon-probe" => Tests.DirConProbe(rest).GetAwaiter().GetResult(),
+                "app" => ControlClient.Send("app " + string.Join(' ', rest)),
+                "log" => ControlClient.Send("log " + string.Join(' ', rest)),
                 "--status" or "status" => ControlClient.Send("status"),
                 "--shutdown" or "shutdown" => ControlClient.Send("shutdown"),
                 "gear" => ControlClient.Send("gear " + string.Join(' ', rest)),
@@ -46,6 +51,8 @@ static class Program
         TrainerBridge trainer-test watch N  print trainer data for N seconds (no commands)
         TrainerBridge trainer-test power W N --yes   hold W watts for N seconds, then release
         TrainerBridge trainer-test sim G N --yes     flat simulation with grade G % for N seconds
+        TrainerBridge click-test N [--keepalive none|handshake|battery|get] [--every S]
+        TrainerBridge meter-test N          print power meter data for N seconds
         TrainerBridge overlay-test N        show the overlay with sample data
         TrainerBridge status | shutdown | gear up|down|N   talk to the running bridge
         """;

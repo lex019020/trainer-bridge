@@ -1,5 +1,4 @@
 using Windows.Devices.Bluetooth;
-using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using TrainerBridge.Core;
 
@@ -7,7 +6,8 @@ namespace TrainerBridge.Ble;
 
 /// <summary>
 /// One BLE peripheral with automatic reconnection: connect, let the subclass set up services, wait until the
-/// link is lost (disconnect or the subclass gives up on it), tear down, wait, repeat.
+/// link is lost, tear down, wait, repeat. Short disconnects are tolerated: Windows reconnects by itself
+/// (GattSession.MaintainConnection), and the D500 drops the first connection about 2 s after it is made.
 /// </summary>
 abstract class BleLink : IAsyncDisposable
 {
@@ -18,6 +18,7 @@ abstract class BleLink : IAsyncDisposable
     GattSession? _session;
     TaskCompletionSource<string> _lost = NewLost();
     int _ready;
+    int _generation;
 
     protected BleLink(string label, string address, bool waitForAdvertisement)
     {
@@ -30,7 +31,12 @@ abstract class BleLink : IAsyncDisposable
     public string? DeviceName { get; private set; }
     public event Action<bool>? ReadyChanged;
 
-    protected BluetoothLEDevice? Device => _dev;
+    /// <summary>How long the device may stay disconnected before the link is rebuilt.</summary>
+    protected virtual TimeSpan DisconnectGrace => TimeSpan.FromSeconds(8);
+
+    /// <summary>If set, the link is rebuilt when <see cref="LastActivityUtc"/> is older than this.</summary>
+    protected virtual TimeSpan? ActivityTimeout => null;
+    protected virtual DateTime LastActivityUtc => DateTime.UtcNow;
 
     /// <summary>Sets up services, subscriptions and handshakes on a freshly connected device. False = try again later.</summary>
     protected abstract Task<bool> SetupAsync(BluetoothLEDevice dev, CancellationToken ct);
@@ -50,6 +56,7 @@ abstract class BleLink : IAsyncDisposable
     public async Task<bool> ConnectOnceAsync(CancellationToken ct)
     {
         _lost = NewLost();
+        Interlocked.Increment(ref _generation);
         _dev = await BluetoothLEDevice.FromBluetoothAddressAsync(_address).AsTask(ct);
         if (_dev is null) { Log.Info($"{Label}: not found (is it awake and advertising?)"); return false; }
         DeviceName = _dev.Name;
@@ -72,7 +79,13 @@ abstract class BleLink : IAsyncDisposable
     {
         var status = sender.ConnectionStatus;
         Log.Info($"{Label}: connection {status}");
-        if (status == BluetoothConnectionStatus.Disconnected) SignalLost("disconnected");
+        if (status != BluetoothConnectionStatus.Disconnected) return;
+        int gen = Volatile.Read(ref _generation);
+        _ = Task.Delay(DisconnectGrace).ContinueWith(_ =>
+        {
+            if (gen == Volatile.Read(ref _generation) && _dev?.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
+                SignalLost($"disconnected for {DisconnectGrace.TotalSeconds:0} s");
+        }, TaskScheduler.Default);
     }
 
     /// <summary>Keeps the device connected until cancelled.</summary>
@@ -83,11 +96,11 @@ abstract class BleLink : IAsyncDisposable
         {
             try
             {
-                if (_waitForAdvertisement) await WaitForAdvertisementAsync(TimeSpan.FromSeconds(20), ct);
+                if (_waitForAdvertisement) await AdvertisementHub.WaitSeenAsync(_address, Label, ct);
                 if (await ConnectOnceAsync(ct))
                 {
                     delay = TimeSpan.FromSeconds(1);
-                    var reason = await _lost.Task.WaitAsync(ct);
+                    var reason = await WaitLostAsync(ct);
                     Log.Warn($"{Label}: link lost ({reason}), reconnecting");
                 }
             }
@@ -99,24 +112,20 @@ abstract class BleLink : IAsyncDisposable
         }
     }
 
-    async Task WaitForAdvertisementAsync(TimeSpan timeout, CancellationToken ct)
+    async Task<string> WaitLostAsync(CancellationToken ct)
     {
-        var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Passive };
-        watcher.Received += (_, e) => { if (e.BluetoothAddress == _address) seen.TrySetResult(); };
-        try
+        while (true)
         {
-            watcher.Start();
-            await seen.Task.WaitAsync(timeout, ct);
-            Log.Info($"{Label}: advertising");
+            var done = await Task.WhenAny(_lost.Task, Task.Delay(2000, ct));
+            ct.ThrowIfCancellationRequested();
+            if (done == _lost.Task) return await _lost.Task;
+            if (ActivityTimeout is { } t && DateTime.UtcNow - LastActivityUtc > t) return $"no data for {t.TotalSeconds:0} s";
         }
-        catch (TimeoutException) { }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"{Label}: scan: {ex.Message}"); }
-        finally { try { watcher.Stop(); } catch { } }
     }
 
     async Task DropAsync(bool final)
     {
+        Interlocked.Increment(ref _generation);
         if (Interlocked.Exchange(ref _ready, 0) == 1) ReadyChanged?.Invoke(false);
         try { await TeardownAsync(final); } catch (Exception ex) { Log.Warn($"{Label}: teardown: {ex.Message}"); }
         if (_dev is not null) _dev.ConnectionStatusChanged -= OnConnectionStatusChanged;

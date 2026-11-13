@@ -21,10 +21,12 @@ abstract record TrainerCommand
     };
 }
 
-/// <summary>FTMS smart trainer: exclusive access, control point with responses, Indoor Bike Data.</summary>
+/// <summary>
+/// FTMS smart trainer: exclusive access, control point with responses, Indoor Bike Data.
+/// The command loop takes control when there is a desired command and gives it back (FTMS Reset) when it is cleared.
+/// </summary>
 sealed class TrainerClient : BleLink
 {
-    readonly bool _takeControl;
     readonly SemaphoreSlim _cpLock = new(1, 1);
     readonly SemaphoreSlim _wake = new(0);
     GattDeviceService? _svc;
@@ -34,14 +36,15 @@ sealed class TrainerClient : BleLink
     byte _pendingOp;
     volatile TrainerCommand? _desired;
     TrainerCommand? _applied;
-    volatile bool _needControl;
     DateTime _lastPowerLog;
     int _lastLoggedWatts = int.MinValue;
 
-    public TrainerClient(string address, bool takeControl) : base("trainer", address, waitForAdvertisement: false)
-    {
-        _takeControl = takeControl;
-    }
+    public TrainerClient(string address) : base("trainer", address, waitForAdvertisement: false) { }
+
+    DateTime _lastActivity = DateTime.UtcNow;
+    // The trainer sends Indoor Bike Data four times a second even when nobody pedals.
+    protected override TimeSpan? ActivityTimeout => TimeSpan.FromSeconds(10);
+    protected override DateTime LastActivityUtc => _lastActivity;
 
     public event Action<IndoorBikeData>? Data;
     public IndoorBikeData? LastData { get; private set; }
@@ -80,13 +83,13 @@ sealed class TrainerClient : BleLink
             status.ValueChanged += OnStatus;
             await BleUtil.SubscribeAsync(status, ct);
         }
-        if (_takeControl && !await TakeControlAsync(ct)) return false;
         return true;
     }
 
     protected override Task OnReadyAsync(CancellationToken ct)
     {
         _applied = null; // re-send the current command on the new connection
+        _lastActivity = DateTime.UtcNow;
         _wake.Release();
         return Task.CompletedTask;
     }
@@ -115,7 +118,6 @@ sealed class TrainerClient : BleLink
         var s = await SendAsync(Ftms.Start(), ct);
         Log.Info($"trainer: start -> {s?.ToString() ?? "no response"}");
         HasControl = true;
-        _needControl = false;
         return true;
     }
 
@@ -126,8 +128,8 @@ sealed class TrainerClient : BleLink
         return r.Status == GattCommunicationStatus.Success ? r.Value.ToArray() : null;
     }
 
-    /// <summary>Sets what the trainer should do; the command loop sends it.</summary>
-    public void SetDesired(TrainerCommand command)
+    /// <summary>Sets what the trainer should do (null = give control back); the command loop sends it.</summary>
+    public void SetDesired(TrainerCommand? command)
     {
         if (command == _desired) return;
         _desired = command;
@@ -142,12 +144,21 @@ sealed class TrainerClient : BleLink
             try { await _wake.WaitAsync(TimeSpan.FromSeconds(1), ct); }
             catch (OperationCanceledException) { break; }
             while (_wake.CurrentCount > 0) _wake.Wait(0); // coalesce bursts
-            if (!IsReady || !_takeControl) continue;
+            if (!IsReady) continue;
             try
             {
-                if (_needControl && !await TakeControlAsync(ct)) continue;
                 var cmd = _desired;
-                if (cmd is null || cmd == _applied) continue;
+                if (cmd is null)
+                {
+                    if (HasControl) await ReleaseAsync();
+                    continue;
+                }
+                if (!HasControl)
+                {
+                    _applied = null;
+                    if (!await TakeControlAsync(ct)) { await Task.Delay(2000, ct); _wake.Release(); continue; }
+                }
+                if (cmd == _applied) continue;
                 var r = await SendAsync(cmd.Encode(), ct);
                 if (r == FtmsResult.ControlNotPermitted)
                 {
@@ -221,7 +232,7 @@ sealed class TrainerClient : BleLink
         var d = IndoorBikeData.Parse(e.CharacteristicValue.ToArray());
         if (d is null) return;
         LastData = d;
-        LastDataUtc = DateTime.UtcNow;
+        LastDataUtc = _lastActivity = DateTime.UtcNow;
         Data?.Invoke(d);
     }
 
@@ -242,7 +253,6 @@ sealed class TrainerClient : BleLink
         if (b.Length > 0 && b[0] == 0xFF)
         {
             HasControl = false;
-            _needControl = true;
             _applied = null;
             _wake.Release();
         }
