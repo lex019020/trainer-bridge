@@ -29,6 +29,7 @@ static class Program
                 "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
                 "meter-test" => Tests.MeterTest(rest).GetAwaiter().GetResult(),
                 "dircon-probe" => Tests.DirConProbe(rest).GetAwaiter().GetResult(),
+                "scan" => Tests.Scan(rest).GetAwaiter().GetResult(),
                 "app" => ControlClient.Send("app " + string.Join(' ', rest)),
                 "log" => ControlClient.Send("log " + string.Join(' ', rest)),
                 "--status" or "status" => ControlClient.Send("status"),

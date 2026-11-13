@@ -196,6 +196,39 @@ static class Tests
         return 0;
     }
 
+    /// <summary>scan N: list BLE devices that advertise (active scan) and the system connection state of ours.</summary>
+    public static async Task<int> Scan(string[] a)
+    {
+        var cfg = BridgeConfig.Load();
+        int seconds = Arg(a, 0, 10);
+        var ours = new Dictionary<ulong, string>
+        {
+            [BleUtil.ParseAddress(cfg.TrainerAddress)] = "trainer",
+            [BleUtil.ParseAddress(cfg.ClickAddress)] = "click",
+        };
+        if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress)) ours[BleUtil.ParseAddress(cfg.PowerMeterAddress)] = "meter";
+        var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count)>();
+        var w = new Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher
+        {
+            ScanningMode = Windows.Devices.Bluetooth.Advertisement.BluetoothLEScanningMode.Active,
+        };
+        w.Received += (_, e) => seen.AddOrUpdate(e.BluetoothAddress,
+            _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1),
+            (_, old) => (string.IsNullOrEmpty(old.name) ? e.Advertisement.LocalName : old.name, e.RawSignalStrengthInDBm, old.count + 1));
+        w.Start();
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        w.Stop();
+        Log.Info($"{seen.Count} devices advertised in {seconds} s:");
+        foreach (var (addr, v) in seen.OrderByDescending(x => x.Value.rssi))
+            Log.Info($"  {addr:X12} {(ours.TryGetValue(addr, out var tag) ? $"[{tag}] " : "")}'{v.name}' rssi {v.rssi} x{v.count}");
+        foreach (var (addr, tag) in ours)
+        {
+            using var d = await Windows.Devices.Bluetooth.BluetoothLEDevice.FromBluetoothAddressAsync(addr);
+            Log.Info($"{tag} {addr:X12}: {(seen.ContainsKey(addr) ? "advertising" : "not advertising")}, system status {d?.ConnectionStatus.ToString() ?? "unknown"}");
+        }
+        return 0;
+    }
+
     static string? Option(string[] a, string name) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
 
     static int Arg(string[] a, int i, int def) => a.Length > i && int.TryParse(a[i], out var v) ? v : def;
