@@ -6,7 +6,7 @@ namespace TrainerBridge.Core;
 public enum PowerSource { Auto, Trainer, Meter }
 
 /// <summary>How the bridge tries to keep the right Click v2 awake between presses (it switches off after about a minute).</summary>
-public enum ClickKeepAlive { None, Handshake, BatteryRead, Get }
+public enum ClickKeepAlive { None, Handshake, BatteryRead, Get, Reset }
 
 public enum GearMode
 {
@@ -44,6 +44,11 @@ public sealed class BridgeConfig
     /// <summary>GradeOffset mode: grade percent added per gear away from <see cref="StartGear"/>.</summary>
     public double GradePerGear { get; set; } = 1.0;
 
+    /// <summary>ERG: each "+" / "B" changes the workout intensity by this many percent.</summary>
+    public int ErgIntensityStep { get; set; } = 5;
+    public int ErgIntensityMin { get; set; } = 50;
+    public int ErgIntensityMax { get; set; } = 150;
+
     public int MinPowerW { get; set; } = 30;
     public int MaxPowerW { get; set; } = 1000;
     /// <summary>Below this cadence the trainer gets a light flat simulation instead of a power target.</summary>
@@ -54,11 +59,13 @@ public sealed class BridgeConfig
     public double MaxPowerRateWps { get; set; } = 250;
 
     /// <summary>
-    /// Tried live: neither repeating the handshake nor GET page requests nor battery reads keep the right puck on;
-    /// it switches off 66 s after the last press whatever the host sends. Kept for experiments.
+    /// The right puck switches itself off 66 s after the last press; the handshake, GET page requests and battery
+    /// reads do not change that (tried live). Reset: after <see cref="ClickKeepAliveSeconds"/> without presses the
+    /// bridge sends RESET (0x18); the puck reboots, Windows reconnects it within about 3 s and it stays usable
+    /// without a waking press. Costs a gap of about 5 s per minute of idling.
     /// </summary>
-    public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.None;
-    public int ClickKeepAliveSeconds { get; set; } = 20;
+    public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.Reset;
+    public int ClickKeepAliveSeconds { get; set; } = 55;
 
     /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>
     public int DirConPort { get; set; } = 36868;

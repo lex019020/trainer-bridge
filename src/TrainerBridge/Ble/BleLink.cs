@@ -30,6 +30,8 @@ abstract class BleLink : IAsyncDisposable
     }
 
     public bool IsReady => Volatile.Read(ref _ready) == 1;
+    /// <summary>Set up and connected right now (a sleeping Click stays set up but is not connected).</summary>
+    public bool IsConnected => IsReady && _dev?.ConnectionStatus == BluetoothConnectionStatus.Connected;
     public string? DeviceName { get; private set; }
     public event Action<bool>? ReadyChanged;
 
@@ -124,7 +126,7 @@ abstract class BleLink : IAsyncDisposable
         {
             try
             {
-                if (_waitForAdvertisement) await AdvertisementHub.WaitSeenAsync(_address, Label, ct);
+                if (_waitForAdvertisement) await WaitAvailableAsync(ct);
                 if (await ConnectOnceAsync(ct))
                 {
                     delay = TimeSpan.FromSeconds(1);
@@ -138,6 +140,27 @@ abstract class BleLink : IAsyncDisposable
             await DropAsync(final: false);
             try { await Task.Delay(delay, ct); } catch (OperationCanceledException) { break; }
             delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 8));
+        }
+    }
+
+    /// <summary>
+    /// Waits until the device advertises. A device that is connected at the system level does not advertise
+    /// (a connection Windows completed after the bridge gave up on it, or one another app such as MyWhoosh holds);
+    /// Windows lets several apps share it, so the bridge then attaches to that connection instead of waiting forever.
+    /// </summary>
+    async Task WaitAvailableAsync(CancellationToken ct)
+    {
+        bool announce = true;
+        while (true)
+        {
+            if (await AdvertisementHub.WaitSeenAsync(_address, Label, TimeSpan.FromSeconds(5), announce, ct)) return;
+            announce = false;
+            using var probe = await BluetoothLEDevice.FromBluetoothAddressAsync(_address).AsTask(ct);
+            if (probe?.ConnectionStatus == BluetoothConnectionStatus.Connected)
+            {
+                Log.Warn($"{Label}: connected at the system level without the bridge (left-over connection or another app), attaching");
+                return;
+            }
         }
     }
 

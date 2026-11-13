@@ -83,6 +83,7 @@ static class Tests
             "battery" => ClickKeepAlive.BatteryRead,
             "get" => ClickKeepAlive.Get,
             "none" => ClickKeepAlive.None,
+            "reset" => ClickKeepAlive.Reset,
             _ => cfg.ClickKeepAlive,
         };
         int every = int.TryParse(Option(a, "--every"), out var e) ? e : cfg.ClickKeepAliveSeconds;
@@ -90,6 +91,9 @@ static class Tests
         Console.CancelKeyPress += (_, ev) => { ev.Cancel = true; cts.Cancel(); };
         AdvertisementHub.Verbose = true;
         await using var click = new ClickClient(cfg.ClickAddress, ka, every, verbose: true);
+        if (Option(a, "--send") is { } send)
+            foreach (var hex in send.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                click.SendAfterHandshake.Add(Convert.FromHexString(hex.Replace("-", "")));
         var start = DateTime.UtcNow;
         click.Pressed += b => Log.Info($">>> PRESSED {b} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
         click.ReadyChanged += r => Log.Info($"click ready: {r} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");

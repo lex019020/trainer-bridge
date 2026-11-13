@@ -7,6 +7,7 @@
   .\scripts\laptop.ps1 -Run 'trainer-test info'   # run a command of TrainerBridge.exe in the SSH session, output here
   .\scripts\laptop.ps1 -Start | -Stop | -Status
   .\scripts\laptop.ps1 -Logs [-Tail 200] [-Follow] [-Cli]
+  .\scripts\laptop.ps1 -Summary -Since 17:00:00 [-Tail 40]   # connection events in the bridge log (after a long ride)
   .\scripts\laptop.ps1 -Screenshot            # PNG of the laptop screen into .\screenshots
   .\scripts\laptop.ps1 -Shortcut              # desktop shortcut "Trainer Bridge" on the laptop
   .\scripts\laptop.ps1 -Exec 'Get-Process'    # any PowerShell on the laptop
@@ -23,6 +24,8 @@ param(
     [switch]$Follow,
     [switch]$Cli,
     [switch]$Screenshot,
+    [switch]$Summary,
+    [string]$Since = '00:00:00',
     [switch]$Shortcut,
     [string]$Exec,
     [string]$HostAlias = 'trainer-laptop'
@@ -73,9 +76,20 @@ function Start-Bridge {
 function Invoke-Remote([string]$Script) {
     $wrapped = "`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; `$ErrorActionPreference='Stop'; " +
         "& { try {`n" + $RemoteLib + "`n" + $Script + "`n} catch { 'ERROR: ' + (`$_ | Out-String).Trim(); exit 1 } } *>&1 | ForEach-Object { `"`$_`" }"
+    if ($env:TB_DEBUG) { Write-Host $Script }
     $b64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapped))
     $ErrorActionPreference = 'Continue'
-    & ssh -o ConnectTimeout=8 -o BatchMode=yes $HostAlias "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $b64" | Out-Host
+    if ($b64.Length -lt 7000) {
+        # -EncodedCommand: no quoting issues. Longer ones got cut off on the way through sshd, and piping the
+        # script through stdin hangs when this script itself runs without a console, so those go as a file.
+        & ssh -o ConnectTimeout=8 -o BatchMode=yes $HostAlias "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $b64" | Out-Host
+    } else {
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tb-remote-{0}.ps1" -f [guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllText($tmp, $wrapped, (New-Object Text.UTF8Encoding($true)))
+        & scp -q -o BatchMode=yes $tmp "${HostAlias}:trainer-bridge-deploy/remote.ps1" | Out-Host
+        Remove-Item $tmp -ErrorAction SilentlyContinue
+        & ssh -o ConnectTimeout=8 -o BatchMode=yes $HostAlias 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$HOME\trainer-bridge-deploy\remote.ps1"' | Out-Host
+    }
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($code -eq 255) { throw "No SSH connection to $HostAlias" }
@@ -138,6 +152,21 @@ if ($Logs) {
     $prefix = if ($Cli) { 'cli' } else { 'bridge' }
     $wait = if ($Follow) { ' -Wait' } else { '' }
     exit (Invoke-Remote "`$f = Get-ChildItem (Join-Path `$DataDir 'logs') -Filter '$prefix-*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; if (-not `$f) { 'No logs' } else { Get-Content `$f.FullName -Tail $Tail -Encoding UTF8$wait }")
+}
+
+if ($Summary) {
+    # Connection events in today's bridge log since -Since (HH:mm:ss): a quick check after a long ride.
+    exit (Invoke-Remote @"
+`$f = Get-ChildItem (Join-Path `$DataDir 'logs') -Filter 'bridge-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1
+`$lines = @(Get-Content `$f.FullName -Encoding UTF8 | Where-Object { `$_ -ge '$Since' })
+"Log lines since ${Since}: " + `$lines.Count + ' (' + `$(if (`$lines) { `$lines[0].Substring(0, 8) + ' .. ' + `$lines[-1].Substring(0, 8) } else { '-' }) + ')'
+foreach (`$p in 'starting', 'link lost', 'link restored', 'back after keep-alive RESET', 'no connection within', 'trainer: connection', 'trainer disconnected', 'MyWhoosh connections', 'mode ', 'WRN', 'ERR') {
+    '{0,-30} {1}' -f `$p, @(`$lines | Where-Object { `$_.Contains(`$p) }).Count
+}
+'--- notable lines:'
+`$lines | Where-Object { `$_ -match 'WRN|ERR|link lost|no connection within|trainer: connection|trainer disconnected|MyWhoosh connections|starting|stopping' } | Select-Object -Last $Tail
+if (Get-Bridge) { '--- status:'; & `$Exe status | ForEach-Object { "`$_" } }
+"@)
 }
 
 if ($Screenshot) {

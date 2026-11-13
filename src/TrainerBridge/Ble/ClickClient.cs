@@ -19,6 +19,21 @@ sealed class ClickClient : BleLink
     uint? _lastMap;
     int _getPage;
 
+    // The puck switches itself off after 66 s without presses. Keep the session open through that: Windows
+    // reconnects it by itself within a second of the next press (GattSession.MaintainConnection), whereas a fresh
+    // connection to a puck that just woke up often failed. The link is only rebuilt if re-subscribing fails.
+    protected override TimeSpan DisconnectGrace => TimeSpan.FromHours(24);
+
+    DateTime _lastActivity = DateTime.UtcNow;
+    DateTime _plannedResetAt = DateTime.MinValue;
+
+    /// <summary>Connected, or reconnecting after a keep-alive RESET (the overlay keeps it green then).</summary>
+    public bool IsAvailable => IsConnected || (IsReady && DateTime.UtcNow - _plannedResetAt < TimeSpan.FromSeconds(10));
+
+    /// <summary>Keep-alive RESETs sent and how many of them the puck came back from.</summary>
+    public int ResetsSent { get; private set; }
+    public int ResetsRecovered { get; private set; }
+
     public ClickClient(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, bool verbose)
         : base("click", address, waitForAdvertisement: true)
     {
@@ -26,6 +41,9 @@ sealed class ClickClient : BleLink
         _keepAliveEvery = TimeSpan.FromSeconds(Math.Max(5, keepAliveSeconds));
         _verbose = verbose;
     }
+
+    /// <summary>Raw frames to write to sync RX once after each handshake (test command).</summary>
+    public List<byte[]> SendAfterHandshake { get; } = new();
 
     public event Action<ClickButtons>? Pressed;
     public int? BatteryPercent { get; private set; }
@@ -47,7 +65,7 @@ sealed class ClickClient : BleLink
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                Log.Info("click: no connection within 3 s, retrying");
+                Log.Info($"click: no connection within 3 s (system status {dev.ConnectionStatus}), retrying");
                 return false;
             }
         }
@@ -67,6 +85,19 @@ sealed class ClickClient : BleLink
         if (!await WriteAsync(rx, ZwiftClick.Handshake, ct)) return false;
         Log.Info("click: handshake sent");
         await ReadBatteryAsync(dev, ct);
+        foreach (var frame in SendAfterHandshake)
+        {
+            await Task.Delay(1500, ct);
+            Log.Info($"click: send [{Log.Hex(frame)}]");
+            await WriteAsync(rx, frame, ct);
+        }
+        if (DateTime.UtcNow - _plannedResetAt < TimeSpan.FromSeconds(30))
+        {
+            ResetsRecovered++;
+            Log.Info($"click: back after keep-alive RESET in {(DateTime.UtcNow - _plannedResetAt).TotalSeconds:0.0} s ({ResetsRecovered}/{ResetsSent})");
+            _plannedResetAt = DateTime.MinValue;
+        }
+        _lastActivity = DateTime.UtcNow;
         StartKeepAlive(dev);
         return true;
     }
@@ -120,6 +151,22 @@ sealed class ClickClient : BleLink
             {
                 try
                 {
+                    if (_keepAlive == ClickKeepAlive.Reset)
+                    {
+                        // RESET (opcode 0x18) shortly before the puck would switch itself off after 66 s idle.
+                        await Task.Delay(1000, cts.Token);
+                        if (DateTime.UtcNow - _lastActivity < _keepAliveEvery) continue;
+                        if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rr))
+                        {
+                            _lastActivity = DateTime.UtcNow; // asleep: Windows reconnects it on the next press
+                            continue;
+                        }
+                        _lastActivity = _plannedResetAt = DateTime.UtcNow;
+                        ResetsSent++;
+                        bool ok = await WriteAsync(rr, [0x18], cts.Token);
+                        Log.Info($"click: idle {_keepAliveEvery.TotalSeconds:0} s, RESET #{ResetsSent} {(ok ? "sent" : "failed")}");
+                        continue;
+                    }
                     await Task.Delay(_keepAliveEvery, cts.Token);
                     switch (_keepAlive)
                     {
@@ -137,6 +184,7 @@ sealed class ClickClient : BleLink
                     if (_verbose) Log.Info($"click: keep-alive ({_keepAlive})");
                 }
                 catch (OperationCanceledException) { break; }
+                catch (ObjectDisposedException) { break; } // the connection was set up anew; its own loop runs
                 catch (Exception ex) { Log.Warn($"click: keep-alive: {ex.Message}"); }
             }
         });
@@ -148,6 +196,7 @@ sealed class ClickClient : BleLink
         LastFrameUtc = DateTime.UtcNow;
         if (ZwiftClick.ButtonMap(b) is { } map)
         {
+            _lastActivity = DateTime.UtcNow;
             if (_verbose && map != _lastMap) Log.Info($"click: buttons 0x{map:X8} pressed [{ZwiftClick.Pressed(map)}] raw [{Log.Hex(b)}]");
             _lastMap = map;
             var rising = _edges.Feed(ZwiftClick.Pressed(map));

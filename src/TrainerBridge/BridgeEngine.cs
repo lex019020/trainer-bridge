@@ -32,6 +32,7 @@ sealed class BridgeEngine : IAsyncDisposable
 
     AppMode _mode = AppMode.Idle;
     int _ergTarget;
+    int _ergIntensity = 100;
     SimParams _sim = SimParams.Flat;
     double _resistance;
     DateTime _noClientsSince = DateTime.UtcNow;
@@ -126,6 +127,7 @@ sealed class BridgeEngine : IAsyncDisposable
                     // ends: forget the old target (an ERG target must not outlive its workout) until the next command.
                     SetMode(AppMode.Idle);
                     _sim = SimParams.Flat;
+                    _ergIntensity = 100;
                     break;
                 case FtmsOp.StartOrResume:
                 case FtmsOp.StopOrPause:
@@ -188,6 +190,16 @@ sealed class BridgeEngine : IAsyncDisposable
     {
         lock (_gate)
         {
+            if (_mode == AppMode.Erg)
+            {
+                // In a workout the buttons change its intensity, like the workout intensity in MyWhoosh/Zwift.
+                int before = _ergIntensity;
+                if (pressed.HasFlag(ClickButtons.Plus)) _ergIntensity += _cfg.ErgIntensityStep;
+                if (pressed.HasFlag(ClickButtons.B)) _ergIntensity -= _cfg.ErgIntensityStep;
+                _ergIntensity = Math.Clamp(_ergIntensity, _cfg.ErgIntensityMin, _cfg.ErgIntensityMax);
+                Log.Info($"click {pressed}: ERG intensity {before} -> {_ergIntensity} % ({ErgWatts()} W)");
+                return;
+            }
             bool changed = false;
             if (pressed.HasFlag(ClickButtons.Plus)) changed |= _gears.Up();
             if (pressed.HasFlag(ClickButtons.B)) changed |= _gears.Down();
@@ -198,13 +210,17 @@ sealed class BridgeEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>Control port: "up" / "down" act like the Click buttons (gear, or ERG intensity), a number sets the gear.</summary>
     public string Shift(string arg)
     {
+        if (arg is "up" or "down")
+        {
+            OnClick(arg == "up" ? ClickButtons.Plus : ClickButtons.B);
+            lock (_gate) return $"gear {_gears.Gear}, ERG intensity {_ergIntensity} %";
+        }
         lock (_gate)
         {
-            if (arg == "up") _gears.Up();
-            else if (arg == "down") _gears.Down();
-            else if (int.TryParse(arg, out var g)) _gears.Set(g);
+            if (int.TryParse(arg, out var g)) _gears.Set(g);
             _model.OnGearChanged();
             _sentW = -1;
             Log.Info($"gear {_gears.Gear} (control port)");
@@ -298,7 +314,7 @@ sealed class BridgeEngine : IAsyncDisposable
                     _targetW = 0;
                     break;
                 case AppMode.Erg:
-                    _targetW = Math.Clamp(_ergTarget, 0, _cfg.MaxPowerW);
+                    _targetW = ErgWatts();
                     desired = new TrainerCommand.Power(_targetW);
                     break;
                 case AppMode.Resistance:
@@ -311,6 +327,8 @@ sealed class BridgeEngine : IAsyncDisposable
         }
         _trainer.SetDesired(desired);
     }
+
+    int ErgWatts() => Math.Clamp((int)Math.Round(_ergTarget * _ergIntensity / 100.0), 0, _cfg.MaxPowerW);
 
     TrainerCommand SimCommand(double dt)
     {
@@ -382,7 +400,7 @@ sealed class BridgeEngine : IAsyncDisposable
         {
             var (mode, detail) = _mode switch
             {
-                AppMode.Erg => ("ERG", $"цель {_targetW} W"),
+                AppMode.Erg => ("ERG", _ergIntensity == 100 ? $"цель {_targetW} W" : $"{_ergIntensity} %  цель {_targetW} W"),
                 AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {(_lowCadence ? "крутите" : $"{_targetW} W")}"),
                 AppMode.Resistance => ("RES", $"сопр. {_resistance:0.0}"),
                 _ => ("—", "станок свободен"),
@@ -390,7 +408,7 @@ sealed class BridgeEngine : IAsyncDisposable
             string? warn = StartError
                 ?? (!_trainer.IsReady ? "нет связи со станком"
                 : _dircon?.ClientCount == 0 ? "ждём MyWhoosh" : null);
-            return new OverlayState(_gears.Gear, _gears.Count, mode, detail, _trainer.IsReady, _click.IsReady, _dircon?.ClientCount > 0, warn);
+            return new OverlayState(_gears.Gear, _gears.Count, mode, detail, _trainer.IsReady, _click.IsAvailable, _dircon?.ClientCount > 0, warn);
         }
     }
 
@@ -400,10 +418,10 @@ sealed class BridgeEngine : IAsyncDisposable
         {
             var sb = new StringBuilder();
             sb.AppendLine($"TrainerBridge {Program.Version}, up {(DateTime.UtcNow - _started):hh\\:mm\\:ss}");
-            sb.AppendLine($"mode {_mode}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W");
+            sb.AppendLine($"mode {_mode}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W x {_ergIntensity} %");
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
-            sb.AppendLine($"click: ready {_click.IsReady}, battery {_click.BatteryPercent?.ToString() ?? "?"} %");
+            sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %");
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");

@@ -18,14 +18,17 @@ static class AdvertisementHub
     /// <summary>Log advertisements of the devices being waited for (test commands).</summary>
     public static bool Verbose { get; set; }
 
-    public static async Task WaitSeenAsync(ulong address, string label, CancellationToken ct)
+    /// <summary>True when the device advertised recently or does within <paramref name="timeout"/>.</summary>
+    public static async Task<bool> WaitSeenAsync(ulong address, string label, TimeSpan timeout, bool announce, CancellationToken ct)
     {
         EnsureStarted();
-        if (LastSeen.TryGetValue(address, out var t) && DateTime.UtcNow - t < TimeSpan.FromSeconds(4)) return;
+        if (LastSeen.TryGetValue(address, out var t) && DateTime.UtcNow - t < TimeSpan.FromSeconds(4)) return true;
         var tcs = Waiters.GetOrAdd(address, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        Log.Info($"{label}: waiting for it to wake up (advertising)");
-        await tcs.Task.WaitAsync(ct);
+        if (announce) Log.Info($"{label}: waiting for it to wake up (advertising)");
+        try { await tcs.Task.WaitAsync(timeout, ct); }
+        catch (TimeoutException) { return false; }
         Log.Info($"{label}: advertising");
+        return true;
     }
 
     static void EnsureStarted()
