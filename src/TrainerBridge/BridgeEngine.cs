@@ -55,6 +55,7 @@ sealed class BridgeEngine : IAsyncDisposable
             _meter = new PowerMeterClient(cfg.PowerMeterAddress);
         _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
         _model = new GearPowerModel(cfg);
+        _click.KeepAwakeWhen = () => AppConnected;
         _click.Pressed += OnClick;
         _click.Released += OnClickReleased;
         _trainer.ReadyChanged += r => Log.Info($"trainer {(r ? "connected" : "disconnected")}");

@@ -42,6 +42,9 @@ sealed class ClickClient : BleLink
         _verbose = verbose;
     }
 
+    /// <summary>The keep-alive RESET only runs while this says so (the bridge: while MyWhoosh is connected).</summary>
+    public Func<bool> KeepAwakeWhen { get; set; } = () => true;
+
     /// <summary>Raw frames to write to sync RX once after each handshake (test command).</summary>
     public List<byte[]> SendAfterHandshake { get; } = new();
 
@@ -158,6 +161,7 @@ sealed class ClickClient : BleLink
                         // RESET (opcode 0x18) shortly before the puck would switch itself off after 66 s idle.
                         await Task.Delay(1000, cts.Token);
                         if (DateTime.UtcNow - _lastActivity < _keepAliveEvery) continue;
+                        if (!KeepAwakeWhen()) { _lastActivity = DateTime.UtcNow; continue; } // let it sleep, saves its battery
                         if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rr))
                         {
                             _lastActivity = DateTime.UtcNow; // asleep: Windows reconnects it on the next press
