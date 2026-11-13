@@ -415,7 +415,8 @@ sealed class BridgeEngine : IAsyncDisposable
         {
             // The trainer does the physics: one command per gear or grade change, no ERG-like power targets.
             _lowCadence = false;
-            _targetW = (int)Math.Round(Math.Max(0, _model.RawPower(_cadence, _gears.Ratio, _sim)));
+            double crr = _sim.Crr > 0 ? _sim.Crr : _cfg.Crr;
+            _targetW = (int)Math.Round(Math.Max(0, Physics.Power(VirtualSpeedMps(), _sim.GradePercent * _cfg.GradeScale, _cfg.RiderMassKg, crr, _cfg.CdA, _sim.WindMps)));
             return new TrainerCommand.Simulation(TrainerSimGears.For(_sim, _gears.Ratio, _cfg));
         }
         if (_cfg.GearMode == GearMode.GradeOffset)
@@ -455,11 +456,17 @@ sealed class BridgeEngine : IAsyncDisposable
         return (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.PowerW ?? 0 : 0;
     }
 
-    double ReportedSpeedKmh()
-    {
-        if (_mode is AppMode.Sim or AppMode.Idle) return Physics.Speed(_cadence, _gears.Ratio, _cfg.WheelCircumferenceM) * 3.6;
-        return (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.SpeedKmh ?? 0 : 0;
-    }
+    double TrainerSpeedKmh() => (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.SpeedKmh ?? 0 : 0;
+
+    /// <summary>
+    /// Speed of the virtual bike. With the trainer's own simulation it is the flywheel speed times k: the flywheel is
+    /// tied to the cranks by the Cog, so this is exact and instant, unlike the trainer's cadence estimate.
+    /// </summary>
+    double VirtualSpeedMps() => _cfg.GearMode == GearMode.TrainerSim
+        ? TrainerSpeedKmh() / 3.6 * _gears.Ratio / _cfg.TrainerGearRatio
+        : Physics.Speed(_cadence, _gears.Ratio, _cfg.WheelCircumferenceM);
+
+    double ReportedSpeedKmh() => _mode is AppMode.Sim or AppMode.Idle ? VirtualSpeedMps() * 3.6 : TrainerSpeedKmh();
 
     byte[] BikeDataFrame()
     {
