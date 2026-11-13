@@ -46,6 +46,8 @@ sealed class ClickClient : BleLink
     public List<byte[]> SendAfterHandshake { get; } = new();
 
     public event Action<ClickButtons>? Pressed;
+    /// <summary>Buttons let go (also raised for held buttons when the link drops, so nothing stays held).</summary>
+    public event Action<ClickButtons>? Released;
     public int? BatteryPercent { get; private set; }
     public DateTime LastFrameUtc { get; private set; }
 
@@ -80,7 +82,7 @@ sealed class ClickClient : BleLink
         tx.ValueChanged += OnFrame;
         if (!await BleUtil.SubscribeAsync(async, ct)) return false;
         if (!await BleUtil.SubscribeAsync(tx, ct)) return false;
-        _edges.Reset();
+        if (_edges.Reset() is var held && held != ClickButtons.None) Released?.Invoke(held);
         _lastMap = null;
         if (!await WriteAsync(rx, ZwiftClick.Handshake, ct)) return false;
         Log.Info("click: handshake sent");
@@ -110,7 +112,7 @@ sealed class ClickClient : BleLink
         _ch = new();
         _svc?.Dispose(); _svc = null;
         _battery?.Dispose(); _battery = null;
-        _edges.Reset();
+        if (_edges.Reset() is var held && held != ClickButtons.None) Released?.Invoke(held);
         return Task.CompletedTask;
     }
 
@@ -200,6 +202,7 @@ sealed class ClickClient : BleLink
             if (_verbose && map != _lastMap) Log.Info($"click: buttons 0x{map:X8} pressed [{ZwiftClick.Pressed(map)}] raw [{Log.Hex(b)}]");
             _lastMap = map;
             var rising = _edges.Feed(ZwiftClick.Pressed(map));
+            if (_edges.Released != ClickButtons.None) Released?.Invoke(_edges.Released);
             if (rising != ClickButtons.None) Pressed?.Invoke(rising);
             return;
         }

@@ -45,10 +45,17 @@ public sealed class BridgeConfig
     public double GradePerGear { get; set; } = 1.0;
 
     /// <summary>
-    /// Click letter buttons as keys for MyWhoosh (sent only while MyWhoosh is in front): route choice at junctions
-    /// is the arrow keys there. Button names: A, Y, Z; key names as in System.Windows.Forms.Keys ("" = nothing).
+    /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh, held while the Click button is held:
+    /// 0x18 steer left, 0x19 steer right (others MyWhoosh lists: 0x10 up, 0x11 down, 0x12/0x13 look left/right,
+    /// 0x40 camera view). MyWhoosh ignores injected keyboard input, so this is how the buttons reach it.
     /// </summary>
-    public Dictionary<string, string> ClickKeys { get; set; } = new() { ["Z"] = "Left", ["A"] = "Right", ["Y"] = "Up" };
+    public Dictionary<string, string> ClickObcButtons { get; set; } = new() { ["Z"] = "0x18", ["A"] = "0x19" };
+    /// <summary>Optional: Click letter buttons as keyboard keys (Keys enum names), sent while MyWhoosh is in front.
+    /// MyWhoosh 6.3 does not react to them; kept for other apps.</summary>
+    public Dictionary<string, string> ClickKeys { get; set; } = new();
+    /// <summary>OpenBikeControl endpoint for MyWhoosh (mDNS _openbikecontrol._tcp).</summary>
+    public bool ObcEnabled { get; set; } = true;
+    public int ObcPort { get; set; } = 36867;
 
     /// <summary>ERG: each "+" / "B" changes the workout intensity by this many percent.</summary>
     public int ErgIntensityStep { get; set; } = 5;

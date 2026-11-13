@@ -16,6 +16,7 @@ namespace TrainerBridge.Net;
 sealed class MdnsAdvertiser : IDisposable
 {
     Process? _proc;
+    readonly List<Process> _extra = new();
     IntPtr _job;
 
     public string? HostName { get; private set; }
@@ -44,15 +45,39 @@ sealed class MdnsAdvertiser : IDisposable
         };
         foreach (var a in new[] { "-P", instanceName, "_wahoo-fitness-tnp._tcp", "local", port.ToString(), HostName + ".local", ip.ToString() }.Concat(txt))
             psi.ArgumentList.Add(a);
-        _proc = Process.Start(psi);
-        if (_proc is null) { Log.Error("mdns: dns-sd did not start"); return false; }
-        AddToJob(_proc);
-        _proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Info($"mdns: {e.Data.Trim()}"); };
-        _proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Warn($"mdns: {e.Data.Trim()}"); };
-        _proc.BeginOutputReadLine();
-        _proc.BeginErrorReadLine();
+        _proc = Launch(psi);
+        if (_proc is null) return false;
         Log.Info($"mdns: registering \"{instanceName}\" _wahoo-fitness-tnp._tcp port {port} host {HostName}.local {ip} ({string.Join(' ', txt)})");
         return true;
+    }
+
+    /// <summary>
+    /// A plain service on this machine's own host name (dns-sd -R). MyWhoosh resolves an OpenBikeControl controller
+    /// through Bonjour's name provider, which only answers for registrations of the Bonjour service itself.
+    /// </summary>
+    public bool StartService(string instanceName, string type, int port, params string[] txt)
+    {
+        var exe = Path.Combine(Environment.SystemDirectory, "dns-sd.exe");
+        if (!File.Exists(exe)) return false;
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "-R", instanceName, type, "local", port.ToString() }.Concat(txt)) psi.ArgumentList.Add(a);
+        var p = Launch(psi);
+        if (p is null) return false;
+        _extra.Add(p);
+        Log.Info($"mdns: registering \"{instanceName}\" {type} port {port} ({string.Join(' ', txt)})");
+        return true;
+    }
+
+    Process? Launch(ProcessStartInfo psi)
+    {
+        var p = Process.Start(psi);
+        if (p is null) { Log.Error("mdns: dns-sd did not start"); return null; }
+        AddToJob(p);
+        p.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Info($"mdns: {e.Data.Trim()}"); };
+        p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Warn($"mdns: {e.Data.Trim()}"); };
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+        return p;
     }
 
     public bool IsRunning => _proc is { HasExited: false };
@@ -82,6 +107,7 @@ sealed class MdnsAdvertiser : IDisposable
     {
         try
         {
+            if (_job != IntPtr.Zero) { AssignProcessToJobObject(_job, p.Handle); return; }
             _job = CreateJobObject(IntPtr.Zero, null);
             var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION { BasicLimitInformation = { LimitFlags = 0x2000 } }; // KILL_ON_JOB_CLOSE
             int size = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
@@ -99,8 +125,12 @@ sealed class MdnsAdvertiser : IDisposable
 
     public void Dispose()
     {
-        try { if (_proc is { HasExited: false }) _proc.Kill(); } catch { }
-        _proc?.Dispose();
+        foreach (var p in _extra.Append(_proc))
+        {
+            try { if (p is { HasExited: false }) p.Kill(); } catch { }
+            p?.Dispose();
+        }
+        _extra.Clear();
         _proc = null;
         if (_job != IntPtr.Zero) { CloseHandle(_job); _job = IntPtr.Zero; }
     }

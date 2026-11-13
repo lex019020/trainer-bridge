@@ -29,6 +29,7 @@ sealed class BridgeEngine : IAsyncDisposable
     readonly CancellationTokenSource _tickCts = new();
     readonly List<Task> _tasks = new();
     DirConServer? _dircon;
+    ObcServer? _obc;
 
     AppMode _mode = AppMode.Idle;
     int _ergTarget;
@@ -55,6 +56,7 @@ sealed class BridgeEngine : IAsyncDisposable
         _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
         _model = new GearPowerModel(cfg);
         _click.Pressed += OnClick;
+        _click.Released += OnClickReleased;
         _trainer.ReadyChanged += r => Log.Info($"trainer {(r ? "connected" : "disconnected")}");
         _click.ReadyChanged += r => Log.Info($"click {(r ? "connected" : "asleep/disconnected")}");
     }
@@ -80,6 +82,18 @@ sealed class BridgeEngine : IAsyncDisposable
             return false;
         }
         if (!_mdns.Start(_cfg.DeviceName, _dircon.Port, _cfg.SerialNumber)) StartError = "Нет Bonjour (dns-sd)";
+        if (_cfg.ObcEnabled)
+        {
+            try
+            {
+                _obc = new ObcServer(_cfg.ObcPort);
+                _obc.Start();
+                _mdns.StartService(_cfg.DeviceName, "_openbikecontrol._tcp", _obc.Port,
+                    "version=1", "id=4242", $"name={_cfg.DeviceName}", $"service-uuids={ObcServer.ServiceUuid}",
+                    "manufacturer=OpenBikeControl", "model=Trainer Bridge");
+            }
+            catch (System.Net.Sockets.SocketException ex) { Log.Error($"obc: cannot listen on {_cfg.ObcPort}", ex); _obc = null; }
+        }
         var ct = _cts.Token;
         _tasks.Add(Task.Run(() => _trainer.RunAsync(ct)));
         _tasks.Add(Task.Run(() => _trainer.CommandLoopAsync(ct)));
@@ -186,16 +200,36 @@ sealed class BridgeEngine : IAsyncDisposable
         _sentW = -1;
     }
 
+    static readonly (ClickButtons Button, string Name)[] LetterButtons = [(ClickButtons.A, "A"), (ClickButtons.Y, "Y"), (ClickButtons.Z, "Z")];
+
+    /// <summary>Letter buttons go to MyWhoosh (OpenBikeControl button and/or key), held as long as on the Click.</summary>
+    void LetterButtonsChanged(ClickButtons buttons, bool down)
+    {
+        foreach (var (button, name) in LetterButtons)
+        {
+            if (!buttons.HasFlag(button)) continue;
+            var done = new List<string>();
+            if (_cfg.ClickObcButtons.TryGetValue(name, out var obc) && TryParseByte(obc, out byte id))
+            {
+                _obc?.Button(id, down);
+                done.Add($"obc 0x{id:X2} {(down ? "pressed" : "released")} -> {_obc?.ClientCount ?? 0} app(s)");
+            }
+            if (_cfg.ClickKeys.TryGetValue(name, out var key) && !string.IsNullOrWhiteSpace(key))
+                done.Add(down ? KeySender.Down(key) : KeySender.Up(key));
+            Log.Info($"click {name} {(down ? "down" : "up")}: {(done.Count > 0 ? string.Join("; ", done) : "nothing assigned")}");
+        }
+    }
+
+    static bool TryParseByte(string s, out byte b) =>
+        s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? byte.TryParse(s.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out b)
+            : byte.TryParse(s, out b);
+
+    void OnClickReleased(ClickButtons released) => LetterButtonsChanged(released, down: false);
+
     void OnClick(ClickButtons pressed)
     {
-        foreach (var (button, name) in new[] { (ClickButtons.A, "A"), (ClickButtons.Y, "Y"), (ClickButtons.Z, "Z") })
-        {
-            if (!pressed.HasFlag(button)) continue;
-            if (_cfg.ClickKeys.TryGetValue(name, out var key) && !string.IsNullOrWhiteSpace(key))
-                Log.Info($"click {name}: {KeySender.Press(key)}");
-            else
-                Log.Info($"click {name}: no key assigned");
-        }
+        LetterButtonsChanged(pressed, down: true);
         pressed &= ClickButtons.Plus | ClickButtons.B;
         if (pressed == ClickButtons.None) return;
         lock (_gate)
@@ -441,6 +475,7 @@ sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %");
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
+            sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}")}");
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();
@@ -458,6 +493,7 @@ sealed class BridgeEngine : IAsyncDisposable
         _cts.Cancel();
         try { await Task.WhenAll(_tasks).WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
         if (_dircon is not null) await _dircon.DisposeAsync();
+        if (_obc is not null) await _obc.DisposeAsync();
         _mdns.Dispose();
         await _click.DisposeAsync();
         if (_meter is not null) await _meter.DisposeAsync();

@@ -7,26 +7,45 @@ namespace TrainerBridge.Ui;
 /// <summary>Presses a keyboard key for MyWhoosh (route choice at junctions), only while MyWhoosh is in front.</summary>
 static class KeySender
 {
-    /// <summary>Sends the key if the foreground window belongs to MyWhoosh. Returns what happened, for the log.</summary>
-    public static string Press(string keyName)
+    /// <summary>Taps the key (down, short pause, up) if MyWhoosh is in front. Returns what happened, for the log.</summary>
+    public static string Press(string keyName, int holdMs = 60)
+    {
+        var r = Down(keyName);
+        if (!r.StartsWith("down")) return r;
+        Thread.Sleep(holdMs);
+        return Up(keyName) + $" after {holdMs} ms";
+    }
+
+    /// <summary>Key down (MyWhoosh steers while a key is held), only if MyWhoosh is in front.</summary>
+    public static string Down(string keyName)
     {
         if (!Enum.TryParse<Keys>(keyName, ignoreCase: true, out var key)) return $"unknown key '{keyName}'";
-        var fg = GetForegroundWindow();
-        GetWindowThreadProcessId(fg, out uint pid);
-        string proc;
-        try { proc = Process.GetProcessById((int)pid).ProcessName; }
-        catch (ArgumentException) { proc = "?"; }
+        var proc = ForegroundProcess();
         if (!proc.Contains("whoosh", StringComparison.OrdinalIgnoreCase)) return $"not sent: {proc} is in front, not MyWhoosh";
+        return Send(key, up: false) ? $"down {key} ({proc})" : $"SendInput failed ({Marshal.GetLastWin32Error()})";
+    }
 
+    /// <summary>Key up; always sent, so a held key is never left down.</summary>
+    public static string Up(string keyName)
+    {
+        if (!Enum.TryParse<Keys>(keyName, ignoreCase: true, out var key)) return $"unknown key '{keyName}'";
+        return Send(key, up: true) ? $"up {key}" : $"SendInput failed ({Marshal.GetLastWin32Error()})";
+    }
+
+    static string ForegroundProcess()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+        try { return Process.GetProcessById((int)pid).ProcessName; }
+        catch (ArgumentException) { return "?"; }
+    }
+
+    static bool Send(Keys key, bool up)
+    {
         ushort vk = (ushort)key;
         ushort scan = (ushort)MapVirtualKey(vk, 0); // MAPVK_VK_TO_VSC
-        uint ext = IsExtended(key) ? 0x0001u : 0; // KEYEVENTF_EXTENDEDKEY
-        var down = new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = ext } };
-        var up = new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = ext | 0x0002 } }; // KEYEVENTF_KEYUP
-        uint sent = SendInput(1, [down], Marshal.SizeOf<INPUT>());
-        Thread.Sleep(40);
-        sent += SendInput(1, [up], Marshal.SizeOf<INPUT>());
-        return sent == 2 ? $"{key} sent to {proc}" : $"SendInput failed ({Marshal.GetLastWin32Error()})";
+        uint flags = (IsExtended(key) ? 0x0001u : 0) | (up ? 0x0002u : 0); // KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP
+        var input = new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags } };
+        return SendInput(1, [input], Marshal.SizeOf<INPUT>()) == 1;
     }
 
     static bool IsExtended(Keys k) => k is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Insert or Keys.Delete

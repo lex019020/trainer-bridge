@@ -71,6 +71,9 @@ public class ProtocolTests
         Assert.Equal(ClickButtons.None, e.Feed(ClickButtons.None));
         Assert.Equal(ClickButtons.Plus, e.Feed(ClickButtons.Plus));
         Assert.Equal(ClickButtons.B, e.Feed(ClickButtons.Plus | ClickButtons.B));
+        Assert.Equal(ClickButtons.None, e.Feed(ClickButtons.B));
+        Assert.Equal(ClickButtons.Plus, e.Released);
+        Assert.Equal(ClickButtons.B, e.Reset());
     }
 
     [Fact]

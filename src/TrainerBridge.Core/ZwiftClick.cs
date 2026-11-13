@@ -59,19 +59,32 @@ public static class ZwiftClick
     }
 }
 
-/// <summary>Turns repeated button-state frames into press events (rising edges).</summary>
+/// <summary>Turns repeated button-state frames into press and release events.</summary>
 public sealed class ClickEdgeDetector
 {
     ClickButtons _held;
 
+    public ClickButtons Held => _held;
+    /// <summary>Buttons released by the last <see cref="Feed"/>.</summary>
+    public ClickButtons Released { get; private set; }
+
+    /// <summary>Returns the buttons newly pressed in this frame.</summary>
     public ClickButtons Feed(ClickButtons pressed)
     {
         var rising = pressed & ~_held;
+        Released = _held & ~pressed;
         _held = pressed;
         return rising;
     }
 
-    public void Reset() => _held = ClickButtons.None;
+    /// <summary>Forgets held buttons; returns the ones that were held (to release them).</summary>
+    public ClickButtons Reset()
+    {
+        var was = _held;
+        _held = ClickButtons.None;
+        Released = ClickButtons.None;
+        return was;
+    }
 }
 
 /// <summary>Just enough protobuf to read varint fields.</summary>
