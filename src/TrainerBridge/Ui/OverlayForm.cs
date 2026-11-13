@@ -70,8 +70,9 @@ sealed class OverlayForm : Form
         var st = _state();
         if (st != _last) { _last = st; Invalidate(); }
         // Full-screen apps can push the window down; re-assert top-most every few seconds without activating.
-        if (++_topMostTick % 15 == 0)
-            SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
+        // (no SWP_SHOWWINDOW: the tray hides the overlay while MyWhoosh is not running)
+        if (Visible && ++_topMostTick % 15 == 0)
+            SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
     }
 
     protected override void OnPaint(PaintEventArgs e)

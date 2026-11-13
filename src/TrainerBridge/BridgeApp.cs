@@ -55,10 +55,13 @@ sealed class TrayContext : ApplicationContext
     readonly NotifyIcon _tray;
     readonly OverlayForm? _overlay;
     readonly SynchronizationContext _ui;
+    readonly BridgeConfig _cfg;
+    readonly System.Windows.Forms.Timer _visibility = new() { Interval = 2000 };
 
     public TrayContext(BridgeEngine engine, BridgeConfig cfg)
     {
         _engine = engine;
+        _cfg = cfg;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         var menu = new ContextMenuStrip();
         menu.Items.Add("Передача +", null, (_, _) => _engine.Shift("up"));
@@ -76,9 +79,20 @@ sealed class TrayContext : ApplicationContext
         if (cfg.ShowOverlay)
         {
             _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner);
-            _overlay.Show();
+            UpdateOverlayVisibility();
+            _visibility.Tick += (_, _) => UpdateOverlayVisibility();
+            _visibility.Start();
         }
         SystemEvents_SessionEnding();
+    }
+
+    /// <summary>The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise.</summary>
+    void UpdateOverlayVisibility()
+    {
+        if (_overlay is null || _overlay.IsDisposed) return;
+        bool show = !_cfg.OverlayOnlyWithMyWhoosh || _engine.AppConnected || OtherApps.MyWhooshRunning();
+        if (show && !_overlay.Visible) { _overlay.Show(); Log.Info("overlay shown (MyWhoosh is running)"); }
+        else if (!show && _overlay.Visible) { _overlay.Hide(); Log.Info("overlay hidden (MyWhoosh is not running)"); }
     }
 
     void SystemEvents_SessionEnding()
@@ -111,6 +125,7 @@ sealed class TrayContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         Log.Info("exit requested");
+        _visibility.Stop();
         _tray.Visible = false;
         _overlay?.Close();
         base.ExitThreadCore();
@@ -118,7 +133,7 @@ sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _tray.Dispose(); _overlay?.Dispose(); }
+        if (disposing) { _visibility.Dispose(); _tray.Dispose(); _overlay?.Dispose(); }
         base.Dispose(disposing);
     }
 }

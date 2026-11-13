@@ -10,8 +10,9 @@
 
 ## Как ездить
 
-1. Ярлык **Trainer Bridge** на рабочем столе. В левом нижнем углу (над кнопкой Menu MyWhoosh) появится окно
-   с номером передачи. Точки внизу: станок / click / app (MyWhoosh). Зелёная — подключено.
+1. Ярлык **Trainer Bridge** на рабочем столе. Мост работает в трее; окно с номером передачи появляется в левом нижнем
+   углу (над кнопкой Menu MyWhoosh), когда запущена MyWhoosh, и прячется, когда её закрыли. Точки внизу:
+   станок / click / app (MyWhoosh). Зелёная — подключено.
 2. Запустить MyWhoosh. Она сама подключится к «Trainer Bridge» (после первой настройки, см. ниже), и после
    перезапуска моста тоже переподключается сама.
 3. Ехать. В свободной езде режим SIM: передачи меняют нагрузку. В тренировке режим ERG: станок держит мощность
@@ -68,7 +69,8 @@ Settings → Equipment:
   `GradePerGear` % на передачу).
 - `GearRatios`, `CdA`, `Crr`, `GradeScale`, `MaxPowerW`, `WheelCircumferenceM` — физика передач.
   На ровном при 90 об/мин: 1-я передача ≈ 10 Вт, 12-я ≈ 130 Вт, 24-я — упор в `MaxPowerW`.
-- `OverlayCorner`: `BottomLeft` (по умолчанию), `TopLeft`, `TopRight`, `BottomRight`; `ShowOverlay: false` — без окна.
+- `OverlayCorner`: `BottomLeft` (по умолчанию), `TopLeft`, `TopRight`, `BottomRight`; `ShowOverlay: false` — без окна;
+  `OverlayOnlyWithMyWhoosh: false` — показывать окно всегда.
 - `ClickKeepAlive`: `Reset` (по умолчанию, RESET после `ClickKeepAliveSeconds` = 45 с простоя) или `None` (ручка
   засыпает через 66 с). Частые перезагрузки могут быстрее сажать батарейку Click.
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — шаг и пределы интенсивности в ERG.

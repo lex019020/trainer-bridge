@@ -245,4 +245,15 @@ static class OtherApps
             if (System.Diagnostics.Process.GetProcessesByName(name).Length > 0) return "BikeControl";
         return null;
     }
+
+    public static bool MyWhooshRunning()
+    {
+        bool found = false;
+        foreach (var p in System.Diagnostics.Process.GetProcesses())
+        {
+            if (!found && p.ProcessName.Contains("whoosh", StringComparison.OrdinalIgnoreCase)) found = true;
+            p.Dispose();
+        }
+        return found;
+    }
 }

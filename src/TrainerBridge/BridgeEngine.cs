@@ -62,6 +62,7 @@ sealed class BridgeEngine : IAsyncDisposable
     }
 
     public string? StartError { get; private set; }
+    public bool AppConnected => _dircon?.ClientCount > 0;
 
     public bool Start()
     {

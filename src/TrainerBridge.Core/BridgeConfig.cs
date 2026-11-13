@@ -102,6 +102,8 @@ public sealed class BridgeConfig
     public int AppGoneSeconds { get; set; } = 5;
 
     public bool ShowOverlay { get; set; } = true;
+    /// <summary>Show the overlay only while MyWhoosh runs (or is connected to the bridge).</summary>
+    public bool OverlayOnlyWithMyWhoosh { get; set; } = true;
     /// <summary>Overlay position: TopLeft, TopRight, BottomLeft, BottomRight.</summary>
     public string OverlayCorner { get; set; } = "BottomLeft";
 
