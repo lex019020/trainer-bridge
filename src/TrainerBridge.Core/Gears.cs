@@ -106,3 +106,33 @@ public sealed class GearPowerModel
         return (int)Math.Round(_output.Value);
     }
 }
+
+/// <summary>
+/// Virtual gears done by the trainer's own simulation. With the same cadence the virtual bike goes k times as fast as
+/// the trainer's wheel (k = virtual ratio / trainer ratio). The trainer's force at its wheel speed v must then be
+/// k * F_virtual(k v): the speed-independent part (rolling + gravity) scales by k, the air part by k^3 and the wind by 1/k.
+/// The trainer applies that physics itself, so resistance reacts to cadence at once, like on the road.
+/// </summary>
+public static class TrainerSimGears
+{
+    public const double MaxCw = 2.55;     // FTMS: uint8, 0.01 kg/m
+    public const double MaxCrr = 0.0255;  // FTMS: uint8, 0.0001
+
+    public static SimParams For(SimParams app, double virtualRatio, BridgeConfig cfg)
+    {
+        double k = virtualRatio / cfg.TrainerGearRatio;
+        double crr = app.Crr > 0 ? app.Crr : cfg.Crr;
+        double grade = app.GradePercent * cfg.GradeScale;
+        double theta = Math.Atan(grade / 100);
+        double cwVirtual = 0.5 * Physics.AirDensity * cfg.CdA;
+
+        // Speed-independent force the trainer must produce, as a fraction of its own weight force.
+        double share = k * cfg.RiderMassKg / cfg.TrainerSimMassKg * (crr * Math.Cos(theta) + Math.Sin(theta));
+        double sinT = Math.Clamp(share - crr, -0.5, 0.5); // trainer keeps the same crr; cos(theta') ~ 1
+        double gradeT = Math.Tan(Math.Asin(sinT)) * 100;
+
+        double cwT = Math.Min(cwVirtual * k * k * k, MaxCw);
+        double windT = k > 0 ? app.WindMps / k : 0;
+        return new SimParams(windT, Math.Round(Math.Clamp(gradeT, -20, 40), 2), Math.Min(crr, MaxCrr), Math.Round(cwT, 2));
+    }
+}

@@ -243,6 +243,7 @@ sealed class BridgeEngine : IAsyncDisposable
                 if (pressed.HasFlag(ClickButtons.Plus)) _ergIntensity += _cfg.ErgIntensityStep;
                 if (pressed.HasFlag(ClickButtons.B)) _ergIntensity -= _cfg.ErgIntensityStep;
                 _ergIntensity = Math.Clamp(_ergIntensity, _cfg.ErgIntensityMin, _cfg.ErgIntensityMax);
+                ApplyNow();
                 Log.Info($"click {pressed}: ERG intensity {before} -> {_ergIntensity} % ({ErgWatts()} W)");
                 return;
             }
@@ -252,6 +253,7 @@ sealed class BridgeEngine : IAsyncDisposable
             if (!changed) { Log.Info($"click {pressed}: gear stays {_gears.Gear}"); return; }
             _model.OnGearChanged();
             _sentW = -1;
+            ApplyNow();
             Log.Info($"click {pressed}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00}){(_mode == AppMode.Erg ? ", ERG: power unchanged" : "")}");
         }
     }
@@ -269,6 +271,7 @@ sealed class BridgeEngine : IAsyncDisposable
             if (int.TryParse(arg, out var g)) _gears.Set(g);
             _model.OnGearChanged();
             _sentW = -1;
+            ApplyNow();
             Log.Info($"gear {_gears.Gear} (control port)");
             return $"gear {_gears.Gear}";
         }
@@ -357,6 +360,18 @@ sealed class BridgeEngine : IAsyncDisposable
         {
             _cadence = CurrentCadence();
             _crank.Advance(_cadence, dt);
+            desired = ComputeDesired(dt);
+        }
+        _trainer.SetDesired(desired);
+    }
+
+    /// <summary>A shift is applied at once instead of on the next 250 ms tick (call under the lock).</summary>
+    void ApplyNow() => _trainer.SetDesired(ComputeDesired(0));
+
+    TrainerCommand? ComputeDesired(double dt)
+    {
+        TrainerCommand? desired;
+        {
 
             if (_dircon?.ClientCount == 0 && _mode != AppMode.Idle && (DateTime.UtcNow - _noClientsSince).TotalSeconds > _cfg.AppGoneSeconds)
             {
@@ -389,13 +404,20 @@ sealed class BridgeEngine : IAsyncDisposable
                     break;
             }
         }
-        _trainer.SetDesired(desired);
+        return desired;
     }
 
     int ErgWatts() => Math.Clamp((int)Math.Round(_ergTarget * _ergIntensity / 100.0), 0, _cfg.MaxPowerW);
 
     TrainerCommand SimCommand(double dt)
     {
+        if (_cfg.GearMode == GearMode.TrainerSim)
+        {
+            // The trainer does the physics: one command per gear or grade change, no ERG-like power targets.
+            _lowCadence = false;
+            _targetW = (int)Math.Round(Math.Max(0, _model.RawPower(_cadence, _gears.Ratio, _sim)));
+            return new TrainerCommand.Simulation(TrainerSimGears.For(_sim, _gears.Ratio, _cfg));
+        }
         if (_cfg.GearMode == GearMode.GradeOffset)
         {
             double grade = _sim.GradePercent * _cfg.GradeScale + _cfg.GradePerGear * (_gears.Gear - _cfg.StartGear);
@@ -491,6 +513,9 @@ sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
+            if (d is { SpeedKmh: > 10, CadenceRpm: > 40 })
+                sb.AppendLine($"trainer gear ratio now {d.SpeedKmh.Value / 3.6 / (d.CadenceRpm.Value / 60 * _cfg.WheelCircumferenceM):0.00} (config {_cfg.TrainerGearRatio})");
+            if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {_gears.Gear}: {TrainerSimGears.For(_sim, _gears.Ratio, _cfg)}");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();
         }

@@ -10,9 +10,14 @@ public enum ClickKeepAlive { None, Handshake, BatteryRead, Get, Reset }
 
 public enum GearMode
 {
-    /// <summary>Compute target power from virtual speed (cadence x gear) and road physics, send Set Target Power.</summary>
+    /// <summary>
+    /// The trainer does the road physics itself (FTMS simulation) with parameters rescaled to the virtual gear:
+    /// resistance follows cadence instantly like on the road, and a shift is one command. Default.
+    /// </summary>
+    TrainerSim,
+    /// <summary>Compute target power from virtual speed (cadence x gear) and road physics, send Set Target Power (feels like ERG).</summary>
     Power,
-    /// <summary>Send the trainer a simulation with the grade shifted by the gear (fallback).</summary>
+    /// <summary>Send the trainer a simulation with the grade shifted by the gear.</summary>
     GradeOffset,
 }
 
@@ -23,8 +28,11 @@ public sealed class BridgeConfig
     public string ClickAddress { get; set; } = "CC:0A:DF:00:00:01";
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
     public string PowerMeterAddress { get; set; } = "00:00:00:00:00:02";
-    /// <summary>Power sent to MyWhoosh: Auto = power meter while it delivers data, otherwise the trainer.</summary>
-    public PowerSource PowerSource { get; set; } = PowerSource.Auto;
+    /// <summary>
+    /// Power sent to MyWhoosh: Trainer (default: the bridge leaves the power meter alone, MyWhoosh pairs it directly),
+    /// Auto = power meter while it delivers data, otherwise the trainer; Meter = power meter only.
+    /// </summary>
+    public PowerSource PowerSource { get; set; } = PowerSource.Trainer;
 
     /// <summary>Rider plus bike, kg.</summary>
     public double RiderMassKg { get; set; } = 75;
@@ -40,7 +48,14 @@ public sealed class BridgeConfig
     public double[] GearRatios { get; set; } = GearTable.Default;
     /// <summary>1-based gear the bridge starts in.</summary>
     public int StartGear { get; set; } = 12;
-    public GearMode GearMode { get; set; } = GearMode.Power;
+    public GearMode GearMode { get; set; } = GearMode.TrainerSim;
+    /// <summary>
+    /// TrainerSim: the trainer's own gear with the Zwift Cog, wheel revolutions per crank revolution (D500 V2: its
+    /// speed / cadence gives about 2.6). A virtual gear with this ratio rides exactly like the plain simulation.
+    /// </summary>
+    public double TrainerGearRatio { get; set; } = 2.6;
+    /// <summary>TrainerSim: the mass the trainer's own simulation uses (D500 matched 75 kg in a live test).</summary>
+    public double TrainerSimMassKg { get; set; } = 75;
     /// <summary>GradeOffset mode: grade percent added per gear away from <see cref="StartGear"/>.</summary>
     public double GradePerGear { get; set; } = 1.0;
 

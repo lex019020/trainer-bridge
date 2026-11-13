@@ -87,3 +87,59 @@ public class GearsTests
         Assert.Equal(1, g.Gear);
     }
 }
+
+public class TrainerSimGearsTests
+{
+    static readonly BridgeConfig Cfg = new() { RiderMassKg = 75, TrainerSimMassKg = 75, TrainerGearRatio = 2.6, CdA = 0.4 };
+
+    /// <summary>Power the trainer's own simulation produces at its wheel speed for the given parameters.</summary>
+    static double TrainerPower(double cadence, SimParams p) =>
+        Physics.Power(Physics.Speed(cadence, Cfg.TrainerGearRatio, Cfg.WheelCircumferenceM), p.GradePercent, Cfg.TrainerSimMassKg,
+            p.Crr, p.CwKgPerM / (0.5 * Physics.AirDensity), p.WindMps);
+
+    static double VirtualPower(double cadence, double ratio, SimParams app) =>
+        Physics.Power(Physics.Speed(cadence, ratio, Cfg.WheelCircumferenceM), app.GradePercent, Cfg.RiderMassKg, app.Crr, Cfg.CdA, app.WindMps);
+
+    [Fact]
+    public void TrainerGearIsThePlainSimulation()
+    {
+        var app = SimParams.Flat with { GradePercent = 3 };
+        var p = TrainerSimGears.For(app, Cfg.TrainerGearRatio, Cfg);
+        Assert.Equal(3.0, p.GradePercent, 1);
+        Assert.Equal(0.004, p.Crr, 4);
+        Assert.Equal(0.25, p.CwKgPerM, 2); // 0.5 * 1.225 * 0.4
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(4.0)]
+    [InlineData(-3.0)]
+    public void TrainerPowerMatchesTheVirtualBikeInEveryGear(double grade)
+    {
+        var app = SimParams.Flat with { GradePercent = grade };
+        foreach (var ratio in GearTable.Default.Take(22)) // the top gears hit the FTMS limit for cw
+        foreach (var cadence in new[] { 60.0, 90.0, 110.0 })
+        {
+            double want = VirtualPower(cadence, ratio, app);
+            double got = TrainerPower(cadence, TrainerSimGears.For(app, ratio, Cfg));
+            // cw is sent in steps of 0.01 kg/m: in the lowest gears that alone is a few watts
+            Assert.True(Math.Abs(got - want) <= Math.Max(6, Math.Abs(want) * 0.04),
+                $"ratio {ratio} cadence {cadence} grade {grade}: trainer {got:0} W, virtual {want:0} W");
+        }
+    }
+
+    [Fact]
+    public void HigherGearIsHarderAndStaysInFtmsRange()
+    {
+        var app = SimParams.Flat with { GradePercent = 2 };
+        double prev = double.MinValue;
+        foreach (var ratio in GearTable.Default)
+        {
+            var p = TrainerSimGears.For(app, ratio, Cfg);
+            Assert.InRange(p.CwKgPerM, 0, TrainerSimGears.MaxCw);
+            double w = TrainerPower(85, p);
+            Assert.True(w > prev, $"ratio {ratio}: {w:0} W after {prev:0} W");
+            prev = w;
+        }
+    }
+}
