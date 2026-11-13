@@ -44,6 +44,12 @@ public sealed class BridgeConfig
     /// <summary>GradeOffset mode: grade percent added per gear away from <see cref="StartGear"/>.</summary>
     public double GradePerGear { get; set; } = 1.0;
 
+    /// <summary>
+    /// Click letter buttons as keys for MyWhoosh (sent only while MyWhoosh is in front): route choice at junctions
+    /// is the arrow keys there. Button names: A, Y, Z; key names as in System.Windows.Forms.Keys ("" = nothing).
+    /// </summary>
+    public Dictionary<string, string> ClickKeys { get; set; } = new() { ["Z"] = "Left", ["A"] = "Right", ["Y"] = "Up" };
+
     /// <summary>ERG: each "+" / "B" changes the workout intensity by this many percent.</summary>
     public int ErgIntensityStep { get; set; } = 5;
     public int ErgIntensityMin { get; set; } = 50;

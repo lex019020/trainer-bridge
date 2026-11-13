@@ -188,6 +188,16 @@ sealed class BridgeEngine : IAsyncDisposable
 
     void OnClick(ClickButtons pressed)
     {
+        foreach (var (button, name) in new[] { (ClickButtons.A, "A"), (ClickButtons.Y, "Y"), (ClickButtons.Z, "Z") })
+        {
+            if (!pressed.HasFlag(button)) continue;
+            if (_cfg.ClickKeys.TryGetValue(name, out var key) && !string.IsNullOrWhiteSpace(key))
+                Log.Info($"click {name}: {KeySender.Press(key)}");
+            else
+                Log.Info($"click {name}: no key assigned");
+        }
+        pressed &= ClickButtons.Plus | ClickButtons.B;
+        if (pressed == ClickButtons.None) return;
         lock (_gate)
         {
             if (_mode == AppMode.Erg)
