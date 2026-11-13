@@ -1,0 +1,83 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using TrainerBridge.Core;
+using TrainerBridge.Ui;
+
+namespace TrainerBridge;
+
+static class Program
+{
+    public static string Version =>
+        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?";
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "run";
+        var rest = args.Skip(1).ToArray();
+        if (cmd is "run") return BridgeApp.Run(rest);
+
+        AttachConsoleIfNeeded();
+        Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "cli", console: true);
+        try
+        {
+            return cmd switch
+            {
+                "--version" or "version" => Print($"TrainerBridge {Version}"),
+                "overlay-test" => OverlayTest(rest),
+                "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
+                "--status" or "status" => ControlClient.Send("status"),
+                "--shutdown" or "shutdown" => ControlClient.Send("shutdown"),
+                "gear" => ControlClient.Send("gear " + string.Join(' ', rest)),
+                _ => Print(Usage, 2),
+            };
+        }
+        catch (Exception ex)
+        {
+            Log.Error("failed", ex);
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+
+    const string Usage = """
+        TrainerBridge [run]                 bridge with overlay (default)
+        TrainerBridge trainer-test info     read trainer features (read-only)
+        TrainerBridge trainer-test watch N  print trainer data for N seconds (no commands)
+        TrainerBridge trainer-test power W N --yes   hold W watts for N seconds, then release
+        TrainerBridge trainer-test sim G N --yes     flat simulation with grade G % for N seconds
+        TrainerBridge overlay-test N        show the overlay with sample data
+        TrainerBridge status | shutdown | gear up|down|N   talk to the running bridge
+        """;
+
+    static int Print(string s, int code = 0) { Console.WriteLine(s); return code; }
+
+    static int OverlayTest(string[] a)
+    {
+        int seconds = a.Length > 0 ? int.Parse(a[0]) : 15;
+        ApplicationConfiguration.Initialize();
+        int gear = 12;
+        var start = DateTime.UtcNow;
+        using var form = new OverlayForm(() =>
+        {
+            int t = (int)(DateTime.UtcNow - start).TotalSeconds;
+            gear = 1 + t % 24;
+            return new OverlayState(gear, 24, t % 10 < 5 ? "SIM" : "ERG", t % 10 < 5 ? "3.5 %  212 W" : "цель 200 W", true, t % 4 < 2, false, t % 10 < 3 ? "MyWhoosh не подключена" : null);
+        }, "TopRight");
+        var timer = new System.Windows.Forms.Timer { Interval = seconds * 1000 };
+        timer.Tick += (_, _) => form.Close();
+        timer.Start();
+        Application.Run(form);
+        return 0;
+    }
+
+    /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>
+    static void AttachConsoleIfNeeded()
+    {
+        if (GetStdHandle(-11) is var h && h != IntPtr.Zero && h != new IntPtr(-1)) return;
+        AttachConsole(-1);
+    }
+
+    [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int which);
+}

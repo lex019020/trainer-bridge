@@ -1,0 +1,107 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace TrainerBridge.Core;
+
+public enum PowerSource { Auto, Trainer, Meter }
+
+public enum GearMode
+{
+    /// <summary>Compute target power from virtual speed (cadence x gear) and road physics, send Set Target Power.</summary>
+    Power,
+    /// <summary>Send the trainer a simulation with the grade shifted by the gear (fallback).</summary>
+    GradeOffset,
+}
+
+/// <summary>Settings in %APPDATA%\TrainerBridge\config.json. Missing keys keep their defaults (see config.defaults.json).</summary>
+public sealed class BridgeConfig
+{
+    public string TrainerAddress { get; set; } = "F8:E4:E9:00:00:01";
+    public string ClickAddress { get; set; } = "CC:0A:DF:00:00:01";
+    /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
+    public string PowerMeterAddress { get; set; } = "00:00:00:00:00:02";
+    /// <summary>Power sent to MyWhoosh: Auto = power meter while it delivers data, otherwise the trainer.</summary>
+    public PowerSource PowerSource { get; set; } = PowerSource.Auto;
+
+    /// <summary>Rider plus bike, kg.</summary>
+    public double RiderMassKg { get; set; } = 75;
+    public double WheelCircumferenceM { get; set; } = 2.105;
+    /// <summary>Drag area, m^2 (road bike on the hoods is about 0.35-0.40).</summary>
+    public double CdA { get; set; } = 0.40;
+    /// <summary>Rolling resistance when MyWhoosh does not send one.</summary>
+    public double Crr { get; set; } = 0.004;
+    /// <summary>Multiplier for the grade MyWhoosh sends (its own Gradient setting is applied before that).</summary>
+    public double GradeScale { get; set; } = 1.0;
+
+    /// <summary>Wheel revolutions per crank revolution for each virtual gear (Zwift-like 24 gears).</summary>
+    public double[] GearRatios { get; set; } = GearTable.Default;
+    /// <summary>1-based gear the bridge starts in.</summary>
+    public int StartGear { get; set; } = 12;
+    public GearMode GearMode { get; set; } = GearMode.Power;
+    /// <summary>GradeOffset mode: grade percent added per gear away from <see cref="StartGear"/>.</summary>
+    public double GradePerGear { get; set; } = 1.0;
+
+    public int MinPowerW { get; set; } = 30;
+    public int MaxPowerW { get; set; } = 1000;
+    /// <summary>Below this cadence the trainer gets a light flat simulation instead of a power target.</summary>
+    public double LowCadenceRpm { get; set; } = 20;
+    /// <summary>Exponential smoothing of cadence per second (0..1, larger = faster).</summary>
+    public double CadenceSmoothing { get; set; } = 0.6;
+    /// <summary>Largest change of the computed target per second, W.</summary>
+    public double MaxPowerRateWps { get; set; } = 250;
+
+    public int DirConPort { get; set; } = 36866;
+    public int ControlPort { get; set; } = 36890;
+    public string DeviceName { get; set; } = "Trainer Bridge";
+
+    public bool ShowOverlay { get; set; } = true;
+    /// <summary>Overlay position: TopLeft, TopRight, BottomLeft, BottomRight.</summary>
+    public string OverlayCorner { get; set; } = "TopRight";
+
+    static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static string DataDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrainerBridge");
+
+    public static string DefaultPath => Path.Combine(DataDirectory, "config.json");
+
+    /// <summary>
+    /// Loads config.json (only the keys to change are needed there) and refreshes config.defaults.json,
+    /// which always lists every key with its current default.
+    /// </summary>
+    public static BridgeConfig Load(string? path = null)
+    {
+        path ??= DefaultPath;
+        var cfg = File.Exists(path)
+            ? JsonSerializer.Deserialize<BridgeConfig>(File.ReadAllText(path), Json) ?? new BridgeConfig()
+            : new BridgeConfig();
+        try
+        {
+            var dir = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "config.defaults.json"), new BridgeConfig().ToJson());
+        }
+        catch (IOException) { }
+        cfg.Validate();
+        return cfg;
+    }
+
+    public void Validate()
+    {
+        if (GearRatios is null || GearRatios.Length == 0) GearRatios = GearTable.Default;
+        StartGear = Math.Clamp(StartGear, 1, GearRatios.Length);
+        MaxPowerW = Math.Clamp(MaxPowerW, 100, 1500);
+        MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
+        CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
+        if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
+        if (WheelCircumferenceM is < 1 or > 3) WheelCircumferenceM = 2.105;
+    }
+
+    public string ToJson() => JsonSerializer.Serialize(this, Json);
+}

@@ -1,0 +1,54 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Storage.Streams;
+using TrainerBridge.Core;
+
+namespace TrainerBridge.Ble;
+
+static class BleUtil
+{
+    public static ulong ParseAddress(string address) =>
+        Convert.ToUInt64(address.Replace(":", "").Replace("-", ""), 16);
+
+    public static byte[] ToArray(this IBuffer buffer) => WindowsRuntimeBufferExtensions.ToArray(buffer);
+
+    /// <summary>Gets one service, trying the cache first (fast) and then the device (slow, needs a connection).</summary>
+    public static async Task<GattDeviceService?> GetServiceAsync(BluetoothLEDevice dev, Guid uuid, CancellationToken ct)
+    {
+        foreach (var mode in new[] { BluetoothCacheMode.Cached, BluetoothCacheMode.Uncached })
+        {
+            ct.ThrowIfCancellationRequested();
+            var r = await dev.GetGattServicesForUuidAsync(uuid, mode).AsTask(ct);
+            if (r.Status == GattCommunicationStatus.Success && r.Services.Count > 0) return r.Services[0];
+            Log.Info($"{dev.Name}: service {uuid} ({mode}): {r.Status}, {r.Services?.Count ?? 0} found");
+        }
+        return null;
+    }
+
+    public static async Task<Dictionary<Guid, GattCharacteristic>> GetCharacteristicsAsync(GattDeviceService svc, CancellationToken ct)
+    {
+        foreach (var mode in new[] { BluetoothCacheMode.Cached, BluetoothCacheMode.Uncached })
+        {
+            var r = await svc.GetCharacteristicsAsync(mode).AsTask(ct);
+            if (r.Status == GattCommunicationStatus.Success && r.Characteristics.Count > 0)
+                return r.Characteristics.GroupBy(c => c.Uuid).ToDictionary(g => g.Key, g => g.First());
+        }
+        throw new IOException($"no characteristics in service {svc.Uuid}");
+    }
+
+    /// <summary>Subscribes to notifications or indications (whichever the characteristic supports).</summary>
+    public static async Task<bool> SubscribeAsync(GattCharacteristic c, CancellationToken ct)
+    {
+        var kind = c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify)
+            ? GattClientCharacteristicConfigurationDescriptorValue.Notify
+            : GattClientCharacteristicConfigurationDescriptorValue.Indicate;
+        if (c.Uuid == Uuids.FtmsControlPoint || !c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify))
+            kind = GattClientCharacteristicConfigurationDescriptorValue.Indicate;
+        var status = await c.WriteClientCharacteristicConfigurationDescriptorAsync(kind).AsTask(ct);
+        if (status != GattCommunicationStatus.Success) Log.Warn($"subscribe {c.Uuid}: {status}");
+        return status == GattCommunicationStatus.Success;
+    }
+
+    public static string Short(Guid g) => Uuids.ToShort(g) is { } s ? s.ToString("X4") : g.ToString();
+}

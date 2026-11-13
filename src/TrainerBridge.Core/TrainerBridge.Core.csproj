@@ -1,0 +1,9 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure logic without Windows dependencies: FTMS encoding, DirCon, Click parsing, gears and physics. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TrainerBridge.Tests" />
+  </ItemGroup>
+</Project>
