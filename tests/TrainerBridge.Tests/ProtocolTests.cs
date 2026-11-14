@@ -99,3 +99,24 @@ public class ProtocolTests
         Assert.InRange(s.EventTime1024 / 1024.0, 9.3, 10.0);
     }
 }
+
+public class StateTests
+{
+    [Fact]
+    public void StateRoundTripAndFreshness()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"tb-state-{Guid.NewGuid():N}.json");
+        try
+        {
+            Assert.Null(BridgeState.Load(path));
+            new BridgeState { Gear = 17, ErgIntensity = 90 }.Save(path);
+            var s = BridgeState.Load(path)!;
+            Assert.Equal(17, s.Gear);
+            Assert.Equal(90, s.ErgIntensity);
+            Assert.True(s.IsFresh(TimeSpan.FromMinutes(1)));
+            s.SavedUtc = DateTime.UtcNow.AddHours(-3);
+            Assert.False(s.IsFresh(TimeSpan.FromHours(2)));
+        }
+        finally { File.Delete(path); }
+    }
+}

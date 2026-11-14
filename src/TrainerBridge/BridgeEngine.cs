@@ -34,6 +34,7 @@ sealed class BridgeEngine : IAsyncDisposable
     AppMode _mode = AppMode.Idle;
     int _ergTarget;
     int _ergIntensity = 100;
+    int? _restoredIntensity;
     SimParams _sim = SimParams.Flat;
     double _resistance;
     DateTime _noClientsSince = DateTime.UtcNow;
@@ -54,6 +55,20 @@ sealed class BridgeEngine : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
             _meter = new PowerMeterClient(cfg.PowerMeterAddress);
         _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
+        // A restart of the bridge keeps the gear (if within 2 h) and the ERG intensity of the workout (if within 30 min).
+        if (BridgeState.Load() is { } saved)
+        {
+            if (saved.IsFresh(TimeSpan.FromHours(2)) && saved.Gear > 0)
+            {
+                _gears.Set(saved.Gear);
+                Log.Info($"gear {_gears.Gear} restored");
+            }
+            if (saved.IsFresh(TimeSpan.FromMinutes(30)) && saved.ErgIntensity != 100)
+            {
+                _restoredIntensity = Math.Clamp(saved.ErgIntensity, cfg.ErgIntensityMin, cfg.ErgIntensityMax);
+                Log.Info($"ERG intensity {_restoredIntensity} % will be restored when MyWhoosh reconnects");
+            }
+        }
         _model = new GearPowerModel(cfg);
         _click.KeepAwakeWhen = () => AppConnected;
         _click.Pressed += OnClick;
@@ -143,7 +158,10 @@ sealed class BridgeEngine : IAsyncDisposable
                     // ends: forget the old target (an ERG target must not outlive its workout) until the next command.
                     SetMode(AppMode.Idle);
                     _sim = SimParams.Flat;
-                    _ergIntensity = 100;
+                    // MyWhoosh reconnects after a restart of the bridge too: the first time, keep the saved intensity.
+                    _ergIntensity = _restoredIntensity ?? 100;
+                    _restoredIntensity = null;
+                    SaveState();
                     break;
                 case FtmsOp.StartOrResume:
                 case FtmsOp.StopOrPause:
@@ -245,6 +263,7 @@ sealed class BridgeEngine : IAsyncDisposable
                 _ergIntensity = Math.Clamp(_ergIntensity, _cfg.ErgIntensityMin, _cfg.ErgIntensityMax);
                 ApplyNow();
                 Log.Info($"click {pressed}: ERG intensity {before} -> {_ergIntensity} % ({ErgWatts()} W)");
+                SaveState();
                 return;
             }
             bool changed = false;
@@ -255,6 +274,7 @@ sealed class BridgeEngine : IAsyncDisposable
             _sentW = -1;
             ApplyNow();
             Log.Info($"click {pressed}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00}){(_mode == AppMode.Erg ? ", ERG: power unchanged" : "")}");
+            SaveState();
         }
     }
 
@@ -273,6 +293,7 @@ sealed class BridgeEngine : IAsyncDisposable
             _sentW = -1;
             ApplyNow();
             Log.Info($"gear {_gears.Gear} (control port)");
+            SaveState();
             return $"gear {_gears.Gear}";
         }
     }
@@ -451,6 +472,9 @@ sealed class BridgeEngine : IAsyncDisposable
         }
         catch (IOException) { }
     }
+
+    /// <summary>Remembers the gear and intensity for the next start (called under the lock, tiny file).</summary>
+    void SaveState() => new BridgeState { Gear = _gears.Gear, ErgIntensity = _ergIntensity }.Save();
 
     int ErgWatts() => Math.Clamp((int)Math.Round(_ergTarget * _ergIntensity / 100.0), 0, _cfg.MaxPowerW);
 
