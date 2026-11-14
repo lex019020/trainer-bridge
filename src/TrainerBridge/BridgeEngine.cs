@@ -310,7 +310,7 @@ sealed class BridgeEngine : IAsyncDisposable
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         var sw = Stopwatch.StartNew();
-        double last = 0, dataAcc = 0;
+        double last = 0, dataAcc = 0, rideAcc = 0;
         while (await SafeWait(timer, ct))
         {
             double now = sw.Elapsed.TotalSeconds, dt = now - last;
@@ -318,6 +318,8 @@ sealed class BridgeEngine : IAsyncDisposable
             try
             {
                 Tick(dt);
+                rideAcc += dt;
+                if (rideAcc >= 1) { rideAcc = 0; WriteRideLine(); }
                 dataAcc += dt;
                 if (dataAcc >= 1.0 / Math.Clamp(_cfg.DataRateHz, 0.5, 4)) { dataAcc = 0; SendData(); }
             }
@@ -407,6 +409,49 @@ sealed class BridgeEngine : IAsyncDisposable
         return desired;
     }
 
+    /// <summary>In free ride the overlay shows what the trainer measures (with TrainerSim the trainer sets the load).</summary>
+    string SimWattsText() => _cfg.GearMode == GearMode.TrainerSim || !_lowCadence ? $"{(_cfg.GearMode == GearMode.TrainerSim ? ReportedPower() : _targetW)} W" : "крутите";
+
+    StreamWriter? _ride;
+
+    /// <summary>
+    /// One line per second while MyWhoosh controls the ride: what the trainer was told and what it did, to calibrate
+    /// the gear model against the real trainer (logs/ride-*.csv next to the bridge log).
+    /// </summary>
+    void WriteRideLine()
+    {
+        try
+        {
+            string line;
+            lock (_gate)
+            {
+                if (_mode is AppMode.Idle && _dircon?.ClientCount is null or 0) return;
+                var d = _trainer.LastData;
+                var sent = _trainer.Desired switch
+                {
+                    TrainerCommand.Simulation sim => $"sim,{sim.Sim.GradePercent:0.00},{sim.Sim.Crr:0.0000},{sim.Sim.CwKgPerM:0.00},",
+                    TrainerCommand.Power p => $"power,,,,{p.Watts}",
+                    TrainerCommand.Resistance r => $"res,,,,{r.Level:0.0}",
+                    _ => "none,,,,",
+                };
+                line = string.Join(",", DateTime.Now.ToString("HH:mm:ss"), _mode, _gears.Gear, _gears.Ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                    _sim.GradePercent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), sent,
+                    (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0);
+                line = line.Replace(';', ',');
+            }
+            if (_ride is null)
+            {
+                var dir = Path.Combine(BridgeConfig.DataDirectory, "logs");
+                var path = Path.Combine(dir, $"ride-{DateTime.Now:yyyy-MM-dd}.csv");
+                bool fresh = !File.Exists(path);
+                _ride = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
+                if (fresh) _ride.WriteLine("time,mode,gear,ratio,app_grade,cmd,grade,crr,cw,watts_or_level,speed_kmh,cadence,power");
+            }
+            _ride.WriteLine(line);
+        }
+        catch (IOException) { }
+    }
+
     int ErgWatts() => Math.Clamp((int)Math.Round(_ergTarget * _ergIntensity / 100.0), 0, _cfg.MaxPowerW);
 
     TrainerCommand SimCommand(double dt)
@@ -494,9 +539,9 @@ sealed class BridgeEngine : IAsyncDisposable
             var (mode, detail) = _mode switch
             {
                 AppMode.Erg => ("ERG", _ergIntensity == 100 ? $"цель {_targetW} W" : $"{_ergIntensity} %  цель {_targetW} W"),
-                AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {(_lowCadence ? "крутите" : $"{_targetW} W")}"),
+                AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {SimWattsText()}"),
                 AppMode.Resistance => ("RES", $"сопр. {_resistance:0.0}"),
-                _ when _dircon?.ClientCount > 0 => ("SIM", $"ровно  {(_lowCadence ? "крутите" : $"{_targetW} W")}"),
+                _ when _dircon?.ClientCount > 0 => ("SIM", $"ровно  {SimWattsText()}"),
                 _ => ("—", "станок свободен"),
             };
             string? warn = StartError
