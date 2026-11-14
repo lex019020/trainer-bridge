@@ -462,7 +462,7 @@ sealed class BridgeEngine : IAsyncDisposable
             _lowCadence = false;
             double crr = _sim.Crr > 0 ? _sim.Crr : _cfg.Crr;
             _targetW = (int)Math.Round(Math.Max(0, Physics.Power(VirtualSpeedMps(), _sim.GradePercent * _cfg.GradeScale, _cfg.RiderMassKg, crr, _cfg.CdA, _sim.WindMps)));
-            return new TrainerCommand.Simulation(TrainerSimGears.For(_sim, _gears.Ratio, _cfg));
+            return new TrainerCommand.Simulation(TrainerSimGears.For(_sim, _gears.Ratio, TrainerSpeedKmh() / 3.6, _cfg));
         }
         if (_cfg.GearMode == GearMode.GradeOffset)
         {
@@ -567,7 +567,7 @@ sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
             if (d is { SpeedKmh: > 10, CadenceRpm: > 40 })
                 sb.AppendLine($"trainer gear ratio now {d.SpeedKmh.Value / 3.6 / (d.CadenceRpm.Value / 60 * _cfg.WheelCircumferenceM):0.00} (config {_cfg.TrainerGearRatio})");
-            if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {_gears.Gear}: {TrainerSimGears.For(_sim, _gears.Ratio, _cfg)}");
+            if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {_gears.Gear}: {TrainerSimGears.For(_sim, _gears.Ratio, TrainerSpeedKmh() / 3.6, _cfg)}");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();
         }

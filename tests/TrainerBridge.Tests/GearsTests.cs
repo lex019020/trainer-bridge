@@ -90,56 +90,44 @@ public class GearsTests
 
 public class TrainerSimGearsTests
 {
-    static readonly BridgeConfig Cfg = new() { RiderMassKg = 75, TrainerSimMassKg = 75, TrainerGearRatio = 2.6, CdA = 0.4 };
+    static readonly BridgeConfig Cfg = new() { RiderMassKg = 75, TrainerSimMassKg = 85, TrainerCwFactor = 0.26, TrainerGearRatio = 2.6, CdA = 0.4 };
 
-    /// <summary>Power the trainer's own simulation produces at its wheel speed for the given parameters.</summary>
-    static double TrainerPower(double cadence, SimParams p) =>
-        Physics.Power(Physics.Speed(cadence, Cfg.TrainerGearRatio, Cfg.WheelCircumferenceM), p.GradePercent, Cfg.TrainerSimMassKg,
-            p.Crr, p.CwKgPerM / (0.5 * Physics.AirDensity), p.WindMps);
-
-    static double VirtualPower(double cadence, double ratio, SimParams app) =>
-        Physics.Power(Physics.Speed(cadence, ratio, Cfg.WheelCircumferenceM), app.GradePercent, Cfg.RiderMassKg, app.Crr, Cfg.CdA, app.WindMps);
-
-    [Fact]
-    public void TrainerGearIsThePlainSimulation()
+    /// <summary>Power the D500 produces for given parameters at its wheel speed (model fitted on a ride).</summary>
+    static double TrainerPower(double speed, SimParams p)
     {
-        var app = SimParams.Flat with { GradePercent = 3 };
-        var p = TrainerSimGears.For(app, Cfg.TrainerGearRatio, Cfg);
-        Assert.Equal(3.0, p.GradePercent, 1);
-        Assert.Equal(0.004, p.Crr, 4);
-        Assert.Equal(0.25, p.CwKgPerM, 2); // 0.5 * 1.225 * 0.4
+        double theta = Math.Atan(p.GradePercent / 100);
+        return (Cfg.TrainerSimMassKg * Physics.G * (p.Crr * Math.Cos(theta) + Math.Sin(theta)) + Cfg.TrainerCwFactor * p.CwKgPerM * speed * speed) * speed;
     }
 
     [Theory]
     [InlineData(0.0)]
     [InlineData(4.0)]
-    [InlineData(-3.0)]
-    public void TrainerPowerMatchesTheVirtualBikeInEveryGear(double grade)
+    [InlineData(-2.0)]
+    public void TrainerPowerMatchesTheVirtualBike(double grade)
     {
         var app = SimParams.Flat with { GradePercent = grade };
-        foreach (var ratio in GearTable.Default.Take(22)) // the top gears hit the FTMS limit for cw
+        foreach (var ratio in GearTable.Default)
         foreach (var cadence in new[] { 60.0, 90.0, 110.0 })
         {
-            double want = VirtualPower(cadence, ratio, app);
-            double got = TrainerPower(cadence, TrainerSimGears.For(app, ratio, Cfg));
-            // cw is sent in steps of 0.01 kg/m: in the lowest gears that alone is a few watts
-            Assert.True(Math.Abs(got - want) <= Math.Max(6, Math.Abs(want) * 0.04),
-                $"ratio {ratio} cadence {cadence} grade {grade}: trainer {got:0} W, virtual {want:0} W");
+            double trainerSpeed = Physics.Speed(cadence, Cfg.TrainerGearRatio, Cfg.WheelCircumferenceM);
+            double want = Physics.Power(Physics.Speed(cadence, ratio, Cfg.WheelCircumferenceM), grade, Cfg.RiderMassKg, app.Crr, Cfg.CdA);
+            var p = TrainerSimGears.For(app, ratio, trainerSpeed, Cfg);
+            if (p.GradePercent is <= -19.9 or >= 39.9) continue; // clamped: beyond what a trainer can do
+            double got = TrainerPower(trainerSpeed, p);
+            // grade goes out in steps of 0.1 %: about 0.8 N
+            Assert.True(Math.Abs(got - want) <= Math.Max(8, Math.Abs(want) * 0.05),
+                $"ratio {ratio} cadence {cadence} grade {grade}: trainer {got:0} W, virtual {want:0} W ({p})");
         }
     }
 
     [Fact]
-    public void HigherGearIsHarderAndStaysInFtmsRange()
+    public void ShiftingUpOnTheFlatIsClearlyHarder()
     {
-        var app = SimParams.Flat with { GradePercent = 2 };
-        double prev = double.MinValue;
-        foreach (var ratio in GearTable.Default)
-        {
-            var p = TrainerSimGears.For(app, ratio, Cfg);
-            Assert.InRange(p.CwKgPerM, 0, TrainerSimGears.MaxCw);
-            double w = TrainerPower(85, p);
-            Assert.True(w > prev, $"ratio {ratio}: {w:0} W after {prev:0} W");
-            prev = w;
-        }
+        double v = 30 / 3.6; // trainer wheel speed
+        var g12 = TrainerSimGears.For(SimParams.Flat, GearTable.Default[11], v, Cfg);
+        var g16 = TrainerSimGears.For(SimParams.Flat, GearTable.Default[15], v, Cfg);
+        Assert.InRange(TrainerPower(v, g12), 110, 180);  // about 28 km/h virtual
+        Assert.InRange(TrainerPower(v, g16), 260, 380);  // about 37 km/h virtual
+        Assert.Equal(TrainerSimGears.SentCw, g12.CwKgPerM);
     }
 }

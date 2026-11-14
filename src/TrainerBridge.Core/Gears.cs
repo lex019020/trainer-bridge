@@ -108,31 +108,35 @@ public sealed class GearPowerModel
 }
 
 /// <summary>
-/// Virtual gears done by the trainer's own simulation. With the same cadence the virtual bike goes k times as fast as
-/// the trainer's wheel (k = virtual ratio / trainer ratio). The trainer's force at its wheel speed v must then be
-/// k * F_virtual(k v): the speed-independent part (rolling + gravity) scales by k, the air part by k^3 and the wind by 1/k.
-/// The trainer applies that physics itself, so resistance reacts to cadence at once, like on the road.
+/// Virtual gears through the trainer's own simulation. With the same cadence the virtual bike goes k times as fast as
+/// the trainer's wheel (k = virtual ratio / trainer ratio), so the trainer must produce F = k * F_virtual(k v) at its
+/// wheel speed v. A live fit on the D500 (2026-11-14) showed it follows the grade well (as a mass of about 85 kg) but
+/// applies only about a quarter of the wind-resistance coefficient, so the whole force, air included, is sent as a
+/// grade for the current wheel speed; the bridge refreshes it as the speed changes and at once on a shift.
 /// </summary>
 public static class TrainerSimGears
 {
-    public const double MaxCw = 2.55;     // FTMS: uint8, 0.01 kg/m
-    public const double MaxCrr = 0.0255;  // FTMS: uint8, 0.0001
+    /// <summary>Wind-resistance coefficient sent to the trainer: nearly zero, the air is in the grade.</summary>
+    public const double SentCw = 0.01;
 
-    public static SimParams For(SimParams app, double virtualRatio, BridgeConfig cfg)
+    /// <summary>Force the trainer must produce at its wheel speed for the virtual bike, N.</summary>
+    public static double TrainerForce(SimParams app, double virtualRatio, double trainerSpeedMps, BridgeConfig cfg)
     {
         double k = virtualRatio / cfg.TrainerGearRatio;
         double crr = app.Crr > 0 ? app.Crr : cfg.Crr;
-        double grade = app.GradePercent * cfg.GradeScale;
-        double theta = Math.Atan(grade / 100);
-        double cwVirtual = 0.5 * Physics.AirDensity * cfg.CdA;
+        double theta = Math.Atan(app.GradePercent * cfg.GradeScale / 100);
+        double cw = 0.5 * Physics.AirDensity * cfg.CdA;
+        double air = k * Math.Max(0, trainerSpeedMps) + app.WindMps;
+        return k * (cfg.RiderMassKg * Physics.G * (crr * Math.Cos(theta) + Math.Sin(theta)) + cw * air * Math.Abs(air));
+    }
 
-        // Speed-independent force the trainer must produce, as a fraction of its own weight force.
-        double share = k * cfg.RiderMassKg / cfg.TrainerSimMassKg * (crr * Math.Cos(theta) + Math.Sin(theta));
-        double sinT = Math.Clamp(share - crr, -0.5, 0.5); // trainer keeps the same crr; cos(theta') ~ 1
-        double gradeT = Math.Tan(Math.Asin(sinT)) * 100;
-
-        double cwT = Math.Min(cwVirtual * k * k * k, MaxCw);
-        double windT = k > 0 ? app.WindMps / k : 0;
-        return new SimParams(windT, Math.Round(Math.Clamp(gradeT, -20, 40), 2), Math.Min(crr, MaxCrr), Math.Round(cwT, 2));
+    public static SimParams For(SimParams app, double virtualRatio, double trainerSpeedMps, BridgeConfig cfg)
+    {
+        double crr = app.Crr > 0 ? app.Crr : cfg.Crr;
+        double force = TrainerForce(app, virtualRatio, trainerSpeedMps, cfg);
+        double cwPart = cfg.TrainerCwFactor * SentCw * trainerSpeedMps * trainerSpeedMps;
+        double sinT = Math.Clamp((force - cwPart) / (cfg.TrainerSimMassKg * Physics.G) - crr, -0.3, 0.4);
+        double grade = Math.Tan(Math.Asin(sinT)) * 100;
+        return new SimParams(0, Math.Round(Math.Clamp(grade, -20, 40), 1), crr, SentCw);
     }
 }

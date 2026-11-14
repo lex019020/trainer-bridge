@@ -54,8 +54,10 @@ public sealed class BridgeConfig
     /// speed / cadence gives about 2.6). A virtual gear with this ratio rides exactly like the plain simulation.
     /// </summary>
     public double TrainerGearRatio { get; set; } = 2.6;
-    /// <summary>TrainerSim: the mass the trainer's own simulation uses (D500 matched 75 kg in a live test).</summary>
-    public double TrainerSimMassKg { get; set; } = 75;
+    /// <summary>TrainerSim: the mass the trainer's own simulation behaves like (live fit on the D500: about 85 kg).</summary>
+    public double TrainerSimMassKg { get; set; } = 85;
+    /// <summary>TrainerSim: share of the sent wind-resistance coefficient the trainer applies (D500: about 0.26).</summary>
+    public double TrainerCwFactor { get; set; } = 0.26;
     /// <summary>GradeOffset mode: grade percent added per gear away from <see cref="StartGear"/>.</summary>
     public double GradePerGear { get; set; } = 1.0;
 
