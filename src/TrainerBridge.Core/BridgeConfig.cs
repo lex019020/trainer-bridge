@@ -63,10 +63,11 @@ public sealed class BridgeConfig
 
     /// <summary>
     /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh, held while the Click button is held:
-    /// 0x18 steer left, 0x19 steer right (others MyWhoosh lists: 0x10 up, 0x11 down, 0x12/0x13 look left/right,
-    /// 0x40 camera view). MyWhoosh ignores injected keyboard input, so this is how the buttons reach it.
+    /// 0x12/0x13 left/right (trying them for the turn at junctions), 0x18/0x19 steer left/right (only moves the rider
+    /// across the road, tried on a ride), 0x10/0x11 up/down, 0x14 select, 0x40 camera. MyWhoosh ignores injected
+    /// keyboard input, so this is how the buttons reach it.
     /// </summary>
-    public Dictionary<string, string> ClickObcButtons { get; set; } = new() { ["Z"] = "0x18", ["A"] = "0x19" };
+    public Dictionary<string, string> ClickObcButtons { get; set; } = new() { ["Z"] = "0x12", ["A"] = "0x13" };
     /// <summary>Optional: Click letter buttons as keyboard keys (Keys enum names), sent while MyWhoosh is in front.
     /// MyWhoosh 6.3 does not react to them; kept for other apps.</summary>
     public Dictionary<string, string> ClickKeys { get; set; } = new();
@@ -96,10 +97,10 @@ public sealed class BridgeConfig
     /// </summary>
     public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.Reset;
     /// <summary>
-    /// 45 s: on a ride the puck once switched off 66 s after it came back from a RESET although it had been pressed
-    /// 13 s after that, so its timer is not strictly "66 s after the last press"; 45 s leaves room for that.
+    /// Seconds after the puck (re)connected before the next RESET: after a RESET it switches itself off 66 s after it
+    /// came back even if it was pressed meanwhile (seen on rides), so the timing counts from the connection.
     /// </summary>
-    public int ClickKeepAliveSeconds { get; set; } = 45;
+    public int ClickKeepAliveSeconds { get; set; } = 50;
 
     /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>
     public int DirConPort { get; set; } = 36868;

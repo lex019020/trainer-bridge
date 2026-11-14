@@ -25,6 +25,8 @@ sealed class ClickClient : BleLink
     protected override TimeSpan DisconnectGrace => TimeSpan.FromHours(24);
 
     DateTime _lastActivity = DateTime.UtcNow;
+    DateTime _connectedAt = DateTime.UtcNow;
+    DateTime _lastPress = DateTime.MinValue;
     DateTime _plannedResetAt = DateTime.MinValue;
 
     /// <summary>Connected, or reconnecting after a keep-alive RESET (the overlay keeps it green then).</summary>
@@ -102,7 +104,7 @@ sealed class ClickClient : BleLink
             Log.Info($"click: back after keep-alive RESET in {(DateTime.UtcNow - _plannedResetAt).TotalSeconds:0.0} s ({ResetsRecovered}/{ResetsSent})");
             _plannedResetAt = DateTime.MinValue;
         }
-        _lastActivity = DateTime.UtcNow;
+        _lastActivity = _connectedAt = DateTime.UtcNow;
         StartKeepAlive(dev);
         return true;
     }
@@ -158,19 +160,24 @@ sealed class ClickClient : BleLink
                 {
                     if (_keepAlive == ClickKeepAlive.Reset)
                     {
-                        // RESET (opcode 0x18) shortly before the puck would switch itself off after 66 s idle.
-                        await Task.Delay(1000, cts.Token);
-                        if (DateTime.UtcNow - _lastActivity < _keepAliveEvery) continue;
-                        if (!KeepAwakeWhen()) { _lastActivity = DateTime.UtcNow; continue; } // let it sleep, saves its battery
+                        // After a RESET the puck switches itself off 66 s after it came back, presses or not (seen on
+                        // rides), so the next RESET is timed from the (re)connection: after _keepAliveEvery, but not in
+                        // the middle of a burst of shifts (waits for a 2 s pause, at most 8 s more).
+                        await Task.Delay(500, cts.Token);
+                        var now = DateTime.UtcNow;
+                        var up = now - _connectedAt;
+                        if (up < _keepAliveEvery) continue;
+                        if (now - _lastPress < TimeSpan.FromSeconds(2) && up < _keepAliveEvery + TimeSpan.FromSeconds(8)) continue;
+                        if (!KeepAwakeWhen()) { _connectedAt = now; continue; } // let it sleep, saves its battery
                         if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rr))
                         {
-                            _lastActivity = DateTime.UtcNow; // asleep: Windows reconnects it on the next press
+                            _connectedAt = now; // asleep: Windows reconnects it on the next press
                             continue;
                         }
-                        _lastActivity = _plannedResetAt = DateTime.UtcNow;
+                        _connectedAt = _plannedResetAt = now;
                         ResetsSent++;
                         bool ok = await WriteAsync(rr, [0x18], cts.Token);
-                        Log.Info($"click: idle {_keepAliveEvery.TotalSeconds:0} s, RESET #{ResetsSent} {(ok ? "sent" : "failed")}");
+                        Log.Info($"click: up {up.TotalSeconds:0} s, RESET #{ResetsSent} {(ok ? "sent" : "failed")}");
                         continue;
                     }
                     await Task.Delay(_keepAliveEvery, cts.Token);
@@ -203,6 +210,7 @@ sealed class ClickClient : BleLink
         if (ZwiftClick.ButtonMap(b) is { } map)
         {
             _lastActivity = DateTime.UtcNow;
+            if (map != 0xFFFFFFFF) _lastPress = DateTime.UtcNow;
             if (_verbose && map != _lastMap) Log.Info($"click: buttons 0x{map:X8} pressed [{ZwiftClick.Pressed(map)}] raw [{Log.Hex(b)}]");
             _lastMap = map;
             var rising = _edges.Feed(ZwiftClick.Pressed(map));
