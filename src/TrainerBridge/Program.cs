@@ -72,7 +72,8 @@ static class Program
         {
             int t = (int)(DateTime.UtcNow - start).TotalSeconds;
             gear = 1 + t % 24;
-            return new OverlayState(gear, 24, t % 10 < 5 ? "SIM" : "ERG", t % 10 < 5 ? "3.5 %  212 W" : "цель 200 W", true, t % 4 < 2, false, t % 10 < 3 ? "MyWhoosh не подключена" : null);
+            return new OverlayState(gear, 24, t % 10 < 5 ? "SIM" : "ERG", t % 10 < 5 ? "3.5 %  212 W" : "цель 200 W",
+                LinkDot.On, (LinkDot)(t % 3), LinkDot.Off, t % 10 < 3 ? "батарейка Click 18 %" : null);
         }, "TopRight");
         var timer = new System.Windows.Forms.Timer { Interval = seconds * 1000 };
         timer.Tick += (_, _) => form.Close();

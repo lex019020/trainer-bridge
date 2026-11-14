@@ -3,10 +3,13 @@ using System.Runtime.InteropServices;
 
 namespace TrainerBridge.Ui;
 
+/// <summary>Link state shown as a coloured dot: green on, amber reconnecting, red off.</summary>
+enum LinkDot { Off, Reconnecting, On }
+
 /// <summary>What the overlay shows; filled by the bridge.</summary>
 sealed record OverlayState(
     int Gear, int GearCount, string Mode, string Detail,
-    bool Trainer, bool Click, bool App, string? Warning);
+    LinkDot Trainer, LinkDot Click, LinkDot App, string? Warning);
 
 /// <summary>Small borderless always-on-top window with the gear number. Never takes focus, clicks pass through.</summary>
 sealed class OverlayForm : Form
@@ -106,9 +109,14 @@ sealed class OverlayForm : Form
         Dot(g, s, 160, "click", st.Click);
         Dot(g, s, 200, "app", st.App);
 
-        void Dot(Graphics gr, float sc, float x, string label, bool ok)
+        void Dot(Graphics gr, float sc, float x, string label, LinkDot state)
         {
-            using var b = new SolidBrush(ok ? Color.FromArgb(80, 210, 120) : Color.FromArgb(230, 80, 70));
+            using var b = new SolidBrush(state switch
+            {
+                LinkDot.On => Color.FromArgb(80, 210, 120),
+                LinkDot.Reconnecting => Color.FromArgb(255, 190, 60),
+                _ => Color.FromArgb(230, 80, 70),
+            });
             gr.FillEllipse(b, x * sc, 94 * sc, 8 * sc, 8 * sc);
             gr.DrawString(label, small, grey, (x + 9) * sc, 89 * sc);
         }

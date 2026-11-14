@@ -101,6 +101,8 @@ public sealed class BridgeConfig
     /// came back even if it was pressed meanwhile (seen on rides), so the timing counts from the connection.
     /// </summary>
     public int ClickKeepAliveSeconds { get; set; } = 50;
+    /// <summary>The overlay warns about the Click battery at or below this percent.</summary>
+    public int ClickBatteryLowPercent { get; set; } = 25;
 
     /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>
     public int DirConPort { get; set; } = 36868;

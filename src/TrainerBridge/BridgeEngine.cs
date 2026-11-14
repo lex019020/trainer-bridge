@@ -546,8 +546,12 @@ sealed class BridgeEngine : IAsyncDisposable
             };
             string? warn = StartError
                 ?? (!_trainer.IsReady ? "нет связи со станком"
-                : _dircon?.ClientCount == 0 ? "ждём MyWhoosh" : null);
-            return new OverlayState(_gears.Gear, _gears.Count, mode, detail, _trainer.IsReady, _click.IsAvailable, _dircon?.ClientCount > 0, warn);
+                : _dircon?.ClientCount == 0 ? "ждём MyWhoosh"
+                : _click.BatteryPercent is { } pct && pct <= _cfg.ClickBatteryLowPercent ? $"батарейка Click {pct} %" : null);
+            var click = _click.IsConnected ? LinkDot.On : _click.IsAvailable ? LinkDot.Reconnecting : LinkDot.Off;
+            var trainer = _trainer.IsReady ? LinkDot.On : LinkDot.Off;
+            var app = _dircon?.ClientCount > 0 ? LinkDot.On : LinkDot.Off;
+            return new OverlayState(_gears.Gear, _gears.Count, mode, detail, trainer, click, app, warn);
         }
     }
 
