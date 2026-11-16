@@ -74,8 +74,7 @@ Settings → Equipment:
   велосипеда на передаче — качение, уклон и воздух — при текущей скорости маховика и отдаёт её станку уклоном,
   несколько раз в секунду и сразу при щелчке), `Power` (мост задаёт станку мощность — ощущается как ERG)
   или `GradeOffset` (сдвиг уклона на `GradePerGear` %).
-- Калибровка `TrainerSim` под D500 (подобрана по записи заезда `logs
-ide-*.csv`): `TrainerGearRatio` 2.6
+- Калибровка `TrainerSim` под D500 (подобрана по записи заезда `logs\ride-*.csv`): `TrainerGearRatio` 2.6
   (скорость/каденс станка с Zwift Cog, видно в `status`), `TrainerSimMassKg` 85 (как станок отрабатывает уклон),
   `TrainerCwFactor` 0.26 (какую долю сопротивления воздуха из FTMS он применяет — поэтому воздух уходит уклоном).
 - `GearRatios`, `CdA`, `Crr`, `GradeScale`, `MaxPowerW`, `WheelCircumferenceM` — физика передач.
