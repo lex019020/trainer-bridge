@@ -71,6 +71,8 @@ public sealed class BridgeConfig
     /// <summary>Optional: Click letter buttons as keyboard keys (Keys enum names), sent while MyWhoosh is in front.
     /// MyWhoosh 6.3 does not react to them; kept for other apps.</summary>
     public Dictionary<string, string> ClickKeys { get; set; } = new();
+    /// <summary>Debug: save a screenshot to logs\shots when a letter button is pressed (to find the junction arrows).</summary>
+    public bool ScreenshotOnLetterButtons { get; set; }
     /// <summary>OpenBikeControl endpoint for MyWhoosh (mDNS _openbikecontrol._tcp).</summary>
     public bool ObcEnabled { get; set; } = true;
     public int ObcPort { get; set; } = 36867;

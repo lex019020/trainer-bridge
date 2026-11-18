@@ -236,6 +236,15 @@ sealed class BridgeEngine : IAsyncDisposable
             }
             if (_cfg.ClickKeys.TryGetValue(name, out var key) && !string.IsNullOrWhiteSpace(key))
                 done.Add(down ? KeySender.Down(key) : KeySender.Up(key));
+            if (down && _cfg.ScreenshotOnLetterButtons)
+            {
+                string tag = name;
+                _ = Task.Run(() =>
+                {
+                    try { Log.Info($"screenshot {Path.GetFileName(ScreenShot.Save(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}"); }
+                    catch (Exception ex) { Log.Warn($"screenshot: {ex.Message}"); }
+                });
+            }
             Log.Info($"click {name} {(down ? "down" : "up")}: {(done.Count > 0 ? string.Join("; ", done) : "nothing assigned")}");
         }
     }
