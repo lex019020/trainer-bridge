@@ -3,8 +3,8 @@ using TrainerBridge.Core;
 
 namespace TrainerBridge.Ui;
 
-/// <summary>A button badge over a junction tile, in screen pixels.</summary>
-readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, bool Selected);
+/// <summary>A button badge over a junction tile, in screen pixels, in the colour of the Click button.</summary>
+readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Selected);
 
 /// <summary>
 /// While MyWhoosh shows junction tiles, puts a small round badge with the Click letter (Z, Y, A) on each tile's top edge.
@@ -12,7 +12,7 @@ readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, bool
 /// </summary>
 sealed class JunctionHints : IDisposable
 {
-    readonly Dictionary<TurnDirection, string> _letters = [];
+    readonly Dictionary<TurnDirection, (string Letter, Color Color)> _letters = [];
     readonly SynchronizationContext _ui;
     readonly JunctionHintForm _form = new();
     readonly CancellationTokenSource _cts = new();
@@ -20,9 +20,18 @@ sealed class JunctionHints : IDisposable
     public JunctionHints(BridgeConfig cfg, SynchronizationContext ui)
     {
         _ui = ui;
+        var colors = new Dictionary<string, string>(cfg.ClickButtonColors, StringComparer.OrdinalIgnoreCase);
         foreach (var (letter, dirText) in cfg.ClickJunction)
-            if (Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var d)) _letters.TryAdd(d, letter.ToUpperInvariant());
+            if (Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var d))
+                _letters.TryAdd(d, (letter.ToUpperInvariant(), ParseColor(colors.GetValueOrDefault(letter))));
         _ = Task.Run(() => LoopAsync(_cts.Token));
+    }
+
+    static Color ParseColor(string? text)
+    {
+        try { if (!string.IsNullOrWhiteSpace(text)) return ColorTranslator.FromHtml(text); }
+        catch (Exception ex) when (ex is ArgumentException or FormatException) { Log.Warn($"junction hints: bad colour '{text}'"); }
+        return Color.FromArgb(60, 60, 70);
     }
 
     async Task LoopAsync(CancellationToken ct)
@@ -45,7 +54,7 @@ sealed class JunctionHints : IDisposable
                 }
                 misses = 0;
                 var badges = tiles.Where(t => _letters.ContainsKey(t.Direction))
-                    .Select(t => new HintBadge(t.Badge.X, t.Badge.Y, t.Badge.Diameter, _letters[t.Direction], t.Selected)).ToList();
+                    .Select(t => new HintBadge(t.Badge.X, t.Badge.Y, t.Badge.Diameter, _letters[t.Direction].Letter, _letters[t.Direction].Color, t.Selected)).ToList();
                 if (!shown) Log.Info($"junction hints: {string.Join(" ", badges.Select(b => b.Selected ? $"[{b.Letter}]" : b.Letter))}");
                 shown = true;
                 _ui.Post(_ => _form.SetBadges(badges), null);
@@ -121,12 +130,19 @@ sealed class JunctionHintForm : Form
         foreach (var b in _badges)
         {
             var r = new RectangleF(b.X - b.Diameter / 2 - Left, b.Y - b.Diameter / 2 - Top, b.Diameter, b.Diameter);
-            using var ring = new Pen(b.Selected ? Color.FromArgb(120, 120, 130) : Color.White, Math.Max(1.5f, b.Diameter / 14f));
+            // the button colour; the already chosen tile's badge is dimmed
+            var fill = b.Selected ? Blend(b.Color, BackColor, 0.55) : b.Color;
+            using (var brush = new SolidBrush(fill)) g.FillEllipse(brush, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+            using var ring = new Pen(b.Selected ? Color.FromArgb(110, 110, 120) : Color.White, Math.Max(1.5f, b.Diameter / 16f));
             float inset = ring.Width / 2 + 0.5f;
             g.DrawEllipse(ring, r.X + inset, r.Y + inset, r.Width - 2 * inset, r.Height - 2 * inset);
             using var font = new Font("Segoe UI Semibold", b.Diameter * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var brush = new SolidBrush(b.Selected ? Color.FromArgb(150, 150, 160) : Color.White);
-            g.DrawString(b.Letter, font, brush, new RectangleF(r.X, r.Y + b.Diameter * 0.03f, r.Width, r.Height), fmt);
+            bool light = (0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B) / 255 > 0.62;
+            using var text = new SolidBrush(light ? Color.FromArgb(25, 25, 30) : b.Selected ? Color.FromArgb(185, 185, 195) : Color.White);
+            g.DrawString(b.Letter, font, text, new RectangleF(r.X, r.Y + b.Diameter * 0.03f, r.Width, r.Height), fmt);
         }
+
+        static Color Blend(Color a, Color b, double t) =>
+            Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
     }
 }

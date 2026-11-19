@@ -16,19 +16,21 @@ public class JunctionTests
         return Detect(bmp, band.X, band.Y);
     }
 
-    /// <summary>What the bridge draws over the tiles: a dark disc with a white ring and letter on each top edge.</summary>
+    /// <summary>What the bridge draws over the tiles: a disc in the button colour with a white ring and letter on each top edge.</summary>
     static void DrawBadges(Bitmap bmp, IReadOnlyList<JunctionTile> tiles, int ox, int oy)
     {
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var dark = new SolidBrush(Color.FromArgb(22, 22, 28));
         using var ring = new Pen(Color.White, 2.5f);
         using var font = new Font("Segoe UI Semibold", 16, FontStyle.Bold, GraphicsUnit.Pixel);
+        var colors = new BridgeConfig().ClickButtonColors.Values.Select(ColorTranslator.FromHtml).ToArray();
+        int n = 0;
         foreach (var t in tiles)
         {
             var (x, y, d) = t.Badge;
             var r = new Rectangle(x - d / 2 - ox, y - d / 2 - oy, d, d);
-            g.FillEllipse(dark, r);
+            using var fill = new SolidBrush(colors[n++ % colors.Length]);
+            g.FillEllipse(fill, r);
             g.DrawEllipse(ring, r);
             g.DrawString("A", font, Brushes.White, r.X + d / 4, r.Y + d / 6);
         }

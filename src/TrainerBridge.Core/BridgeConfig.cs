@@ -69,6 +69,11 @@ public sealed class BridgeConfig
     public Dictionary<string, string> ClickJunction { get; set; } = new() { ["Z"] = "Left", ["A"] = "Right", ["Y"] = "Straight" };
     /// <summary>Show which Click button picks each tile: a small badge with the letter on the tile's top edge.</summary>
     public bool JunctionHints { get; set; } = true;
+    /// <summary>Badge colours, as on the Click buttons (A green and B pink as on Zwift Play; Y and Z to be checked on the puck).</summary>
+    public Dictionary<string, string> ClickButtonColors { get; set; } = new()
+    {
+        ["A"] = "#3DBE5A", ["B"] = "#E8457A", ["Y"] = "#3C9BF0", ["Z"] = "#F26B21",
+    };
     /// <summary>
     /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh when no junction tiles are shown, held
     /// while the Click button is held: 0x18/0x19 steer left/right (moves the rider across the road), 0x10/0x11 up/down,
