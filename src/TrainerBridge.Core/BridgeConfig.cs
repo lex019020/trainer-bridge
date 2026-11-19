@@ -62,12 +62,17 @@ public sealed class BridgeConfig
     public double GradePerGear { get; set; } = 1.0;
 
     /// <summary>
-    /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh, held while the Click button is held:
-    /// 0x12/0x13 left/right (trying them for the turn at junctions), 0x18/0x19 steer left/right (only moves the rider
-    /// across the road, tried on a ride), 0x10/0x11 up/down, 0x14 select, 0x40 camera. MyWhoosh ignores injected
-    /// keyboard input, so this is how the buttons reach it.
+    /// Junctions: while MyWhoosh shows its direction tiles, a letter button clicks the tile with the mouse
+    /// (Left, Straight, Right). The only way to choose the road: no key, OpenBikeControl button or Link message does it.
     /// </summary>
-    public Dictionary<string, string> ClickObcButtons { get; set; } = new() { ["Z"] = "0x12", ["A"] = "0x13" };
+    public bool JunctionClicks { get; set; } = true;
+    public Dictionary<string, string> ClickJunction { get; set; } = new() { ["Z"] = "Left", ["A"] = "Right", ["Y"] = "Straight" };
+    /// <summary>
+    /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh when no junction tiles are shown, held
+    /// while the Click button is held: 0x18/0x19 steer left/right (moves the rider across the road), 0x10/0x11 up/down,
+    /// 0x14 select, 0x40 camera; 0x12/0x13 are accepted by MyWhoosh but do nothing in a ride.
+    /// </summary>
+    public Dictionary<string, string> ClickObcButtons { get; set; } = new() { ["Z"] = "0x18", ["A"] = "0x19" };
     /// <summary>Optional: Click letter buttons as keyboard keys (Keys enum names), sent while MyWhoosh is in front.
     /// MyWhoosh 6.3 does not react to them; kept for other apps.</summary>
     public Dictionary<string, string> ClickKeys { get; set; } = new();

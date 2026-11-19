@@ -222,31 +222,92 @@ sealed class BridgeEngine : IAsyncDisposable
 
     static readonly (ClickButtons Button, string Name)[] LetterButtons = [(ClickButtons.A, "A"), (ClickButtons.Y, "Y"), (ClickButtons.Z, "Z")];
 
-    /// <summary>Letter buttons go to MyWhoosh (OpenBikeControl button and/or key), held as long as on the Click.</summary>
+    /// <summary>A letter press waiting for the junction check; Released/FallbackDown are guarded by _letterLock.</summary>
+    sealed class LetterPress { public bool Released, FallbackDown; }
+    readonly object _letterLock = new();
+    readonly Dictionary<string, LetterPress> _letterPresses = [];
+
+    /// <summary>
+    /// Letter buttons: at a junction (MyWhoosh shows direction tiles) they click the tile for their direction;
+    /// otherwise they go to MyWhoosh as OpenBikeControl buttons and/or keys, held as long as on the Click.
+    /// </summary>
     void LetterButtonsChanged(ClickButtons buttons, bool down)
     {
         foreach (var (button, name) in LetterButtons)
         {
             if (!buttons.HasFlag(button)) continue;
-            var done = new List<string>();
-            if (_cfg.ClickObcButtons.TryGetValue(name, out var obc) && TryParseByte(obc, out byte id))
-            {
-                _obc?.Button(id, down);
-                done.Add($"obc 0x{id:X2} {(down ? "pressed" : "released")} -> {_obc?.ClientCount ?? 0} app(s)");
-            }
-            if (_cfg.ClickKeys.TryGetValue(name, out var key) && !string.IsNullOrWhiteSpace(key))
-                done.Add(down ? KeySender.Down(key) : KeySender.Up(key));
-            if (down && _cfg.ScreenshotOnLetterButtons)
-            {
-                string tag = name;
-                _ = Task.Run(() =>
-                {
-                    try { Log.Info($"screenshot {Path.GetFileName(ScreenShot.Save(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}"); }
-                    catch (Exception ex) { Log.Warn($"screenshot: {ex.Message}"); }
-                });
-            }
-            Log.Info($"click {name} {(down ? "down" : "up")}: {(done.Count > 0 ? string.Join("; ", done) : "nothing assigned")}");
+            if (down) LetterDown(name); else LetterUp(name);
         }
+    }
+
+    void LetterDown(string name)
+    {
+        if (!(_cfg.JunctionClicks && _cfg.ClickJunction.TryGetValue(name, out var dirText)
+              && Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var dir)))
+        {
+            if (_cfg.ScreenshotOnLetterButtons) _ = Task.Run(() => Shot(name));
+            LetterFallback(name, down: true);
+            return;
+        }
+        // Screen capture and the click take a moment: off the Bluetooth thread.
+        var press = new LetterPress();
+        lock (_letterLock) _letterPresses[name] = press;
+        _ = Task.Run(() =>
+        {
+            bool shown;
+            try
+            {
+                if (_cfg.ScreenshotOnLetterButtons) Shot(name);
+                (shown, var result) = JunctionClicker.Choose(dir);
+                if (shown)
+                {
+                    Log.Info($"click {name} down: junction {result}");
+                    if (_cfg.ScreenshotOnLetterButtons) Shot(name + "-after");
+                    return;
+                }
+            }
+            catch (Exception ex) { Log.Warn($"click {name}: junction check failed: {ex.Message}"); }
+            lock (_letterLock)
+            {
+                press.FallbackDown = true;
+                LetterFallback(name, down: true);
+                if (press.Released) { LetterFallback(name, down: false); press.FallbackDown = false; }
+            }
+        });
+    }
+
+    void LetterUp(string name)
+    {
+        lock (_letterLock)
+        {
+            if (_letterPresses.Remove(name, out var press))
+            {
+                press.Released = true;
+                if (press.FallbackDown) LetterFallback(name, down: false);
+                return;
+            }
+        }
+        LetterFallback(name, down: false);
+    }
+
+    /// <summary>The letter button as an OpenBikeControl button and/or key (when it is not choosing a junction).</summary>
+    void LetterFallback(string name, bool down)
+    {
+        var done = new List<string>();
+        if (_cfg.ClickObcButtons.TryGetValue(name, out var obc) && TryParseByte(obc, out byte id))
+        {
+            _obc?.Button(id, down);
+            done.Add($"obc 0x{id:X2} {(down ? "pressed" : "released")} -> {_obc?.ClientCount ?? 0} app(s)");
+        }
+        if (_cfg.ClickKeys.TryGetValue(name, out var key) && !string.IsNullOrWhiteSpace(key))
+            done.Add(down ? KeySender.Down(key) : KeySender.Up(key));
+        Log.Info($"click {name} {(down ? "down" : "up")}: {(done.Count > 0 ? string.Join("; ", done) : "nothing assigned")}");
+    }
+
+    static void Shot(string tag)
+    {
+        try { Log.Info($"screenshot {Path.GetFileName(ScreenShot.Save(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}"); }
+        catch (Exception ex) { Log.Warn($"screenshot: {ex.Message}"); }
     }
 
     static bool TryParseByte(string s, out byte b) =>

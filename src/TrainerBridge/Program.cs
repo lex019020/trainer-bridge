@@ -35,6 +35,7 @@ static class Program
                 "obc" => ControlClient.Send("obc " + string.Join(' ', rest)),
                 "log" => ControlClient.Send("log " + string.Join(' ', rest)),
                 "shot" => ControlClient.Send("shot"),
+                "junction" => ControlClient.Send("junction " + string.Join(' ', rest)),
                 "--status" or "status" => ControlClient.Send("status"),
                 "--shutdown" or "shutdown" => ControlClient.Send("shutdown"),
                 "gear" => ControlClient.Send("gear " + string.Join(' ', rest)),
