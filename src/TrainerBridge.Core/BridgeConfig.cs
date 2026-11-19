@@ -67,6 +67,8 @@ public sealed class BridgeConfig
     /// </summary>
     public bool JunctionClicks { get; set; } = true;
     public Dictionary<string, string> ClickJunction { get; set; } = new() { ["Z"] = "Left", ["A"] = "Right", ["Y"] = "Straight" };
+    /// <summary>Show which Click button picks each tile: a small badge with the letter on the tile's top edge.</summary>
+    public bool JunctionHints { get; set; } = true;
     /// <summary>
     /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh when no junction tiles are shown, held
     /// while the Click button is held: 0x18/0x19 steer left/right (moves the rider across the road), 0x10/0x11 up/down,

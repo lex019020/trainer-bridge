@@ -2,8 +2,13 @@ namespace TrainerBridge.Core;
 
 public enum TurnDirection { Left, Straight, Right }
 
-/// <summary>A direction tile MyWhoosh shows before a junction, in screen pixels.</summary>
-public sealed record JunctionTile(int X, int Y, TurnDirection Direction, bool Selected);
+/// <summary>A direction tile MyWhoosh shows before a junction, in screen pixels: centre and size of its coloured fill.</summary>
+public sealed record JunctionTile(int X, int Y, TurnDirection Direction, bool Selected, int Size)
+{
+    /// <summary>Where a button badge sits: across the tile's top edge (frame at ~0.57 size above the centre),
+    /// kept clear of the area where the arrow is looked for (±0.32 size).</summary>
+    public (int X, int Y, int Diameter) Badge => (X, Y - (int)(0.62 * Size), Math.Max(26, (int)(0.38 * Size)));
+}
 
 /// <summary>
 /// Finds MyWhoosh's junction tiles on a screenshot. MyWhoosh shows 2–3 square tiles low in the middle of the screen:
@@ -36,22 +41,9 @@ public static class JunctionDetector
         int bx1 = Math.Min(band.X + band.Width, originX + width), by1 = Math.Min(band.Y + band.Height, originY + height);
         if (bx1 - bx0 < 10 || by1 - by0 < 10) return [];
 
-        // 1. The selected tile: blue-violet fill.
-        var xs = new List<int>(); var ys = new List<int>();
-        for (int y = by0; y < by1; y += 2)
-            for (int x = bx0; x < bx1; x += 2)
-            {
-                var (r, g, b) = img[x, y];
-                if (b > 170 && b - r > 90 && b - g > 100) { xs.Add(x); ys.Add(y); }
-            }
-        double minSize = screenH * 0.07, maxSize = screenH * 0.14;
-        if (xs.Count < minSize * minSize / 4 * 0.6) return [];
-        xs.Sort(); ys.Sort();
-        int cut = xs.Count / 50;
-        int sx0 = xs[cut], sx1 = xs[^(cut + 1)], sy0 = ys[cut], sy1 = ys[^(cut + 1)];
-        double w = sx1 - sx0, h = sy1 - sy0, size = (w + h) / 2;
-        if (w < minSize || w > maxSize || h < minSize || h > maxSize || Math.Abs(w - h) > 0.25 * size) return [];
-        int cx = (sx0 + sx1) / 2, cy = (sy0 + sy1) / 2;
+        // 1. The selected tile: a solid square of blue-violet fill. The same colour is used by the wide
+        //    "You are diverting from original route" banner just above the tiles, so look for a square blob.
+        if (SelectedTile(img, bx0, by0, bx1, by1, screenH) is not (int cx, int cy, double size)) return [];
 
         // 2. Arrows at the tile positions left and right of it.
         var tiles = new List<JunctionTile>();
@@ -59,15 +51,63 @@ public static class JunctionDetector
         {
             int wx = (int)Math.Round(cx + k * PitchPerSize * size);
             if (Arrow(img, wx, cy, size, bx0, by0, bx1, by1) is { } a)
-                tiles.Add(new JunctionTile(a.X, cy, a.Direction, k == 0));
+                tiles.Add(new JunctionTile(k == 0 ? cx : a.X, cy, a.Direction, k == 0, (int)Math.Round(size)));
         }
         return tiles.Any(t => t.Selected) && tiles.Count >= 2 ? tiles : [];
+    }
+
+    static bool IsTileBlue(int r, int g, int b) => b > 170 && b - r > 90 && b - g > 100;
+
+    /// <summary>
+    /// Centre and size of the largest square, solidly filled blob of tile blue in the band (sampled every 2 px),
+    /// or null. Connected blobs are found by flood fill on the sample grid.
+    /// </summary>
+    static (int X, int Y, double Size)? SelectedTile(in Img img, int bx0, int by0, int bx1, int by1, int screenH)
+    {
+        const int step = 2;
+        int gw = (bx1 - bx0) / step, gh = (by1 - by0) / step;
+        var mask = new bool[gw * gh];
+        for (int gy = 0; gy < gh; gy++)
+            for (int gx = 0; gx < gw; gx++)
+            {
+                var (r, g, b) = img[bx0 + gx * step, by0 + gy * step];
+                mask[gy * gw + gx] = IsTileBlue(r, g, b);
+            }
+        double minSize = screenH * 0.07, maxSize = screenH * 0.14;
+        (int X, int Y, double Size)? best = null;
+        int bestCount = 0;
+        var queue = new int[gw * gh];
+        for (int start = 0; start < mask.Length; start++)
+        {
+            if (!mask[start]) continue;
+            mask[start] = false;
+            int head = 0, tail = 0, count = 0;
+            int minX = int.MaxValue, maxX = int.MinValue, minY = int.MaxValue, maxY = int.MinValue;
+            queue[tail++] = start;
+            while (head < tail)
+            {
+                int i = queue[head++], x = i % gw, y = i / gw;
+                count++;
+                if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+                if (x > 0 && mask[i - 1]) { mask[i - 1] = false; queue[tail++] = i - 1; }
+                if (x < gw - 1 && mask[i + 1]) { mask[i + 1] = false; queue[tail++] = i + 1; }
+                if (y > 0 && mask[i - gw]) { mask[i - gw] = false; queue[tail++] = i - gw; }
+                if (y < gh - 1 && mask[i + gw]) { mask[i + gw] = false; queue[tail++] = i + gw; }
+            }
+            double w = (maxX - minX + 1) * step, h = (maxY - minY + 1) * step, size = (w + h) / 2;
+            double fill = count / (double)((maxX - minX + 1) * (maxY - minY + 1));
+            if (w < minSize || w > maxSize || h < minSize || h > maxSize || Math.Abs(w - h) > 0.25 * size || fill < 0.6) continue;
+            if (count <= bestCount) continue;
+            bestCount = count;
+            best = (bx0 + (minX + maxX) * step / 2, by0 + (minY + maxY) * step / 2, size);
+        }
+        return best;
     }
 
     /// <summary>The white arrow inside the tile centred near (wx, cy), or null if there is none.</summary>
     static (int X, TurnDirection Direction)? Arrow(in Img img, int wx, int cy, double size, int bx0, int by0, int bx1, int by1)
     {
-        int half = (int)(0.45 * size), halfY = (int)(0.40 * size);
+        int half = (int)(0.45 * size), halfY = (int)(0.32 * size); // arrows are ~0.36 size tall
         int x0 = Math.Max(bx0, wx - half), x1 = Math.Min(bx1, wx + half), y0 = Math.Max(by0, cy - halfY), y1 = Math.Min(by1, cy + halfY);
         if (x1 - x0 < half || y1 - y0 < halfY) return null;
         int n = 0, minX = int.MaxValue, maxX = int.MinValue, minY = int.MaxValue, maxY = int.MinValue;

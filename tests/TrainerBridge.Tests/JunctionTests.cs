@@ -8,16 +8,40 @@ namespace TrainerBridge.Tests;
 /// <summary>Crops of real MyWhoosh 6.3 screenshots (1920×1080), cut to <see cref="JunctionDetector.Band"/>.</summary>
 public class JunctionTests
 {
-    static IReadOnlyList<JunctionTile> Detect(string file)
+    static IReadOnlyList<JunctionTile> Detect(string file, bool withBadges = false)
     {
         using var bmp = new Bitmap(Path.Combine(AppContext.BaseDirectory, "Data", file));
         var band = JunctionDetector.Band(1920, 1080);
+        if (withBadges) DrawBadges(bmp, Detect(file), band.X, band.Y);
+        return Detect(bmp, band.X, band.Y);
+    }
+
+    /// <summary>What the bridge draws over the tiles: a dark disc with a white ring and letter on each top edge.</summary>
+    static void DrawBadges(Bitmap bmp, IReadOnlyList<JunctionTile> tiles, int ox, int oy)
+    {
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var dark = new SolidBrush(Color.FromArgb(22, 22, 28));
+        using var ring = new Pen(Color.White, 2.5f);
+        using var font = new Font("Segoe UI Semibold", 16, FontStyle.Bold, GraphicsUnit.Pixel);
+        foreach (var t in tiles)
+        {
+            var (x, y, d) = t.Badge;
+            var r = new Rectangle(x - d / 2 - ox, y - d / 2 - oy, d, d);
+            g.FillEllipse(dark, r);
+            g.DrawEllipse(ring, r);
+            g.DrawString("A", font, Brushes.White, r.X + d / 4, r.Y + d / 6);
+        }
+    }
+
+    static IReadOnlyList<JunctionTile> Detect(Bitmap bmp, int ox, int oy)
+    {
         var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
             var bytes = new byte[data.Stride * data.Height];
             Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
-            return JunctionDetector.Detect(bytes, bmp.Width, bmp.Height, data.Stride, band.X, band.Y, 1920, 1080);
+            return JunctionDetector.Detect(bytes, bmp.Width, bmp.Height, data.Stride, ox, oy, 1920, 1080);
         }
         finally { bmp.UnlockBits(data); }
     }
@@ -53,4 +77,34 @@ public class JunctionTests
 
     [Fact]
     public void NoTilesWithoutAJunction() => Assert.Empty(Detect("no-junction.jpg"));
+
+    [Fact]
+    public void LeftSelectedAndRight()
+    {
+        var t = Detect("junction-left-right.jpg");
+        Assert.Equal([(TurnDirection.Left, true), (TurnDirection.Right, false)], t.Select(x => (x.Direction, x.Selected)));
+    }
+
+    /// <summary>After clicking "right" MyWhoosh shows a wide banner in the same blue just above the tiles.</summary>
+    [Fact]
+    public void TheDivertingBannerIsNotTheSelectedTile()
+    {
+        var t = Detect("junction-banner-right-chosen.jpg");
+        Assert.Equal([(TurnDirection.Left, false), (TurnDirection.Right, true)], t.Select(x => (x.Direction, x.Selected)));
+        Assert.InRange(t[1].X, 1060, 1110);
+    }
+
+    [Theory]
+    [InlineData("junction-straight-right.jpg")]
+    [InlineData("junction-left-straight.jpg")]
+    [InlineData("junction-snow.jpg")]
+    public void OurBadgesDoNotChangeWhatIsFound(string file)
+    {
+        var plain = Detect(file);
+        var withBadges = Detect(file, withBadges: true);
+        Assert.Equal(plain.Select(t => (t.Direction, t.Selected)), withBadges.Select(t => (t.Direction, t.Selected)));
+        for (int i = 0; i < plain.Count; i++) Assert.InRange(withBadges[i].X - plain[i].X, -3, 3);
+        // the badge sits on the tile's top edge, above the arrow
+        Assert.InRange(plain[0].Badge.Y, 730, 750);
+    }
 }

@@ -13,7 +13,17 @@ static class JunctionClicker
 {
     static readonly object Gate = new();
 
-    /// <summary>Tiles on the screen now, e.g. "[↑] ↱" (the chosen one in brackets), or "none".</summary>
+    /// <summary>Junction tiles on the primary screen now (screen coordinates), empty when there are none.</summary>
+    public static IReadOnlyList<JunctionTile> Find()
+    {
+        var screen = Screen.PrimaryScreen!.Bounds;
+        var tiles = Capture(screen);
+        return screen.X == 0 && screen.Y == 0 ? tiles : tiles.Select(t => t with { X = t.X + screen.X, Y = t.Y + screen.Y }).ToList();
+    }
+
+    public static bool MyWhooshInFront() => ForegroundProcess().Contains("whoosh", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Tiles on the screen now, e.g. "[straight] right" (the chosen one in brackets), or "none".</summary>
     public static string Describe()
     {
         var tiles = Capture(Screen.PrimaryScreen!.Bounds);
@@ -50,7 +60,7 @@ static class JunctionClicker
     static string List(IReadOnlyList<JunctionTile> tiles) =>
         string.Join(" ", tiles.Select(t =>
         {
-            string a = t.Direction switch { TurnDirection.Left => "↰", TurnDirection.Right => "↱", _ => "↑" };
+            string a = t.Direction.ToString().ToLowerInvariant(); // plain ASCII: the log goes through consoles
             return t.Selected ? $"[{a}]" : a;
         }));
 

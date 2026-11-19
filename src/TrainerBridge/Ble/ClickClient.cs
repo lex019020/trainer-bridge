@@ -57,10 +57,17 @@ sealed class ClickClient : BleLink
     /// <summary>Where the last battery value came from (battery service read or 0x19 notification) and when.</summary>
     public string BatterySource { get; private set; } = "";
     public DateTime BatteryUtc { get; private set; }
+    bool _batteryNotified;
 
-    /// <summary>Logs every change of value or source, so a value the puck keeps sending can be told from a stale one.</summary>
+    /// <summary>
+    /// Logs every change of value or source. The right Click v2 always answers 100 % on the battery service; the real
+    /// level comes in 0x19 notifications, in steps of 12.5 % (37, 25, ...), so the service only counts until one arrives.
+    /// </summary>
     void SetBattery(int pct, string source, string detail)
     {
+        bool fromService = source == "battery service";
+        if (fromService && _batteryNotified) return;
+        if (!fromService) _batteryNotified = true;
         if (pct != BatteryPercent || source != BatterySource || _verbose) Log.Info($"click: battery {pct} % from {source}{detail}");
         BatteryPercent = pct; BatterySource = source; BatteryUtc = DateTime.UtcNow;
     }

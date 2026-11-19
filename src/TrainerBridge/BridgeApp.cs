@@ -83,8 +83,11 @@ sealed class TrayContext : ApplicationContext
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
         }
+        if (cfg.JunctionClicks && cfg.JunctionHints) _hints = new JunctionHints(cfg, _ui);
         SystemEvents_SessionEnding();
     }
+
+    readonly JunctionHints? _hints;
 
     /// <summary>The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise.</summary>
     void UpdateOverlayVisibility()
@@ -141,7 +144,7 @@ sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _visibility.Dispose(); _tray.Dispose(); _overlay?.Dispose(); }
+        if (disposing) { _visibility.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
         base.Dispose(disposing);
     }
 }
