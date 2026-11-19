@@ -54,6 +54,16 @@ sealed class ClickClient : BleLink
     /// <summary>Buttons let go (also raised for held buttons when the link drops, so nothing stays held).</summary>
     public event Action<ClickButtons>? Released;
     public int? BatteryPercent { get; private set; }
+    /// <summary>Where the last battery value came from (battery service read or 0x19 notification) and when.</summary>
+    public string BatterySource { get; private set; } = "";
+    public DateTime BatteryUtc { get; private set; }
+
+    /// <summary>Logs every change of value or source, so a value the puck keeps sending can be told from a stale one.</summary>
+    void SetBattery(int pct, string source, string detail)
+    {
+        if (pct != BatteryPercent || source != BatterySource || _verbose) Log.Info($"click: battery {pct} % from {source}{detail}");
+        BatteryPercent = pct; BatterySource = source; BatteryUtc = DateTime.UtcNow;
+    }
     public DateTime LastFrameUtc { get; private set; }
 
     protected override async Task<bool> SetupAsync(BluetoothLEDevice dev, CancellationToken ct)
@@ -141,8 +151,8 @@ sealed class ClickClient : BleLink
             var r = await cr.Characteristics[0].ReadValueAsync(BluetoothCacheMode.Uncached).AsTask(ct);
             if (r.Status == GattCommunicationStatus.Success && r.Value.Length > 0)
             {
-                BatteryPercent = r.Value.ToArray()[0];
-                if (_verbose) Log.Info($"click: battery {BatteryPercent} %");
+                var v = r.Value.ToArray();
+                SetBattery(v[0], "battery service", $" [{Log.Hex(v)}]");
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"click: battery: {ex.Message}"); }
@@ -218,7 +228,7 @@ sealed class ClickClient : BleLink
             if (rising != ClickButtons.None) Pressed?.Invoke(rising);
             return;
         }
-        if (ZwiftClick.Battery(b) is { } pct) { BatteryPercent = pct; if (_verbose) Log.Info($"click: battery {pct} %"); return; }
+        if (ZwiftClick.Battery(b) is { } pct) { SetBattery(pct, "0x19 notification", $" [{Log.Hex(b)}]"); return; }
         if (ZwiftClick.IsHandshakeReply(b)) { Log.Info($"click: handshake reply [{Log.Hex(b)}]"); return; }
         if (_verbose || (b.Length > 0 && b[0] != ZwiftClick.OpEmpty))
             Log.Info($"click: frame on {BleUtil.Short(sender.Uuid)} [{Log.Hex(b)}]");

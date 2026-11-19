@@ -658,7 +658,7 @@ sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"mode {_mode}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W x {_ergIntensity} %");
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
-            sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %");
+            sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}");
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
