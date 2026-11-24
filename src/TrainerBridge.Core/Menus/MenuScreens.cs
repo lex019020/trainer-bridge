@@ -115,10 +115,11 @@ public static class MenuScreens
         Main: T("Upload", 1296, 879, 423, 78),
         Legend: new(420, 918));            // left of Discard / Upload
 
-    // the yellow Resume Ride, the white End Ride, the dark header and the blue "Current" row of the stats table
-    // (the first probes also matched the turning 3D rider in the garage)
+    // the yellow Resume Ride, the white End Ride, the dark header and the blue "Current" row of the stats table, right
+    // of the Calories column where no value reaches (the first probes also matched the turning 3D rider in the garage;
+    // one on the distance value failed once the ride had covered some distance)
     public static readonly MenuScreen Paused = new("paused",
-        [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(300, 700, 0x4F6CD3)],
+        [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(1100, 700, 0x3C5CD7)],
         [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80)],
         Back: T("Resume Ride", 1395, 850, 423, 80),
         Main: T("Resume Ride", 1395, 850, 423, 80),
