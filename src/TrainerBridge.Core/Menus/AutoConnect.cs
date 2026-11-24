@@ -7,11 +7,17 @@ namespace TrainerBridge.Core.Menus;
 /// <paramref name="automatic"/>, also by itself (once per session). Tiles are only tapped once MyWhoosh has had time to
 /// reconnect its saved devices itself (<paramref name="settle"/> after the screen opened, and a few seconds after the last
 /// change of MyWhoosh's connection to the bridge, <paramref name="bridgeChanged"/>): while it connects a tile is blue,
-/// and a tap then cancels the connection.
+/// and a tap then cancels the connection. The trainer / Power Source tile is left alone while MyWhoosh is connected to
+/// the bridge (<paramref name="bridgeInUse"/>) unless it stays blue for long. Sensors that are not found (heart rate,
+/// the power meter) are skipped: the list is closed and the setup goes on. When it is done on the start screen and the
+/// trainer is connected, it presses Ride.
 /// </summary>
 public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func<bool> obcConnected, IReadOnlyCollection<string> tiles,
-    TimeSpan? settle = null, bool automatic = true, Func<DateTime>? bridgeChanged = null)
+    TimeSpan? settle = null, bool automatic = true, Func<DateTime>? bridgeChanged = null, Func<bool>? bridgeInUse = null,
+    TimeSpan? bridgeTileWait = null)
 {
+    readonly TimeSpan _bridgeTileWait = bridgeTileWait ?? TimeSpan.FromSeconds(30);
+    bool _bridgeWaitLogged;
     readonly TimeSpan _settle = settle ?? TimeSpan.FromSeconds(15);
     // the device screen opened from the pause menu: MyWhoosh is not reconnecting anything there
     readonly TimeSpan _settleInRide = TimeSpan.FromTicks(Math.Min((settle ?? TimeSpan.FromSeconds(15)).Ticks, TimeSpan.FromSeconds(3).Ticks));
@@ -27,7 +33,8 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     bool _fromPause;
     // after a pairing MyWhoosh reconnects and the tiles show passing states for a few seconds: nothing is tapped then
     DateTime _quietUntil = DateTime.MinValue, _lastAction = DateTime.MinValue;
-    static readonly TimeSpan AfterPairing = TimeSpan.FromSeconds(8), AfterObc = TimeSpan.FromSeconds(3);
+    static readonly TimeSpan AfterPairing = TimeSpan.FromSeconds(8), AfterObc = TimeSpan.FromSeconds(3),
+        AfterNothing = TimeSpan.FromSeconds(1.5), ListWait = TimeSpan.FromSeconds(7);
 
     /// <summary>Names of the same tile in the two layouts: trying one tries both.</summary>
     static readonly string[][] SameTile = [["trainer", "power source"]];
@@ -116,38 +123,54 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 return;
             }
             _waitLogged = false;
+            // MyWhoosh is connected to the bridge: its tile is green or about to be; tapping it would disconnect it
+            bool bridgeBusy = bridgeInUse?.Invoke() == true && quietFor < _bridgeTileWait;
             // the tiles as they are now (the layout depends on what is connected)
-            var tile = NextTile();
+            var tile = NextTile(allowBridge: !bridgeBusy);
             if (tile is not null)
             {
                 // still unconnected a moment later (a tile that is connecting shows blue for a second or two)
                 ct.WaitHandle.WaitOne(1500);
-                if (NextTile()?.Name != tile.Name) return;
+                if (NextTile(allowBridge: !bridgeBusy)?.Name != tile.Name) return;
                 foreach (var group in SameTile.Where(g => g.Contains(tile.Name, StringComparer.OrdinalIgnoreCase)).DefaultIfEmpty([tile.Name]))
                     foreach (var name in group) _tried.Add(name);
-                Log.Info($"auto connect: {tile.Name}: {PairTile(tile, ct)}");
+                string result = PairTile(tile, ct);
+                Log.Info($"auto connect: {tile.Name}: {result}");
                 _lastAction = DateTime.UtcNow;
-                _quietUntil = _lastAction + AfterPairing;
+                // a pairing makes MyWhoosh reconnect (passing states for a few seconds); nothing found changes nothing
+                _quietUntil = _lastAction + (result.StartsWith("paired") ? AfterPairing : AfterNothing);
                 return; // one thing per pass: the screen changed
             }
+            if (bridgeBusy && NextTile(allowBridge: true) is { } blue)
+            {
+                if (!_bridgeWaitLogged) Log.Info($"auto setup: {blue.Name} is blue while MyWhoosh is connected to the bridge: waiting");
+                _bridgeWaitLogged = true;
+                return;
+            }
+            _bridgeWaitLogged = false;
             if (_requested)
             {
                 _requested = false;
                 Log.Info("auto setup: done");
-                // opened from the pause menu: back there (Ride on this screen)
-                if (_fromPause && st.Menu!.Screen == MenuScreens.DevicesInRide) menus.ClickAt(MenuScreens.DevicesInRide.Main!.Area, "Next"); // back to the pause menu
+                if (_fromPause && st.Menu!.Screen == MenuScreens.DevicesInRide)
+                    menus.ClickAt(MenuScreens.DevicesInRide.Main!.Area, "Next"); // back to the pause menu
+                else if (st.Menu!.Screen == MenuScreens.Devices && TrainerConnected())
+                    menus.ClickAt(MenuScreens.Devices.Main!.Area, "Next");      // Ride: on to the home screen
                 _fromPause = false;
             }
         }
     }
 
-    /// <summary>The first tile of the list that is unconnected now and not tried yet, or null.</summary>
-    DeviceTile? NextTile()
-    {
-        var found = menus.Read(r => MenuScreens.IsDevices(menus.Recognize()?.Screen) ? MenuScreens.FindDeviceTiles(r) : []);
-        return found.FirstOrDefault(t => !_tried.Contains(t.Name) && tiles.Contains(t.Name, StringComparer.OrdinalIgnoreCase)
-            && t.State is TileState.Unconnected or TileState.Optional);
-    }
+    IReadOnlyList<DeviceTile> Tiles() =>
+        menus.Read(r => MenuScreens.IsDevices(menus.Recognize()?.Screen) ? MenuScreens.FindDeviceTiles(r) : []);
+
+    /// <summary>The first tile of the list that is unconnected now and not tried yet (the bridge's own only if allowed), or null.</summary>
+    DeviceTile? NextTile(bool allowBridge = true) =>
+        Tiles().FirstOrDefault(t => !_tried.Contains(t.Name) && tiles.Contains(t.Name, StringComparer.OrdinalIgnoreCase)
+            && (allowBridge || !BridgeTiles.Contains(t.Name)) && t.State is TileState.Unconnected or TileState.Optional);
+
+    /// <summary>The trainer tile is green (the six-tile layout: a power source is connected).</summary>
+    bool TrainerConnected() => Tiles().Any(t => t.Name == "trainer" && t.State == TileState.Connected);
 
     string TurnOnObc(MenuScreen screen, CancellationToken ct)
     {
@@ -166,7 +189,8 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     {
         if (!menus.ClickAt(tile.Area, tile.Name)) return "not clicked";
         // MyWhoosh searches: wait for devices to show up in the list, then a little more for the rest
-        var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        // the bridge (network) shows at once, an awake Bluetooth sensor within a few seconds
+        var until = DateTime.UtcNow + ListWait;
         DateTime? firstSeen = null;
         while (DateTime.UtcNow < until)
         {

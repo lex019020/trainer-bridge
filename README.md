@@ -112,8 +112,11 @@ gears will work, but the load may differ from the calculated one; you can adjust
    presses each still-blue tile from `AutoConnectTiles` once (trainer or Power Source, Secondary Power, heart rate,
    cadence, controls; the bridge finds the tiles on the screen, their set depends on what is connected). In the list it
    pairs the one device that fits: for the trainer and Power Source only a network device (LAN: the bridge itself), for
-   Secondary Power anything but the bridge (the power meter); if several fit, the choice is yours; if none, it goes
-   back. `AutoConnect: true` — also start it on its own, once per session.
+   Secondary Power anything but the bridge (the power meter); if several fit, the choice is yours. A sensor that is
+   not found (heart rate strap not worn, power meter asleep) is skipped: the list is closed and the setup goes on.
+   The trainer tile is never tapped while MyWhoosh is connected to the bridge (it is green or about to be). When it is
+   done and the trainer is connected, the bridge presses Ride. `AutoConnect: true` — also start it on its own, once
+   per session.
 9. After the ride: tray icon → "Exit (release the trainer)". If you just close MyWhoosh, the bridge releases the
    trainer by itself after 5 seconds.
 10. **Starting MyWhoosh from the Click.** While MyWhoosh is not running, the bridge leaves the Click alone (no

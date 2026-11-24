@@ -249,6 +249,25 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// <summary>What the last press should lead to, or null.</summary>
     public string? Expecting { get { lock (_gate) return _expect is { } e ? $"{string.Join(" / ", e.Edge.To)} (after {e.Via} on {e.From})" : null; } }
 
+    /// <summary>The history's mark for "MyWhoosh closed or behind another window".</summary>
+    public const string Away = "(MyWhoosh not in front)";
+
+    /// <summary>
+    /// MyWhoosh is not in front (closed, or another window): what was seen before does not lead to what comes next
+    /// (its start screens are not "after" the last menu), and nothing is expected any more.
+    /// </summary>
+    public void NotInFront()
+    {
+        lock (_gate)
+        {
+            _expect = null;
+            _unknownSince = DateTime.MaxValue;
+            if (_history.Count == 0 || _history[^1].Screen == Away) return;
+            _history.Add(new ScreenVisit(Away, DateTime.UtcNow, null));
+            if (_history.Count > 30) _history.RemoveAt(0);
+        }
+    }
+
     /// <summary>A press of <paramref name="via"/> on <paramref name="from"/>: remember where it should lead.</summary>
     void Expect(string? from, string via)
     {
@@ -387,7 +406,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (shortcut.ConfirmWith is { } other)
                 {
                     _pending = shortcut; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
-                    return $"{shortcut.Name}: press {other} to confirm";
+                    string letter = other switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
+                    return $"{shortcut.Name}: press {letter} to confirm";
                 }
                 return Click(s, shortcut);
             default:
@@ -540,7 +560,12 @@ public sealed class ScreenWatcher
     /// <summary>One look at the screen (also used right before acting on a button).</summary>
     public ScreenState Look()
     {
-        if (!_menus.MyWhooshInFront) { Publish(ScreenState.Empty with { Utc = DateTime.UtcNow }); return State; }
+        if (!_menus.MyWhooshInFront)
+        {
+            _menus.NotInFront();
+            Publish(ScreenState.Empty with { Utc = DateTime.UtcNow });
+            return State;
+        }
         var menu = _menus.Recognize();
         // junction tiles only show while riding, never in a menu
         IReadOnlyList<JunctionTile> tiles = menu is { Screen.IsMenu: true } ? [] : _junctions.Find();

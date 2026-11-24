@@ -166,7 +166,8 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             // holding A on the device screen runs it; with AutoConnect it also runs by itself
             var auto = _autoConnect = new AutoConnect(Menus, Watcher, () => _obc is null || _obc.ClientCount > 0, _cfg.AutoConnectTiles,
-                automatic: _cfg.AutoConnect, bridgeChanged: () => { lock (_gate) return _clientsChangedUtc; });
+                automatic: _cfg.AutoConnect, bridgeChanged: () => { lock (_gate) return _clientsChangedUtc; },
+                bridgeInUse: () => _dircon?.ClientCount > 0);
             Menus.CommandRequested += cmd => { if (cmd == MenuScreens.AutoSetup) auto.RunNow(); };
             _tasks.Add(Task.Run(() => auto.RunAsync(ct)));
         }

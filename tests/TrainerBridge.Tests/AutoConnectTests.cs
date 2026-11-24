@@ -124,6 +124,27 @@ public class AutoConnectTests
         cts.Cancel();
     }
 
+    [Fact]
+    public void TheTrainerTileIsLeftAloneWhileMyWhooshIsConnectedToTheBridge()
+    {
+        var screen = DevicesScreen();
+        screen.Fill(402, 243, 571, 297, 0x3A58D2);          // trainer blue: MyWhoosh is still connecting it
+        var pointer = new Pointer();
+        var menus = new MenuNavigator(screen, pointer, new Front());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var auto = new AutoConnect(menus, watcher, () => true, ["trainer", "heart rate"], settle: TimeSpan.Zero, automatic: false,
+            bridgeChanged: () => DateTime.UtcNow - TimeSpan.FromSeconds(10), bridgeInUse: () => true);
+        menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var run = auto.RunAsync(cts.Token);
+
+        watcher.Look();
+        menus.Handle(MenuKey.HoldA);
+        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 8000);
+        AssertNear((393, 681), pointer.Clicks[0]);          // heart rate, not the trainer (the first in the list)
+        cts.Cancel();
+    }
+
     static void AssertNear((int X, int Y) expected, (int X, int Y) actual) =>
         Assert.True(Math.Abs(expected.X - actual.X) <= 10 && Math.Abs(expected.Y - actual.Y) <= 10, $"expected about {expected}, got {actual}");
 
