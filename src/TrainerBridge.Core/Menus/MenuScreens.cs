@@ -117,6 +117,21 @@ public static class MenuScreens
         Main: T("Upload", 1296, 879, 423, 78),
         Legend: new(420, 918));            // left of Discard / Upload
 
+    /// <summary>The ride summary with a secondary power source paired: a line about it under the buttons, which sit 48 px higher.</summary>
+    public static readonly MenuScreen SummarySecondary = new("ride summary (secondary power)",
+        [P(1600, 845, 0xE9BC07), P(960, 870, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
+        [T("Upload", 1296, 831, 423, 78), T("Discard", 850, 831, 424, 78)],
+        Main: T("Upload", 1296, 831, 423, 78),
+        Legend: new(420, 870));
+
+    /// <summary>After an upload: the ride reward (XP, coins) over the home screen; a tap anywhere closes it.</summary>
+    public static readonly MenuScreen RideReward = new("ride reward",
+        [P(1200, 357, 0x4863D8), P(720, 350, 0x4863D8), P(400, 600, 0xFFFFFF), P(1500, 760, 0xF3F4F6)],
+        [T("close", 760, 980, 400, 60)],   // "Tap anywhere to close"
+        Back: T("close", 760, 980, 400, 60),
+        Main: T("close", 760, 980, 400, 60),
+        Legend: new(960, 700));            // the empty part of the panel, above "Claimed rewards"
+
     // the yellow Resume Ride, the white End Ride, the dark header and the blue "Current" row of the stats table, right
     // of the Calories column where no value reaches (the first probes also matched the turning 3D rider in the garage;
     // one on the distance value failed once the ride had covered some distance)
@@ -336,7 +351,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Discard, Summary, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
+        Discard, Summary, SummarySecondary, RideReward, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];
