@@ -1,0 +1,249 @@
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using TrainerBridge.Core;
+using TrainerBridge.Core.Menus;
+
+namespace TrainerBridge.Ui;
+
+/// <summary>A round badge with a Click letter, in screen pixels; optional text next to it.</summary>
+readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Dim, string? Label = null);
+
+/// <summary>
+/// Shows which Click button does what on the screen: at a junction a badge with the letter on each tile's top edge;
+/// in a MyWhoosh menu a frame around the selected item (A presses it, "+"/B move it) and badges on the back (Z) and
+/// main (Y) buttons. Driven by <see cref="ScreenWatcher"/>.
+/// </summary>
+sealed class ScreenHints : IDisposable
+{
+    readonly Dictionary<TurnDirection, string> _letters = [];
+    readonly Dictionary<string, Color> _colors = new(StringComparer.OrdinalIgnoreCase);
+    readonly bool _junctions, _menus;
+    readonly HintForm _form = new();
+
+    public ScreenHints(BridgeConfig cfg)
+    {
+        _junctions = cfg.JunctionClicks && cfg.JunctionHints;
+        _menus = cfg.MenuNavigation;
+        foreach (var (letter, text) in cfg.ClickButtonColors) _colors[letter] = ParseColor(text);
+        foreach (var (letter, dirText) in cfg.ClickJunction)
+            if (Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var d)) _letters.TryAdd(d, letter.ToUpperInvariant());
+    }
+
+    static Color ParseColor(string? text)
+    {
+        try { if (!string.IsNullOrWhiteSpace(text)) return ColorTranslator.FromHtml(text); }
+        catch (Exception ex) when (ex is ArgumentException or FormatException) { Log.Warn($"hints: bad colour '{text}'"); }
+        return Color.FromArgb(60, 60, 70);
+    }
+
+    Color ColorOf(string letter) => _colors.TryGetValue(letter, out var c) ? c : Color.FromArgb(160, 164, 170);
+
+    /// <summary>Call on the UI thread.</summary>
+    public void Show(ScreenState st)
+    {
+        var origin = Screen.PrimaryScreen!.Bounds.Location; // state is in primary-screen pixels
+        var badges = new List<HintBadge>();
+        Rectangle? frame = null;
+        if (_junctions && st.MyWhooshInFront && st.Tiles.Count > 0)
+            foreach (var t in st.Tiles.Where(t => _letters.ContainsKey(t.Direction)))
+            {
+                var l = _letters[t.Direction];
+                badges.Add(new HintBadge(t.Badge.X + origin.X, t.Badge.Y + origin.Y, t.Badge.Diameter, l, ColorOf(l), t.Selected));
+            }
+        else if (_menus && st.InMenu && st.Menu is { } m)
+            frame = MenuHints(m, origin, badges);
+        _form.SetHints(badges, frame);
+    }
+
+    Rectangle? MenuHints(MenuState m, Point origin, List<HintBadge> badges)
+    {
+        int d = Math.Max(30, (int)(40 * m.ScaleY));
+        Rectangle R(MenuTarget t) { var a = m.OnScreen(t); return new Rectangle(a.X + origin.X, a.Y + origin.Y, a.W, a.H); }
+        Rectangle? frame = null;
+        var screen = Screen.PrimaryScreen!.Bounds;
+
+        if (m.Screen.Obc is null && m.Current is { } cur)
+        {
+            var f = R(cur);
+            f.Inflate(6, 6);
+            frame = f;
+            string? label = m.Pending == cur ? $"ещё раз A — {cur.Name}" : null;
+            badges.Add(new HintBadge(f.Left, f.Top, d, "A", ColorOf("A"), false, label));
+            if (m.Targets.Count > 1)
+            {
+                badges.Add(new HintBadge(f.Left, f.Top + f.Height / 2, d * 4 / 5, "B", ColorOf("B"), false));
+                badges.Add(new HintBadge(f.Right, f.Top + f.Height / 2, d * 4 / 5, "+", ColorOf("+"), false));
+            }
+        }
+        else if (m.Screen.Obc is not null)
+        {
+            // MyWhoosh shows its own focus here: a legend at the bottom
+            int y = screen.Bottom - d - 12, x = screen.Left + screen.Width / 2 - 3 * d;
+            badges.Add(new HintBadge(x, y, d * 4 / 5, "B", ColorOf("B"), false, "‹"));
+            badges.Add(new HintBadge(x + 2 * d, y, d * 4 / 5, "+", ColorOf("+"), false, "›"));
+            badges.Add(new HintBadge(x + 4 * d, y, d, "A", ColorOf("A"), false, "выбрать"));
+        }
+
+        if (m.Screen.Back is { } back)
+        {
+            var r = R(back);
+            badges.Add(new HintBadge(r.Right, r.Top, d, "Z", ColorOf("Z"), false));
+        }
+        if (m.Screen.Main is { } main)
+        {
+            var r = R(main);
+            bool sharesBack = m.Screen.Back == main;
+            bool isCurrent = frame is { } fr && m.Current == main;
+            int x = isCurrent ? frame!.Value.Right : r.Right;
+            if (sharesBack) x -= d + 4;
+            badges.Add(new HintBadge(x, isCurrent ? frame!.Value.Top : r.Top, d, "Y", ColorOf("Y"), false));
+        }
+
+        // keep badges on the screen (the back arrow sits in the corner)
+        for (int i = 0; i < badges.Count; i++)
+        {
+            var b = badges[i];
+            badges[i] = b with
+            {
+                X = Math.Clamp(b.X, screen.Left + b.Diameter / 2 + 2, screen.Right - b.Diameter / 2 - 2),
+                Y = Math.Clamp(b.Y, screen.Top + b.Diameter / 2 + 2, screen.Bottom - b.Diameter / 2 - 2),
+            };
+        }
+        return frame;
+    }
+
+    public void Dispose() => _form.Dispose();
+}
+
+/// <summary>Borderless, click-through, never-focused window shaped as the badges and the frame; left out of screen captures.</summary>
+sealed class HintForm : Form
+{
+    IReadOnlyList<HintBadge> _badges = [];
+    Rectangle? _frame;
+    const int FrameWidth = 5;
+
+    public HintForm()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Color.FromArgb(22, 22, 28);
+        Opacity = 0.95; // also makes the layered window visible
+        DoubleBuffered = true;
+        Text = "Trainer Bridge hints";
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
+            var cp = base.CreateParams;
+            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // the bridge reads the screen to recognise MyWhoosh: its own hints must not be in those captures
+        SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE);
+    }
+
+    static Font LabelFont(int d) => new("Segoe UI Semibold", d * 0.45f, FontStyle.Bold, GraphicsUnit.Pixel);
+
+    static Rectangle LabelRect(HintBadge b)
+    {
+        if (b.Label is null) return Rectangle.Empty;
+        using var f = LabelFont(b.Diameter);
+        var size = TextRenderer.MeasureText(b.Label, f);
+        return new Rectangle(b.X + b.Diameter / 2 + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
+    }
+
+    public void SetHints(IReadOnlyList<HintBadge> badges, Rectangle? frame)
+    {
+        if (badges.SequenceEqual(_badges) && frame == _frame) return;
+        _badges = badges;
+        _frame = frame;
+        if (badges.Count == 0 && frame is null) { Hide(); return; }
+
+        var parts = new List<Rectangle>();
+        foreach (var b in badges)
+        {
+            parts.Add(new Rectangle(b.X - b.Diameter / 2, b.Y - b.Diameter / 2, b.Diameter + 1, b.Diameter + 1));
+            if (b.Label is not null) parts.Add(LabelRect(b));
+        }
+        if (frame is { } f) parts.Add(Rectangle.Inflate(f, FrameWidth, FrameWidth));
+        int left = parts.Min(p => p.Left), top = parts.Min(p => p.Top), right = parts.Max(p => p.Right), bottom = parts.Max(p => p.Bottom);
+        Bounds = new Rectangle(left, top, right - left, bottom - top);
+
+        // window shape = hollow frame ∪ badge circles ∪ label boxes (in window coordinates)
+        var region = new Region(Rectangle.Empty);
+        if (frame is { } fr)
+        {
+            var outer = Rectangle.Inflate(fr, FrameWidth, FrameWidth); outer.Offset(-left, -top);
+            var inner = fr; inner.Offset(-left, -top);
+            using var ring = new Region(outer);
+            ring.Exclude(inner);
+            region.Union(ring);
+        }
+        foreach (var b in badges)
+        {
+            using var circle = new GraphicsPath();
+            circle.AddEllipse(b.X - b.Diameter / 2 - left, b.Y - b.Diameter / 2 - top, b.Diameter, b.Diameter);
+            region.Union(circle);
+            if (b.Label is not null) { var lr = LabelRect(b); lr.Offset(-left, -top); region.Union(lr); }
+        }
+        var old = Region;
+        Region = region;
+        old?.Dispose();
+        Invalidate();
+        if (!Visible) Show();
+        TopMost = true;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        if (_frame is { } f)
+        {
+            var r = Rectangle.Inflate(f, FrameWidth, FrameWidth);
+            r.Offset(-Left, -Top);
+            using var white = new SolidBrush(Color.White);
+            g.FillRectangle(white, r);
+        }
+        using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        foreach (var b in _badges)
+        {
+            var r = new RectangleF(b.X - b.Diameter / 2 - Left, b.Y - b.Diameter / 2 - Top, b.Diameter, b.Diameter);
+            var fill = b.Dim ? Blend(b.Color, BackColor, 0.55) : b.Color;
+            using (var brush = new SolidBrush(fill)) g.FillEllipse(brush, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+            using var ring = new Pen(b.Dim ? Color.FromArgb(110, 110, 120) : Color.White, Math.Max(1.5f, b.Diameter / 16f));
+            float inset = ring.Width / 2 + 0.5f;
+            g.DrawEllipse(ring, r.X + inset, r.Y + inset, r.Width - 2 * inset, r.Height - 2 * inset);
+            using var font = new Font("Segoe UI Semibold", b.Diameter * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+            bool light = (0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B) / 255 > 0.62;
+            using var text = new SolidBrush(light ? Color.FromArgb(25, 25, 30) : b.Dim ? Color.FromArgb(185, 185, 195) : Color.White);
+            g.DrawString(b.Letter, font, text, new RectangleF(r.X, r.Y + b.Diameter * 0.03f, r.Width, r.Height), fmt);
+            if (b.Label is { } label)
+            {
+                var lr = LabelRect(b); lr.Offset(-Left, -Top);
+                using var lf = LabelFont(b.Diameter);
+                using var white = new SolidBrush(Color.White);
+                g.DrawString(label, lf, white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), new StringFormat { LineAlignment = StringAlignment.Center });
+            }
+        }
+
+        static Color Blend(Color a, Color b, double t) =>
+            Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+    }
+
+    const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+}

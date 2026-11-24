@@ -1,0 +1,211 @@
+namespace TrainerBridge.Core.Menus;
+
+/// <summary>A rectangle in reference pixels (1920×1080; scaled to the real screen when used).</summary>
+public readonly record struct Area(int X, int Y, int W, int H)
+{
+    public int Cx => X + W / 2;
+    public int Cy => Y + H / 2;
+    public static Area Around(int cx, int cy, int w, int h) => new(cx - w / 2, cy - h / 2, w, h);
+    public Area Scale(double sx, double sy) => new((int)Math.Round(X * sx), (int)Math.Round(Y * sy), (int)Math.Round(W * sx), (int)Math.Round(H * sy));
+}
+
+/// <summary>Something to click on a MyWhoosh screen. <see cref="Confirm"/>: needs a second press (closing MyWhoosh).</summary>
+public sealed record MenuTarget(string Name, Area Area, bool Confirm = false);
+
+/// <summary>Screens where MyWhoosh shows its own focus and moves it with OpenBikeControl buttons.</summary>
+public sealed record ObcNav(byte Next, byte Prev, byte Select);
+
+/// <summary>A colour that identifies a screen: the 7×7 average around (X, Y) in reference pixels, ± the tolerance.</summary>
+public readonly record struct Probe(int X, int Y, int Rgb);
+
+/// <summary>
+/// A MyWhoosh screen: how to recognise it and what the Click buttons do on it. Targets are in the order "+" walks
+/// through them; <see cref="Back"/> is what Z clicks, <see cref="Main"/> what Y clicks. <see cref="Dynamic"/> finds
+/// targets that move (calendar cards, found devices). <see cref="IsMenu"/> is false for the riding view.
+/// </summary>
+public sealed record MenuScreen(
+    string Name,
+    Probe[] Probes,
+    MenuTarget[] Targets,
+    MenuTarget? Back = null,
+    MenuTarget? Main = null,
+    ObcNav? Obc = null,
+    Func<ProbeReader, IReadOnlyList<MenuTarget>>? Dynamic = null,
+    bool IsMenu = true);
+
+/// <summary>
+/// MyWhoosh 6.3 screens, mapped on 2026-11-24 at 1920×1080 (PLAN.md, "Карта меню"); the probes were checked against
+/// 49 screenshots (each recognised as exactly its screen at tolerances 12 to 50). Order matters: overlays and
+/// sub-screens come before the screens they cover.
+/// </summary>
+public static class MenuScreens
+{
+    public const int Width = 1920, Height = 1080;
+    public const int Tolerance = 30;
+
+    static Probe P(int x, int y, int rgb) => new(x, y, rgb);
+    static MenuTarget T(string name, int x, int y, int w, int h, bool confirm = false) => new(name, new Area(x, y, w, h), confirm);
+
+    // Shared targets first: static fields are initialised in the order they are written.
+    /// <summary>The round back arrow in the top left corner (most screens).</summary>
+    static readonly MenuTarget BackArrow = T("back", 0, 0, 120, 120);
+    static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
+    static readonly MenuTarget SettingsSave = T("Save", 1578, 964, 285, 82);
+
+    public static readonly MenuScreen Discard = new("discard",
+        [P(1716, 817, 0xB1B3B6), P(1300, 817, 0xFFFFFF), P(215, 405, 0xEEDA8D), P(40, 300, 0xFFFFFF)],
+        [T("No", 1237, 777, 286, 80), T("Yes", 1573, 777, 287, 80)],
+        Back: T("No", 1237, 777, 286, 80));
+
+    public static readonly MenuScreen Summary = new("ride summary",
+        [P(1400, 918, 0x5E5D49), P(960, 918, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
+        [T("Upload", 1296, 879, 423, 78), T("Discard", 850, 879, 424, 78)],
+        Main: T("Upload", 1296, 879, 423, 78));
+
+    public static readonly MenuScreen Paused = new("paused",
+        [P(1500, 890, 0x5E5F53), P(1132, 860, 0xF3F4F6), P(40, 150, 0xE1E3EA), P(1800, 150, 0xF2F2F4)],
+        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80),
+         T("devices", 1597, 142, 79, 79), T("settings", 1693, 142, 79, 79)],
+        Back: T("Resume Ride", 1395, 850, 423, 80),
+        Main: T("Resume Ride", 1395, 850, 423, 80));
+
+    public static readonly MenuScreen CalendarPanel = new("calendar day",
+        [P(30, 30, 0x3B4254), P(1700, 900, 0xD1E8F0), P(1371, 59, 0xA7ACB1), P(1805, 59, 0xA4A7AB)],
+        [T("Load", 1580, 447, 289, 63), T("next day", 1778, 32, 55, 55), T("previous day", 1344, 32, 56, 55)],
+        Back: BackArrow,
+        Main: T("Load", 1580, 447, 289, 63));
+
+    public static readonly MenuScreen Calendar = new("calendar",
+        [P(30, 30, 0x3B4254), P(950, 70, 0x89939E), P(400, 200, 0x3B5AD2), P(1750, 200, 0x7288D9)],
+        [],
+        Back: BackArrow,
+        Dynamic: CalendarCards);
+
+    public static readonly MenuScreen WorkoutDetail = new("workout",
+        [P(30, 30, 0x3B4254), P(1600, 1015, 0x45504A), P(760, 1015, 0xC8CDD1), P(300, 1000, 0x1CA7E0)],
+        [T("Load", 1485, 975, 399, 80), T("ERG", 1192, 891, 110, 59), T("FTP +", 1002, 891, 59, 59),
+         T("FTP -", 802, 891, 59, 59), T("Schedule", 700, 975, 320, 80)],
+        Back: BackArrow,
+        Main: T("Load", 1485, 975, 399, 80));
+
+    public static readonly MenuScreen WorkoutList = new("workout list",
+        [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF)],
+        [T("card 1", 69, 305, 525, 310), T("card 2", 605, 305, 522, 310), T("card 3", 1137, 305, 521, 310),
+         T("card 4", 69, 642, 525, 311), T("card 5", 605, 642, 522, 311), T("card 6", 1137, 642, 521, 311)],
+        Back: BackArrow);
+
+    public static readonly MenuScreen WorkoutCategories = new("workout categories",
+        [P(30, 30, 0x3B4254), P(290, 450, 0x8C6DB1), P(735, 450, 0x34C17D), P(1630, 450, 0xF8B30D)],
+        [T("Beginner", 70, 290, 439, 294), T("Fast Fitness", 520, 290, 434, 294), T("Anaerobic", 965, 290, 433, 294),
+         T("Sprint", 1410, 290, 434, 294), T("Under 35 min", 70, 596, 439, 294), T("Testing", 520, 596, 434, 294),
+         T("Endurance", 965, 596, 433, 294), T("Sweet Spot", 1410, 596, 434, 294)],
+        Back: BackArrow);
+
+    public static readonly MenuScreen Workouts = new("workouts",
+        [P(30, 30, 0x3B4254), P(300, 400, 0xFEC91A), P(745, 600, 0xFCFCFB), P(1605, 600, 0x535854)],
+        [T("ALL Workouts", 968, 593, 412, 377), T("Categories", 108, 593, 413, 377), T("Favorite", 108, 198, 413, 378),
+         T("Smart Workout", 538, 198, 413, 772), T("Video", 968, 198, 412, 378), T("Workout Creator", 1398, 198, 413, 772)],
+        Back: BackArrow,
+        Main: T("ALL Workouts", 968, 593, 412, 377));
+
+    public static readonly MenuScreen Routes = new("routes",
+        [P(30, 30, 0x3B4254), P(650, 150, 0xCCD2E3), P(1600, 1024, 0x827445), P(700, 1000, 0x3554C8)],
+        [],
+        Back: BackArrow,
+        Main: T("Ride", 1530, 990, 360, 70),
+        Obc: new ObcNav(Next: 0x11, Prev: 0x10, Select: 0x14));
+
+    public static readonly MenuScreen Worlds = new("worlds",
+        [P(30, 30, 0x3B4254), P(1000, 900, 0xA5ACB0), P(1060, 900, 0xECECEC), P(960, 960, 0xF2F3F5)],
+        [],
+        Back: BackArrow,
+        Obc: new ObcNav(Next: 0x13, Prev: 0x12, Select: 0x14));
+
+    public static readonly MenuScreen SettingsEquipment = new("settings: equipment",
+        [P(67, 51, 0xCDD6D9), P(435, 142, 0x806E34), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
+        SettingsTargets(), Back: SettingsCancel, Main: SettingsSave);
+
+    public static readonly MenuScreen Settings = new("settings",
+        [P(67, 51, 0xCDD6D9), P(174, 142, 0x8F7B38), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
+        SettingsTargets(), Back: SettingsCancel, Main: SettingsSave);
+
+    static MenuTarget[] SettingsTargets() =>
+    [
+        T("General", 44, 120, 260, 46), T("Equipment", 305, 120, 260, 46), T("Sound", 568, 120, 260, 46),
+        T("Classic Trainer", 830, 120, 260, 46), T("Graphics", 1091, 120, 260, 46), T("Privacy", 1352, 120, 260, 46),
+        T("Devices", 1615, 120, 260, 46), SettingsCancel, SettingsSave,
+        // MyWhoosh closes at once, without asking: the bridge wants a second press
+        T("close MyWhoosh", 1584, 19, 63, 64, confirm: true),
+    ];
+
+    public static readonly MenuScreen AvailableDevices = new("available devices",
+        [P(87, 80, 0x89919F), P(1281, 80, 0xF3F4F6), P(88, 1006, 0xA9ADB1), P(1711, 80, 0x395BD5)],
+        [],
+        Back: T("back", 49, 967, 80, 79),
+        Dynamic: PairButtons);
+
+    public static readonly MenuScreen Devices = new("devices",
+        [P(87, 80, 0x89919F), P(1281, 80, 0x546CCC), P(1711, 80, 0x6D7F9B), P(1821, 80, 0xFEFDFA)],
+        [T("trainer", 402, 243, 571, 297), T("secondary power", 1005, 243, 511, 297), T("heart rate", 210, 555, 367, 252),
+         T("cadence", 592, 555, 368, 252), T("speed / control", 970, 555, 368, 252), T("steering", 1348, 555, 366, 252),
+         T("Ride", 1473, 970, 397, 80)],
+        Back: T("Ride", 1473, 970, 397, 80),
+        Main: T("Ride", 1473, 970, 397, 80));
+
+    public static readonly MenuScreen Home = new("home",
+        [P(1231, 223, 0x7A6210), P(750, 640, 0xFACF35), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)],
+        [T("Free Ride", 75, 615, 294, 309), T("Workout", 705, 285, 293, 309), T("calendar", 1197, 189, 71, 71),
+         T("devices", 1520, 37, 133, 65), T("settings", 1785, 35, 69, 69), T("Events", 75, 285, 609, 309),
+         T("Live Coach", 1021, 285, 293, 309), T("MyBunch", 390, 615, 294, 309), T("Training Plans", 705, 615, 293, 143),
+         T("Arcade", 705, 780, 293, 144), T("Garage", 1021, 615, 293, 309)],
+        Main: T("Free Ride", 75, 615, 294, 309));
+
+    /// <summary>The riding view: not a menu; long Y opens the pause menu with its Menu button.</summary>
+    public static readonly MenuScreen Ride = new("ride",
+        [P(40, 1030, 0x3C5CD7), P(150, 1030, 0x3C5CD7), P(93, 1012, 0x3C5CD7), P(203, 1010, 0x39434F), P(267, 1010, 0x384351)],
+        [],
+        Main: T("Menu", 20, 1004, 145, 53),
+        IsMenu: false);
+
+    public static readonly IReadOnlyList<MenuScreen> All =
+    [
+        Discard, Summary, Paused, CalendarPanel, Calendar, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
+        Routes, Worlds, SettingsEquipment, Settings, AvailableDevices, Devices, Home, Ride,
+    ];
+
+    /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell (4 full weeks are visible).</summary>
+    static IReadOnlyList<MenuTarget> CalendarCards(ProbeReader r)
+    {
+        int[] colX = [60, 287, 513, 740, 966, 1193, 1419]; // left edges of the day cells
+        int[] rowY = [344, 549, 755, 960];                   // top edges of the full-week rows
+        var cards = new List<MenuTarget>();
+        foreach (int y in rowY)
+            for (int c = 0; c < colX.Length; c++)
+            {
+                if (y + 176 > Height) continue;
+                // the card's icon: a dark square (white bars inside) whose top left corner is 34, 86 px into the cell
+                int rgb = r.Rgb(colX[c] + 34, y + 86, 1);
+                if (Math.Max((rgb >> 16) & 0xFF, Math.Max((rgb >> 8) & 0xFF, rgb & 0xFF)) > 110) continue;
+                // ...on a white card (just above the icon)
+                int card = r.Rgb(colX[c] + 34, y + 72, 1);
+                if (Math.Min((card >> 16) & 0xFF, Math.Min((card >> 8) & 0xFF, card & 0xFF)) < 200) continue;
+                cards.Add(new MenuTarget($"day {c + 1} of row {Array.IndexOf(rowY, y) + 1}", new Area(colX[c] + 19, y + 63, 178, 113)));
+            }
+        return cards;
+    }
+
+    /// <summary>"Pair" buttons of the devices MyWhoosh found: dark pills at x≈1463, one per row.</summary>
+    static IReadOnlyList<MenuTarget> PairButtons(ProbeReader r)
+    {
+        var found = new List<MenuTarget>();
+        for (int y = 260; y < 940 && found.Count < 6; y += 6)
+        {
+            int rgb = r.Rgb(1463, y, 1);
+            bool dark = Math.Max((rgb >> 16) & 0xFF, Math.Max((rgb >> 8) & 0xFF, rgb & 0xFF)) < 100; // pill #3B4252
+            if (!dark) continue;
+            found.Add(new MenuTarget($"Pair {found.Count + 1}", new Area(1332, y - 6, 262, 80)));
+            y += 80;
+        }
+        return found;
+    }
+}

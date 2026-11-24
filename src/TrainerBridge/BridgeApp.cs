@@ -100,19 +100,33 @@ sealed class TrayContext : ApplicationContext
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
         }
-        if (cfg.JunctionClicks && cfg.JunctionHints) _hints = new JunctionHints(cfg, engine.Junctions, _ui);
+        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation) _hints = new ScreenHints(cfg);
+        // what is on the screen (menu, junction): hints, and the gear window hides in MyWhoosh menus
+        engine.Watcher.Changed += st => _ui.Post(_ =>
+        {
+            _hints?.Show(st);
+            bool inMenu = cfg.MenuNavigation && st.InMenu;
+            if (inMenu != _inMenu) { _inMenu = inMenu; UpdateOverlayVisibility(checkProcess: false); }
+        }, null);
         SystemEvents_SessionEnding();
     }
 
-    readonly JunctionHints? _hints;
+    readonly ScreenHints? _hints;
+    bool _inMenu, _myWhooshRunning;
 
-    /// <summary>The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise.</summary>
-    void UpdateOverlayVisibility()
+    /// <summary>
+    /// The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise,
+    /// and not while a MyWhoosh menu is shown (it would cover menu items).
+    /// </summary>
+    void UpdateOverlayVisibility(bool checkProcess = true)
     {
         if (_overlay is null || _overlay.IsDisposed) return;
-        bool show = !_cfg.OverlayOnlyWithMyWhoosh || _engine.AppConnected || OtherApps.MyWhooshRunning();
-        if (show && !_overlay.Visible) { _overlay.Show(); Log.Info("overlay shown (MyWhoosh is running)"); }
-        else if (!show && _overlay.Visible) { _overlay.Hide(); Log.Info("overlay hidden (MyWhoosh is not running)"); }
+        if (checkProcess) _myWhooshRunning = OtherApps.MyWhooshRunning();
+        bool app = !_cfg.OverlayOnlyWithMyWhoosh || _engine.AppConnected || _myWhooshRunning;
+        bool show = app && !_inMenu;
+        string why = !app ? "MyWhoosh is not running" : _inMenu ? "MyWhoosh menu" : "MyWhoosh is running";
+        if (show && !_overlay.Visible) { _overlay.Show(); Log.Info($"overlay shown ({why})"); }
+        else if (!show && _overlay.Visible) { _overlay.Hide(); Log.Info($"overlay hidden ({why})"); }
     }
 
     void SystemEvents_SessionEnding()
@@ -143,6 +157,12 @@ sealed class TrayContext : ApplicationContext
                 if (parts.Length < 2) return "tiles: " + _engine.Junctions.Describe();
                 if (!Enum.TryParse<TurnDirection>(parts[1], ignoreCase: true, out var dir)) return "usage: junction [left|straight|right]";
                 return _engine.Junctions.Choose(dir).Result;
+            case "press":
+                // act as a Click button (testing menus and junctions remotely): press +|b|a|y|z [hold ms]
+                if (parts.Length < 2) return "usage: press +|b|a|y|z [ms]";
+                return _engine.PressButton(parts[1], parts.Length > 2 && int.TryParse(parts[2], out var hold) ? hold : 120);
+            case "menu":
+                return _engine.Menus.Describe();
             case "click":
                 // for mapping MyWhoosh menus remotely: a click in primary-screen pixels, only into MyWhoosh
                 if (parts.Length < 3 || !int.TryParse(parts[1], out var cx) || !int.TryParse(parts[2], out var cy)) return "usage: click X Y";
@@ -157,7 +177,7 @@ sealed class TrayContext : ApplicationContext
             case "shot":
                 try { return _platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
                 catch (Exception ex) { return "screenshot failed: " + ex.Message; }
-            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y";
+            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z [ms] | menu";
         }
     }
 

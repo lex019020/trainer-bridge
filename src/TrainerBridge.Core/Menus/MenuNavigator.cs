@@ -1,0 +1,246 @@
+using TrainerBridge.Core.Platform;
+
+namespace TrainerBridge.Core.Menus;
+
+/// <summary>What a Click button does in a MyWhoosh menu: "+"/B walk through the items, A presses, Z goes back, Y the main button.</summary>
+public enum MenuKey { Next, Prev, Activate, Back, Main }
+
+/// <summary>Reads probe colours from the screen once per recognition pass (reference pixels, scaled to the real screen).</summary>
+public sealed class ProbeReader(IScreen screen)
+{
+    readonly Dictionary<(int, int, int), int> _cache = [];
+    public double ScaleX { get; } = screen.Size.Width / (double)MenuScreens.Width;
+    public double ScaleY { get; } = screen.Size.Height / (double)MenuScreens.Height;
+
+    /// <summary>Average colour 0xRRGGBB of the (2r+1)² pixels around (x, y).</summary>
+    public int Rgb(int x, int y, int r = 3)
+    {
+        if (_cache.TryGetValue((x, y, r), out var hit)) return hit;
+        var (w, h) = screen.Size;
+        int sx = Math.Clamp((int)Math.Round(x * ScaleX) - r, 0, Math.Max(0, w - 2 * r - 1));
+        int sy = Math.Clamp((int)Math.Round(y * ScaleY) - r, 0, Math.Max(0, h - 2 * r - 1));
+        int n = 2 * r + 1;
+        var px = screen.Capture(sx, sy, n, n, out int stride);
+        long b = 0, g = 0, red = 0;
+        for (int row = 0; row < n; row++)
+            for (int col = 0; col < n; col++)
+            {
+                int i = row * stride + col * 4;
+                b += px[i]; g += px[i + 1]; red += px[i + 2];
+            }
+        int count = n * n;
+        int rgb = (int)(red / count) << 16 | (int)(g / count) << 8 | (int)(b / count);
+        _cache[(x, y, r)] = rgb;
+        return rgb;
+    }
+
+    public bool Matches(Probe p, int tolerance)
+    {
+        int c = Rgb(p.X, p.Y);
+        return Math.Abs(((c >> 16) & 0xFF) - ((p.Rgb >> 16) & 0xFF)) <= tolerance
+            && Math.Abs(((c >> 8) & 0xFF) - ((p.Rgb >> 8) & 0xFF)) <= tolerance
+            && Math.Abs((c & 0xFF) - (p.Rgb & 0xFF)) <= tolerance;
+    }
+}
+
+/// <summary>The recognised screen, its items now, the selected one and a press waiting for confirmation.</summary>
+public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targets, int Index, MenuTarget? Pending, double ScaleX, double ScaleY)
+{
+    public MenuTarget? Current => Targets.Count == 0 ? null : Targets[Math.Clamp(Index, 0, Targets.Count - 1)];
+    /// <summary>A target's area in real screen pixels.</summary>
+    public Area OnScreen(MenuTarget t) => t.Area.Scale(ScaleX, ScaleY);
+}
+
+/// <summary>
+/// Menu navigation with the Click: recognises the MyWhoosh screen from probe colours (<see cref="MenuScreens"/>),
+/// keeps the selected item per screen, and clicks targets with the mouse (or uses MyWhoosh's own focus through
+/// OpenBikeControl buttons on the screens that show it).
+/// </summary>
+public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundApp foreground, Action<byte>? obcTap = null)
+{
+    readonly object _gate = new();
+    readonly Dictionary<string, int> _index = [];
+    MenuTarget? _pending;
+    string? _pendingScreen;
+    DateTime _pendingUtc;
+
+    /// <summary>A press of a <see cref="MenuTarget.Confirm"/> target waits this long for the second press.</summary>
+    public static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(4);
+
+    public MenuState? Last { get; private set; }
+    /// <summary>After a button changed the selection or pressed something (to redraw the hints at once).</summary>
+    public event Action<MenuState?>? Changed;
+
+    public bool MyWhooshInFront => foreground.ProcessName.Contains("whoosh", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Recognises the screen now; null when it is none of <see cref="MenuScreens.All"/>.</summary>
+    public MenuState? Recognize()
+    {
+        lock (_gate)
+        {
+            var r = new ProbeReader(screen);
+            MenuState? state = null;
+            foreach (var s in MenuScreens.All)
+            {
+                if (!s.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
+                IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. s.Targets, .. s.Dynamic(r)];
+                if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
+                int i = _index.GetValueOrDefault(s.Name);
+                state = new MenuState(s, targets, targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1), _pending, r.ScaleX, r.ScaleY);
+                break;
+            }
+            Last = state;
+            return state;
+        }
+    }
+
+    /// <summary>Does what <paramref name="key"/> means on the current screen; returns what happened, for the log.</summary>
+    public string Handle(MenuKey key)
+    {
+        string result;
+        lock (_gate)
+        {
+            var s = Recognize();
+            if (s is null || !s.Screen.IsMenu) return "not in a menu";
+            if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
+            result = s.Screen.Obc is { } obc ? HandleObc(s, obc, key) : HandleTargets(s, key);
+            Recognize();
+        }
+        Changed?.Invoke(Last);
+        return result;
+    }
+
+    string HandleObc(MenuState s, ObcNav obc, MenuKey key)
+    {
+        switch (key)
+        {
+            case MenuKey.Next: return Tap(obc.Next, "next");
+            case MenuKey.Prev: return Tap(obc.Prev, "previous");
+            case MenuKey.Activate: return Tap(obc.Select, "select");
+            case MenuKey.Back: return s.Screen.Back is { } back ? Click(s, back) : "no back here";
+            default: return s.Screen.Main is { } main ? Click(s, main) : Tap(obc.Select, "select");
+        }
+
+        string Tap(byte id, string what)
+        {
+            if (obcTap is null) return "OpenBikeControl is off";
+            obcTap(id);
+            return $"{what} (OpenBikeControl 0x{id:X2})";
+        }
+    }
+
+    string HandleTargets(MenuState s, MenuKey key)
+    {
+        string name = s.Screen.Name;
+        switch (key)
+        {
+            case MenuKey.Next or MenuKey.Prev:
+                if (s.Targets.Count == 0) return "no items here";
+                int i = (s.Index + (key == MenuKey.Next ? 1 : -1) + s.Targets.Count) % s.Targets.Count;
+                _index[name] = i;
+                _pending = null;
+                return $"-> {s.Targets[i].Name}";
+            case MenuKey.Activate:
+                if (s.Current is not { } cur) return "no items here";
+                if (cur.Confirm && _pending != cur)
+                {
+                    _pending = cur; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
+                    return $"press A again to {cur.Name}";
+                }
+                _pending = null;
+                return Click(s, cur);
+            case MenuKey.Back:
+                _pending = null;
+                return s.Screen.Back is { } back ? Click(s, back) : "no back here";
+            default:
+                _pending = null;
+                return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
+        }
+    }
+
+    string Click(MenuState s, MenuTarget t)
+    {
+        var a = s.OnScreen(t);
+        pointer.Click(a.Cx, a.Cy);
+        return $"clicked {t.Name} at {a.Cx},{a.Cy}";
+    }
+
+    /// <summary>In a ride: clicks MyWhoosh's Menu button (opens the pause menu). False when not riding.</summary>
+    public bool OpenRideMenu()
+    {
+        lock (_gate)
+        {
+            var s = Recognize();
+            if (s?.Screen != MenuScreens.Ride || s.Screen.Main is not { } menu || !MyWhooshInFront) return false;
+            Click(s, menu);
+        }
+        Changed?.Invoke(Last);
+        return true;
+    }
+
+    /// <summary>For the control port: the screen, its items and the selected one.</summary>
+    public string Describe()
+    {
+        var s = Recognize();
+        if (s is null) return "screen: unknown";
+        var items = s.Targets.Select((t, i) => i == s.Index && s.Screen.Obc is null ? $"[{t.Name}]" : t.Name);
+        return $"screen: {s.Screen.Name}{(s.Screen.Obc is not null ? " (MyWhoosh focus, OpenBikeControl)" : "")}; items: {string.Join(", ", items)}" +
+               $"; Z: {s.Screen.Back?.Name ?? "-"}; Y: {s.Screen.Main?.Name ?? "-"}{(s.Pending is { } p ? $"; waiting for A: {p.Name}" : "")}";
+    }
+}
+
+/// <summary>What the bridge sees on the screen: the MyWhoosh screen (if known) and junction tiles.</summary>
+public sealed record ScreenState(MenuState? Menu, IReadOnlyList<JunctionTile> Tiles, bool MyWhooshInFront, DateTime Utc)
+{
+    public static readonly ScreenState Empty = new(null, [], false, DateTime.MinValue);
+    public bool InMenu => MyWhooshInFront && Menu?.Screen.IsMenu == true;
+    public bool InRide => MyWhooshInFront && Menu?.Screen == MenuScreens.Ride;
+    public bool Fresh => DateTime.UtcNow - Utc < TimeSpan.FromSeconds(1.5);
+}
+
+/// <summary>Looks at the screen about three times a second while MyWhoosh is in front (menus, junction tiles).</summary>
+public sealed class ScreenWatcher
+{
+    readonly MenuNavigator _menus;
+    readonly JunctionChooser _junctions;
+    readonly TimeSpan _period;
+
+    public ScreenWatcher(MenuNavigator menus, JunctionChooser junctions, TimeSpan? period = null)
+    {
+        _menus = menus;
+        _junctions = junctions;
+        _period = period ?? TimeSpan.FromMilliseconds(300);
+        _menus.Changed += m => Publish(State with { Menu = m, Utc = DateTime.UtcNow });
+    }
+
+    public ScreenState State { get; private set; } = ScreenState.Empty;
+    public event Action<ScreenState>? Changed;
+
+    void Publish(ScreenState s) { State = s; Changed?.Invoke(s); }
+
+    /// <summary>One look at the screen (also used right before acting on a button).</summary>
+    public ScreenState Look()
+    {
+        if (!_menus.MyWhooshInFront) { Publish(ScreenState.Empty with { Utc = DateTime.UtcNow }); return State; }
+        var menu = _menus.Recognize();
+        // junction tiles only show while riding, never in a menu
+        IReadOnlyList<JunctionTile> tiles = menu is { Screen.IsMenu: true } ? [] : _junctions.Find();
+        Publish(new ScreenState(menu, tiles, true, DateTime.UtcNow));
+        return State;
+    }
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        bool failed = false;
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(_period, ct); } catch (OperationCanceledException) { return; }
+            try { Look(); failed = false; }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (!failed) Log.Warn($"screen watcher: {ex.Message}");
+                failed = true;
+            }
+        }
+    }
+}

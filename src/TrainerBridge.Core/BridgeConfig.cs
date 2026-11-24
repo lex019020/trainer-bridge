@@ -71,11 +71,17 @@ public sealed class BridgeConfig
     public Dictionary<string, string> ClickJunction { get; set; } = new() { ["Z"] = "Left", ["A"] = "Right", ["Y"] = "Straight" };
     /// <summary>Show which Click button picks each tile: a small badge with the letter on the tile's top edge.</summary>
     public bool JunctionHints { get; set; } = true;
+    /// <summary>
+    /// MyWhoosh menus with the Click: "+"/B walk through the items (a frame shows the selected one), A presses, Z back,
+    /// Y the main button of the screen; in a ride a long Y opens the pause menu. The gear window hides in menus.
+    /// </summary>
+    public bool MenuNavigation { get; set; } = true;
+    public int MenuLongPressMs { get; set; } = 800;
     /// <summary>Badge colours, as on the right Click v2 buttons (from a product photo, a bit brighter for a screen):
     /// Y teal, Z red-orange, A green, B magenta.</summary>
     public Dictionary<string, string> ClickButtonColors { get; set; } = new()
     {
-        ["Y"] = "#2FA6B8", ["Z"] = "#D9472B", ["A"] = "#4CB060", ["B"] = "#C2407F",
+        ["Y"] = "#2FA6B8", ["Z"] = "#D9472B", ["A"] = "#4CB060", ["B"] = "#C2407F", ["+"] = "#8E949C",
     };
     /// <summary>
     /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh when no junction tiles are shown, held

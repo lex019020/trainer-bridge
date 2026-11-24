@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using TrainerBridge.Core.DirCon;
+using TrainerBridge.Core.Menus;
 using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Core;
@@ -57,6 +58,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
         _mdns = platform.CreateMdns();
         Junctions = new JunctionChooser(platform.Screen, platform.Pointer, platform.Foreground);
+        Menus = new MenuNavigator(platform.Screen, platform.Pointer, platform.Foreground, TapObc);
+        Watcher = new ScreenWatcher(Menus, Junctions);
         _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
         // A restart of the bridge keeps the gear (if within 2 h) and the ERG intensity of the workout (if within 30 min).
         if (BridgeState.Load() is { } saved)
@@ -84,6 +87,19 @@ public sealed class BridgeEngine : IAsyncDisposable
     public bool AppConnected => _dircon?.ClientCount > 0;
     /// <summary>MyWhoosh junction tiles: find them, click one (also used by the badges and the control port).</summary>
     public JunctionChooser Junctions { get; }
+    /// <summary>MyWhoosh menus with the Click buttons.</summary>
+    public MenuNavigator Menus { get; }
+    /// <summary>Looks at the screen while MyWhoosh is in front: menu screen, junction tiles (for the hints and the buttons).</summary>
+    public ScreenWatcher Watcher { get; }
+
+    /// <summary>A short press of an OpenBikeControl button (menu screens where MyWhoosh shows its own focus).</summary>
+    void TapObc(byte id)
+    {
+        if (_obc is null) return;
+        _obc.Button(id, true);
+        Thread.Sleep(120);
+        _obc.Button(id, false);
+    }
 
     /// <summary>Version of the running app (the entry assembly), for the status text.</summary>
     static string Version =>
@@ -125,6 +141,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         _tasks.Add(Task.Run(() => _trainer.CommandLoopAsync(ct)));
         _tasks.Add(Task.Run(() => _click.RunAsync(ct)));
         if (_meter is not null) _tasks.Add(Task.Run(() => _meter.RunAsync(ct)));
+        if (_cfg.MenuNavigation || (_cfg.JunctionClicks && _cfg.JunctionHints)) _tasks.Add(Task.Run(() => Watcher.RunAsync(ct)));
         _tasks.Add(Task.Run(() => TickLoopAsync(_tickCts.Token)));
         return true;
     }
@@ -232,7 +249,9 @@ public sealed class BridgeEngine : IAsyncDisposable
     static readonly (ClickButtons Button, string Name)[] LetterButtons = [(ClickButtons.A, "A"), (ClickButtons.Y, "Y"), (ClickButtons.Z, "Z")];
 
     /// <summary>A letter press waiting for the junction check; Released/FallbackDown are guarded by _letterLock.</summary>
-    sealed class LetterPress { public bool Released, FallbackDown; }
+    sealed class LetterPress { public bool Released, FallbackDown; public readonly DateTime DownUtc = DateTime.UtcNow; }
+    /// <summary>Letter buttons whose press went to the menu (their release must not reach the fallback).</summary>
+    readonly HashSet<string> _menuLetters = [];
     readonly object _letterLock = new();
     readonly Dictionary<string, LetterPress> _letterPresses = [];
 
@@ -282,7 +301,49 @@ public sealed class BridgeEngine : IAsyncDisposable
                 LetterFallback(name, down: true);
                 if (press.Released) { LetterFallback(name, down: false); press.FallbackDown = false; }
             }
+            if (name == "Y" && _cfg.MenuNavigation) OpenMenuIfHeld(press);
         });
+    }
+
+    /// <summary>Y held in a ride (no junction): opens MyWhoosh's pause menu.</summary>
+    void OpenMenuIfHeld(LetterPress press)
+    {
+        var wait = press.DownUtc + TimeSpan.FromMilliseconds(_cfg.MenuLongPressMs) - DateTime.UtcNow;
+        if (wait > TimeSpan.Zero) Thread.Sleep(wait);
+        lock (_letterLock) if (press.Released) return;
+        Log.Info(Menus.OpenRideMenu() ? "click Y held: MyWhoosh menu opened" : "click Y held: not riding, nothing to open");
+    }
+
+    static MenuKey? MenuKeyFor(ClickButtons b) => b switch
+    {
+        ClickButtons.Plus => MenuKey.Next,
+        ClickButtons.B => MenuKey.Prev,
+        ClickButtons.A => MenuKey.Activate,
+        ClickButtons.Z => MenuKey.Back,
+        ClickButtons.Y => MenuKey.Main,
+        _ => null,
+    };
+
+    /// <summary>In a MyWhoosh menu the Click buttons navigate it (off the Bluetooth thread). False when not in a menu.</summary>
+    bool MenuButtons(ClickButtons pressed)
+    {
+        if (!_cfg.MenuNavigation || Watcher.State is not { InMenu: true, Fresh: true }) return false;
+        var keys = new List<(ClickButtons Button, MenuKey Key)>();
+        foreach (var b in new[] { ClickButtons.Plus, ClickButtons.B, ClickButtons.A, ClickButtons.Z, ClickButtons.Y })
+            if (pressed.HasFlag(b) && MenuKeyFor(b) is { } k) keys.Add((b, k));
+        if (keys.Count == 0) return false;
+        lock (_letterLock)
+            foreach (var (b, _) in keys)
+                if (b is ClickButtons.A or ClickButtons.Z or ClickButtons.Y) _menuLetters.Add(b.ToString());
+        _ = Task.Run(() =>
+        {
+            foreach (var (b, k) in keys)
+            {
+                try { Log.Info($"click {b}: menu {Watcher.State.Menu?.Screen.Name}: {Menus.Handle(k)}"); }
+                catch (Exception ex) { Log.Warn($"click {b}: menu: {ex.Message}"); }
+            }
+        });
+        return true;
     }
 
     void LetterUp(string name)
@@ -324,10 +385,17 @@ public sealed class BridgeEngine : IAsyncDisposable
             ? byte.TryParse(s.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out b)
             : byte.TryParse(s, out b);
 
-    void OnClickReleased(ClickButtons released) => LetterButtonsChanged(released, down: false);
+    void OnClickReleased(ClickButtons released)
+    {
+        lock (_letterLock)
+            foreach (var (button, name) in LetterButtons)
+                if (released.HasFlag(button) && _menuLetters.Remove(name)) released &= ~button;
+        LetterButtonsChanged(released, down: false);
+    }
 
     void OnClick(ClickButtons pressed)
     {
+        if (MenuButtons(pressed)) return;
         LetterButtonsChanged(pressed, down: true);
         pressed &= ClickButtons.Plus | ClickButtons.B;
         if (pressed == ClickButtons.None) return;
@@ -375,6 +443,22 @@ public sealed class BridgeEngine : IAsyncDisposable
             SaveState();
             return $"gear {_gears.Gear}";
         }
+    }
+
+    /// <summary>Test hook: act as if a Click button was pressed and held for <paramref name="holdMs"/> ("+", B, A, Y, Z).</summary>
+    public string PressButton(string name, int holdMs)
+    {
+        ClickButtons b = name.ToUpperInvariant() switch
+        {
+            "+" or "PLUS" => ClickButtons.Plus, "B" => ClickButtons.B, "A" => ClickButtons.A,
+            "Y" => ClickButtons.Y, "Z" => ClickButtons.Z, _ => ClickButtons.None,
+        };
+        if (b == ClickButtons.None) return "usage: press +|b|a|y|z [ms]";
+        Log.Info($"control: press {b} for {holdMs} ms");
+        OnClick(b);
+        Thread.Sleep(Math.Clamp(holdMs, 20, 5000));
+        OnClickReleased(b);
+        return $"pressed {b} for {holdMs} ms";
     }
 
     /// <summary>Test hook: press an OpenBikeControl button for <paramref name="holdMs"/> (menu exploration).</summary>
