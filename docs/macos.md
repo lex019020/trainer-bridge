@@ -20,8 +20,9 @@ the operating system only through the interfaces from [`Platform/IPlatform.cs`](
 | `IPowerMeterDevice` | power meter: power and cadence | `Ble/PowerMeterClient.cs` (WinRT) |
 | `IMdnsAdvertiser` | advertises DirCon (`_wahoo-fitness-tnp._tcp` with its own host record) and OpenBikeControl | `Net/MdnsAdvertiser.cs` (`dns-sd.exe`) |
 | `IScreen` | size of the primary screen, capture of a rectangle in BGRA, JPEG of the whole screen | `WinScreen` (GDI) |
-| `IPointer` | click at a point, then move the cursor back | `WinPointer` (SetCursorPos + SendInput) |
+| `IPointer` | click, wheel and drag at a point, then move the cursor back (or park it out of sight) | `WinPointer` (SetCursorPos + SendInput) |
 | `IKeyboard`, `IForegroundApp` | keys; name of the foreground process | `WinKeyboard`, `WinForeground` |
+| `IAppLauncher` (`MyWhoosh`) | is MyWhoosh running; start it (the offer on a woken Click) | `WinApp` (process name, `shell:AppsFolder`) |
 
 | Core file | What is inside |
 |---|---|
