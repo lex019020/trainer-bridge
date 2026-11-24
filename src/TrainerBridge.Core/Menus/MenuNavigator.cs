@@ -204,7 +204,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         if (right < 0) return $"{t.Name}: slider handle not found";
         double perPercent = (MenuScreens.SliderRight - MenuScreens.SliderLeft) / 100.0;
         int from = right - MenuScreens.SliderHandleHalf;
-        int to = Math.Clamp((int)Math.Round(from + slider.Step * perPercent), MenuScreens.SliderLeft, MenuScreens.SliderRight);
+        double target = slider.To is { } pct ? MenuScreens.SliderLeft + pct * perPercent : from + slider.Step * perPercent;
+        int to = Math.Clamp((int)Math.Round(target), MenuScreens.SliderLeft, MenuScreens.SliderRight);
         int y = (int)Math.Round(slider.Y * s.ScaleY);
         pointer.Drag((int)Math.Round(from * s.ScaleX), y, (int)Math.Round(to * s.ScaleX), y, 400);
         int before = (int)Math.Round((from - MenuScreens.SliderLeft) / perPercent), after = (int)Math.Round((to - MenuScreens.SliderLeft) / perPercent);
@@ -216,6 +217,23 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         var a = s.OnScreen(t);
         pointer.Click(a.Cx, a.Cy);
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
+    }
+
+    /// <summary>Colour 0xRRGGBB around a point (reference pixels).</summary>
+    public int ReadRgb(int x, int y) => new ProbeReader(screen).Rgb(x, y);
+
+    /// <summary>Clicks the centre of an area (reference pixels) if MyWhoosh is in front.</summary>
+    public bool ClickAt(Area area, string what)
+    {
+        lock (_gate)
+        {
+            if (!MyWhooshInFront) return false;
+            var r = new ProbeReader(screen);
+            var a = area.Scale(r.ScaleX, r.ScaleY);
+            pointer.Click(a.Cx, a.Cy);
+            Log.Info($"menu: clicked {what} at {a.Cx},{a.Cy}");
+        }
+        return true;
     }
 
     /// <summary>In a ride: clicks MyWhoosh's Menu button (opens the pause menu). False when not riding.</summary>

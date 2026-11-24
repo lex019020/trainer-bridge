@@ -12,8 +12,11 @@ public readonly record struct Area(int X, int Y, int W, int H)
 /// <summary>Pressing an OpenBikeControl button <see cref="Times"/> times (scrolling lists that follow MyWhoosh's own focus).</summary>
 public readonly record struct ObcPress(byte Id, int Times);
 
-/// <summary>Dragging a MyWhoosh slider's handle by <see cref="Step"/> percent; the slider's track is at height <see cref="Y"/>.</summary>
-public readonly record struct SliderMove(int Y, int Step);
+/// <summary>
+/// Dragging a MyWhoosh slider's handle (track at height <see cref="Y"/>) by <see cref="Step"/> percent,
+/// or to <see cref="To"/> percent when that is set.
+/// </summary>
+public readonly record struct SliderMove(int Y, int Step, int? To = null);
 
 /// <summary>
 /// Something on a MyWhoosh screen. A press clicks it, or presses an OpenBikeControl button (<see cref="Obc"/>), or
@@ -143,8 +146,10 @@ public static class MenuScreens
     public static readonly MenuScreen SettingsEquipment = new("settings: equipment",
         [P(67, 51, 0xCDD6D9), P(435, 142, 0x806E34), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
         [
-            new("Gradient +10 %", new Area(1640, 225, 70, 48), Slider: new SliderMove(249, +10)),
-            new("Gradient -10 %", new Area(1236, 225, 70, 48), Slider: new SliderMove(249, -10)),
+            // Gradient: presets (0 % flat for a second rider, 50 %, 100 % real climbs)
+            new("Gradient 0 %", new Area(1275, 225, 60, 48), Slider: new SliderMove(249, 0, To: 0)),
+            new("Gradient 50 %", new Area(1465, 225, 60, 48), Slider: new SliderMove(249, 0, To: 50)),
+            new("Gradient 100 %", new Area(1656, 225, 60, 48), Slider: new SliderMove(249, 0, To: 100)),
             new("Gear Step +10 %", new Area(1640, 315, 70, 48), Slider: new SliderMove(339, +10)),
             new("Gear Step -10 %", new Area(1236, 315, 70, 48), Slider: new SliderMove(339, -10)),
             .. SettingsTargets(),
@@ -169,6 +174,12 @@ public static class MenuScreens
         [],
         Back: T("back", 49, 967, 80, 79),
         Dynamic: PairButtons);
+
+    /// <summary>MyWhoosh's search found nothing: Skip (back to the devices) or Re-Scan.</summary>
+    public static readonly MenuScreen NoDeviceFound = new("no device found",
+        [P(1620, 960, 0x394351), P(1840, 980, 0x3B4254), P(1275, 365, 0xA4D8EC), P(1566, 688, 0x2AAADF)],
+        [T("Skip", 1248, 940, 279, 80), T("Re-Scan", 1582, 940, 278, 80)],
+        Back: T("Skip", 1248, 940, 279, 80));
 
     /// <summary>After MyWhoosh starts: the profile card (Y enters it) and the power button.</summary>
     public static readonly MenuScreen SelectProfile = new("select profile",
@@ -202,7 +213,7 @@ public static class MenuScreens
     public static readonly IReadOnlyList<MenuScreen> All =
     [
         Discard, Summary, Paused, CalendarPanel, Calendar, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
-        Routes, Worlds, SettingsEquipment, Settings, AvailableDevices, SelectProfile, Devices, Home, Ride,
+        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, Home, Ride,
     ];
 
     /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell (4 full weeks are visible).</summary>

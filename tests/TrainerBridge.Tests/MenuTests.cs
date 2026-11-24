@@ -197,13 +197,15 @@ public class MenuTests
         screen.Fill(1251, 240, 109, 18, 0x3B4252);  // Gradient handle at 0 % (right edge at x 1359)
         screen.Fill(1305, 330, 245, 18, 0x3B4252);  // Gear Step: filled track and handle at 50 % (right edge 1549)
         var (nav, pointer, _) = Make(screen);
-        Assert.Equal("Gradient +10 %", nav.Recognize()!.Current!.Name);
-        Assert.Contains("0 -> 10 %", nav.Handle(MenuKey.Activate));
+        Assert.Equal("Gradient 0 %", nav.Recognize()!.Current!.Name);
+        nav.Handle(MenuKey.Next);              // Gradient 50 %
+        Assert.Contains("0 -> 50 %", nav.Handle(MenuKey.Activate));
         nav.Handle(MenuKey.Next);
         nav.Handle(MenuKey.Next);
         nav.Handle(MenuKey.Next);              // Gear Step -10 %
+        Assert.Equal("Gear Step -10 %", nav.Last!.Current!.Name);
         Assert.Contains("50 -> 40 %", nav.Handle(MenuKey.Activate));
-        Assert.Equal(["drag 1305,249 1343,249", "drag 1495,339 1457,339"], pointer.Other);
+        Assert.Equal(["drag 1305,249 1496,249", "drag 1495,339 1457,339"], pointer.Other);
     }
 
     /// <summary>The probes against the real screenshots of the menu walk (only on the developer's PC: not in git).</summary>
@@ -220,7 +222,8 @@ public class MenuTests
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
-            ["50-select-profile"] = "select profile",
+            ["50-select-profile"] = "select profile", ["86-no-device-found"] = "no device found",
+            ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
         };
         foreach (var (name, screen) in expected)
         {

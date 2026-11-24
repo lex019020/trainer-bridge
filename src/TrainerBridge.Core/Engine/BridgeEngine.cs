@@ -89,6 +89,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     public JunctionChooser Junctions { get; }
     /// <summary>MyWhoosh menus with the Click buttons.</summary>
     public MenuNavigator Menus { get; }
+    AutoConnect? _autoConnect;
     /// <summary>Looks at the screen while MyWhoosh is in front: menu screen, junction tiles (for the hints and the buttons).</summary>
     public ScreenWatcher Watcher { get; }
 
@@ -114,6 +115,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 Log.Info($"MyWhoosh connections: {n}");
                 if (n == 0) lock (_gate) _noClientsSince = DateTime.UtcNow;
+                else if (n == 1) _autoConnect?.NewSession(); // MyWhoosh (re)connected: a new session
             };
             _dircon.Start();
         }
@@ -141,7 +143,12 @@ public sealed class BridgeEngine : IAsyncDisposable
         _tasks.Add(Task.Run(() => _trainer.CommandLoopAsync(ct)));
         _tasks.Add(Task.Run(() => _click.RunAsync(ct)));
         if (_meter is not null) _tasks.Add(Task.Run(() => _meter.RunAsync(ct)));
-        if (_cfg.MenuNavigation || (_cfg.JunctionClicks && _cfg.JunctionHints)) _tasks.Add(Task.Run(() => Watcher.RunAsync(ct)));
+        if (_cfg.MenuNavigation || _cfg.AutoConnect || (_cfg.JunctionClicks && _cfg.JunctionHints)) _tasks.Add(Task.Run(() => Watcher.RunAsync(ct)));
+        if (_cfg.AutoConnect)
+        {
+            _autoConnect = new AutoConnect(Menus, Watcher, () => _obc is null || _obc.ClientCount > 0, _cfg.AutoConnectTiles);
+            _tasks.Add(Task.Run(() => _autoConnect.RunAsync(ct)));
+        }
         _tasks.Add(Task.Run(() => TickLoopAsync(_tickCts.Token)));
         return true;
     }

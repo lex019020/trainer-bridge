@@ -1,0 +1,81 @@
+using TrainerBridge.Core;
+using TrainerBridge.Core.Menus;
+using TrainerBridge.Core.Platform;
+
+namespace TrainerBridge.Tests;
+
+/// <summary>Auto connect on a fake Device Connection screen: which tiles get tapped and when.</summary>
+public class AutoConnectTests
+{
+    sealed class Screen : IScreen
+    {
+        const int W = 1920, H = 1080;
+        public readonly byte[] Px = new byte[W * H * 4];
+        public (int Width, int Height) Size => (W, H);
+        public void Fill(int x, int y, int w, int h, int rgb)
+        {
+            for (int yy = y; yy < y + h; yy++)
+                for (int xx = x; xx < x + w; xx++)
+                {
+                    int i = (yy * W + xx) * 4;
+                    Px[i] = (byte)rgb; Px[i + 1] = (byte)(rgb >> 8); Px[i + 2] = (byte)(rgb >> 16);
+                }
+        }
+        public byte[] Capture(int x, int y, int width, int height, out int stride)
+        {
+            stride = width * 4;
+            var r = new byte[stride * height];
+            for (int row = 0; row < height; row++) Buffer.BlockCopy(Px, ((y + row) * W + x) * 4, r, row * stride, stride);
+            return r;
+        }
+        public string SaveJpeg(string dir, string tag) => throw new NotSupportedException();
+    }
+
+    sealed class Pointer : IPointer
+    {
+        public List<(int X, int Y)> Clicks { get; } = [];
+        public void Click(int x, int y) => Clicks.Add((x, y));
+        public void Wheel(int x, int y, int notches, bool horizontal = false) { }
+        public void Drag(int x1, int y1, int x2, int y2, int ms = 300) { }
+    }
+
+    sealed class Front : IForegroundApp { public string ProcessName => "MyWhoosh"; }
+
+    static Screen DevicesScreen()
+    {
+        var s = new Screen();
+        s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
+        foreach (var p in MenuScreens.Devices.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
+        s.Fill(402, 243, 571, 297, 0x3E9A51); // trainer: connected (green)
+        s.Fill(210, 555, 367, 252, 0x3A58D2); // heart rate: not connected (blue)
+        s.Fill(592, 555, 368, 252, 0x3E9A51); // cadence: connected
+        s.Fill(970, 555, 368, 252, 0x3E9A51); // control: connected
+        s.Fill(1005, 243, 511, 297, 0xDDE3F9); // secondary power: not connected (light), not in the list
+        return s;
+    }
+
+    [Fact]
+    public void TurnsOnOpenBikeControlFirstThenTapsTheUnconnectedTileOnce()
+    {
+        var screen = DevicesScreen();
+        var pointer = new Pointer();
+        var menus = new MenuNavigator(screen, pointer, new Front());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        bool obc = false;
+        var auto = new AutoConnect(menus, watcher, () => obc, ["trainer", "heart rate", "cadence", "speed / control"], settle: TimeSpan.Zero);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var run = auto.RunAsync(cts.Token);
+
+        watcher.Look();
+        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 5000);
+        Assert.Equal((1581, 80), pointer.Clicks[0]);       // the OpenBikeControl icon (no question appears here)
+        obc = true;
+        SpinWait.SpinUntil(() => pointer.Clicks.Count > 1, 10000);
+        Assert.Equal((393, 681), pointer.Clicks[1]);       // the heart rate tile (no device found: stays on this screen)
+        Thread.Sleep(2500);
+        watcher.Look();
+        Thread.Sleep(2500);
+        Assert.Equal(2, pointer.Clicks.Count);            // nothing else: the other tiles are green, secondary power is not listed
+        cts.Cancel();
+    }
+}

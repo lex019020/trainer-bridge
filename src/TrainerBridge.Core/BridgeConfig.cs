@@ -77,6 +77,13 @@ public sealed class BridgeConfig
     /// </summary>
     public bool MenuNavigation { get; set; } = true;
     public int MenuLongPressMs { get; set; } = 800;
+    /// <summary>
+    /// On MyWhoosh's device screen (after about 10 s): turn on OpenBikeControl (icon → Yes) and pair the tiles listed in
+    /// <see cref="AutoConnectTiles"/> that are still unconnected (first device found). "secondary power" is left out by
+    /// default: the list may offer the bridge itself instead of the bike's power meter.
+    /// </summary>
+    public bool AutoConnect { get; set; } = true;
+    public string[] AutoConnectTiles { get; set; } = ["trainer", "heart rate", "cadence", "speed / control"];
     /// <summary>Debug: let the hints window into screen captures (normally left out so it cannot confuse recognition).</summary>
     public bool HintsInCaptures { get; set; }
     /// <summary>Badge colours, as on the right Click v2 buttons (from a product photo, a bit brighter for a screen):
