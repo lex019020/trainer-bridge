@@ -27,6 +27,13 @@ public readonly record struct SliderMove(int Y, int Step, int? To = null);
 public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null,
     int? Wheel = null, Area? WheelAt = null, string? Command = null);
 
+/// <summary>What a device tile's colour says: blue = not connected, light = not connected (an optional sensor),
+/// green = connected, purple = on (Virtual Steering).</summary>
+public enum TileState { Unknown, Unconnected, Optional, Connected, On }
+
+/// <summary>A sensor tile on MyWhoosh's device screen, found by its colour.</summary>
+public sealed record DeviceTile(string Name, Area Area, TileState State);
+
 /// <summary>Screens where MyWhoosh shows its own focus and moves it with OpenBikeControl buttons.</summary>
 public sealed record ObcNav(byte Next, byte Prev, byte Select);
 
@@ -86,6 +93,8 @@ public static class MenuScreens
     // Shared targets first: static fields are initialised in the order they are written.
     /// <summary>The round back arrow in the top left corner (most screens).</summary>
     static readonly MenuTarget BackArrow = T("back", 0, 0, 120, 120);
+    /// <summary>Ride (with a power source) or Skip (without): both lie under this part of the corner.</summary>
+    static readonly MenuTarget DevicesNext = T("Next", 1585, 970, 282, 80);
     /// <summary>The command of holding A on the device screen.</summary>
     public const string AutoSetup = "auto setup";
     static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
@@ -267,16 +276,20 @@ public static class MenuScreens
         Main: T("profile", 586, 217, 355, 563),
         Legend: new(960, 895));            // between the profile card and "Tap to enter your profile"
 
+    /// <summary>
+    /// Device Connection. The tiles depend on what is connected (with a power source: trainer, secondary power, heart
+    /// rate, cadence, speed / control, steering; without one: Power Source and Speed Sensor), so they are found on the
+    /// screen (<see cref="FindDeviceTiles"/>). The button at the bottom right is Ride or Skip: "Next" presses either.
+    /// </summary>
     public static readonly MenuScreen Devices = new("devices",
         [P(87, 80, 0x89919F), P(1281, 80, 0x546CCC), P(1711, 80, 0x6D7F9B), P(1821, 80, 0xFEFDFA)],
-        [T("trainer", 402, 243, 571, 297), T("secondary power", 1005, 243, 511, 297), T("heart rate", 210, 555, 367, 252),
-         T("cadence", 592, 555, 368, 252), T("speed / control", 970, 555, 368, 252), T("steering", 1348, 555, 366, 252),
-         T("Ride", 1473, 970, 397, 80)],
-        Back: T("Ride", 1473, 970, 397, 80),
-        Main: T("Ride", 1473, 970, 397, 80),
+        [DevicesNext],
+        Back: DevicesNext,
+        Main: DevicesNext,
         // hold A: connect what is still unconnected (OpenBikeControl, the blue tiles), see AutoConnect
         HoldA: new MenuTarget("auto setup", new Area(210, 243, 1506, 564), Command: AutoSetup),
-        Legend: new(880, 1010));           // the bottom edge, between the sport icons and Ride
+        Dynamic: r => [.. FindDeviceTiles(r).Select(t => new MenuTarget(t.Name, t.Area))],
+        Legend: new(920, 1010));           // the bottom edge, between the sport icons and Ride / Skip
 
     public static readonly MenuScreen Home = new("home",
         [P(1231, 223, 0x7A6210), P(750, 640, 0xFACF35), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)],
@@ -418,6 +431,11 @@ public static class MenuScreens
     }
 
     /// <summary>"Pair" buttons of the devices MyWhoosh found: dark pills at x≈1463, one per row.</summary>
+    /// <summary>
+    /// The Pair buttons of the found devices; a device on the network (the bridge itself, DirCon) is named "… LAN": its
+    /// row starts with the network port icon, a dark rounded square outline with solid top and bottom edges (a
+    /// Bluetooth or ANT+ icon has no long horizontal lines).
+    /// </summary>
     static IReadOnlyList<MenuTarget> PairButtons(ProbeReader r)
     {
         var found = new List<MenuTarget>();
@@ -426,9 +444,95 @@ public static class MenuScreens
             int rgb = r.Rgb(1463, y, 1);
             bool dark = Math.Max((rgb >> 16) & 0xFF, Math.Max((rgb >> 8) & 0xFF, rgb & 0xFF)) < 100; // pill #3B4252
             if (!dark) continue;
-            found.Add(new MenuTarget($"Pair {found.Count + 1}", new Area(1332, y - 6, 262, 80)));
+            // the pill's top is about at y; the icon's edges run at y+13..y+20 and y+48..y+58, x 356..396
+            int Run(int iy)
+            {
+                int best = 0, cur = 0;
+                foreach (int c in r.Row(iy, 345, 405))
+                {
+                    cur = Math.Max((c >> 16) & 0xFF, Math.Max((c >> 8) & 0xFF, c & 0xFF)) < 110 ? cur + 1 : 0;
+                    best = Math.Max(best, cur);
+                }
+                return best;
+            }
+            bool top = Enumerable.Range(0, 6).Any(k => Run(y + 10 + 2 * k) >= 24);
+            bool bottom = Enumerable.Range(0, 8).Any(k => Run(y + 44 + 2 * k) >= 24);
+            string lan = top && bottom ? " LAN" : "";
+            found.Add(new MenuTarget($"Pair {found.Count + 1}{lan}", new Area(1332, y - 6, 262, 80)));
             y += 80;
         }
         return found;
+    }
+
+    /// <summary>Tiles of the device screen in the layouts seen so far (their top left corners); others are "device N".</summary>
+    static readonly (string Name, int X, int Y)[] KnownTiles =
+    [
+        ("trainer", 406, 244), ("secondary power", 1006, 244), ("heart rate", 214, 556), ("cadence", 592, 556),
+        ("speed / control", 970, 556), ("steering", 1348, 556), ("power source", 376, 340), ("speed sensor", 976, 340),
+    ];
+
+    /// <summary>
+    /// The sensor tiles of the device screen: coloured blocks on the light grey page (white icons and words inside them
+    /// count as page, so they leave holes, not bridges), at least 240×160, in reading order, with their state.
+    /// </summary>
+    public static IReadOnlyList<DeviceTile> FindDeviceTiles(ProbeReader r)
+    {
+        const int X0 = 100, X1 = 1820, Y0 = 160, Y1 = 900, Step = 6;
+        int nx = (X1 - X0) / Step, ny = (Y1 - Y0) / Step;
+        var tile = new bool[nx, ny];
+        for (int j = 0; j < ny; j++)
+        {
+            var row = r.Row(Y0 + j * Step, X0, X1);
+            for (int i = 0; i < nx; i++)
+            {
+                int c = row[i * Step], cr = (c >> 16) & 0xFF, cg = (c >> 8) & 0xFF, cb = c & 0xFF;
+                bool white = cr > 240 && cg > 240 && cb > 240;
+                tile[i, j] = !white && Math.Abs(cr - 0xF3) + Math.Abs(cg - 0xF4) + Math.Abs(cb - 0xF6) > 30;
+            }
+        }
+        var seen = new bool[nx, ny];
+        var boxes = new List<Area>();
+        var stack = new Stack<(int, int)>();
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++)
+            {
+                if (!tile[i, j] || seen[i, j]) continue;
+                int minI = i, maxI = i, minJ = j, maxJ = j;
+                seen[i, j] = true;
+                stack.Push((i, j));
+                while (stack.Count > 0)
+                {
+                    var (a, b) = stack.Pop();
+                    minI = Math.Min(minI, a); maxI = Math.Max(maxI, a); minJ = Math.Min(minJ, b); maxJ = Math.Max(maxJ, b);
+                    foreach (var (u, v) in new[] { (a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1) })
+                        if (u >= 0 && v >= 0 && u < nx && v < ny && tile[u, v] && !seen[u, v]) { seen[u, v] = true; stack.Push((u, v)); }
+                }
+                var box = new Area(X0 + minI * Step, Y0 + minJ * Step, (maxI - minI + 1) * Step, (maxJ - minJ + 1) * Step);
+                if (box.W >= 240 && box.H >= 160) boxes.Add(box);
+            }
+
+        var found = new List<DeviceTile>();
+        int unknown = 0;
+        foreach (var box in boxes.OrderBy(b => b.Y / 100).ThenBy(b => b.X))
+        {
+            var known = KnownTiles.FirstOrDefault(k => Math.Abs(k.X - box.X) <= 40 && Math.Abs(k.Y - box.Y) <= 40);
+            string name = known.Name ?? $"device {++unknown}";
+            // the colour where tiles have no icon or words: top left, middle left, middle right; the majority wins
+            var states = new[] { (0.12, 0.12), (0.12, 0.5), (0.88, 0.5) }
+                .Select(p => StateOf(r.Rgb(box.X + (int)(box.W * p.Item1), box.Y + (int)(box.H * p.Item2), 2)))
+                .GroupBy(s => s).OrderByDescending(g => g.Count()).First();
+            found.Add(new DeviceTile(name, box, states.Count() >= 2 ? states.Key : TileState.Unknown));
+        }
+        return found;
+    }
+
+    static TileState StateOf(int c)
+    {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        if (b > 170 && r < 100 && g < 130) return TileState.Unconnected;                 // #3A58D2
+        if (r > 200 && g > 205 && b > 235 && b - r > 12) return TileState.Optional;      // #DDE3F9
+        if (g > r + 40 && g > b + 20) return TileState.Connected;                        // #3E9A51
+        if (r > g + 30 && b > g + 60) return TileState.On;                               // #704ABB
+        return TileState.Unknown;
     }
 }

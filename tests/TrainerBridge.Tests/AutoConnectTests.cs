@@ -71,7 +71,7 @@ public class AutoConnectTests
         Assert.Equal((1581, 80), pointer.Clicks[0]);       // the OpenBikeControl icon (no question appears here)
         obc = true;
         SpinWait.SpinUntil(() => pointer.Clicks.Count > 1, 10000);
-        Assert.Equal((393, 681), pointer.Clicks[1]);       // the heart rate tile (no device found: stays on this screen)
+        AssertNear((393, 681), pointer.Clicks[1]);         // the heart rate tile (no device found: stays on this screen)
         Thread.Sleep(2500);
         watcher.Look();
         Thread.Sleep(2500);
@@ -97,7 +97,34 @@ public class AutoConnectTests
         Assert.Equal("command auto setup", menus.Handle(MenuKey.HoldA));
         watcher.Look();
         SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 5000);
-        Assert.Equal((393, 681), pointer.Clicks[0]);       // the heart rate tile
+        AssertNear((393, 681), pointer.Clicks[0]);         // the heart rate tile
         cts.Cancel();
+    }
+
+    static void AssertNear((int X, int Y) expected, (int X, int Y) actual) =>
+        Assert.True(Math.Abs(expected.X - actual.X) <= 10 && Math.Abs(expected.Y - actual.Y) <= 10, $"expected about {expected}, got {actual}");
+
+    [Fact]
+    public void TilesAreFoundInBothLayoutsOfTheDeviceScreen()
+    {
+        // with a power source: six tiles
+        var menus = new MenuNavigator(DevicesScreen(), new Pointer(), new Front());
+        var tiles = menus.Read(MenuScreens.FindDeviceTiles);
+        Assert.Equal(["trainer", "secondary power", "heart rate", "cadence", "speed / control"], tiles.Select(t => t.Name));
+        Assert.Equal([TileState.Connected, TileState.Optional, TileState.Unconnected, TileState.Connected, TileState.Connected],
+            tiles.Select(t => t.State));
+
+        // without one: Power Source and Speed Sensor in the middle, Skip instead of Ride
+        var s = new Screen();
+        s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
+        foreach (var p in MenuScreens.Devices.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
+        s.Fill(373, 335, 572, 300, 0x3A58D2);
+        s.Fill(470, 380, 160, 100, 0xFFFFFF);  // the white bike icon: a hole, not a gap
+        s.Fill(975, 335, 572, 300, 0xDDE3F9);
+        menus = new MenuNavigator(s, new Pointer(), new Front());
+        tiles = menus.Read(MenuScreens.FindDeviceTiles);
+        Assert.Equal(["power source", "speed sensor"], tiles.Select(t => t.Name));
+        Assert.Equal([TileState.Unconnected, TileState.Optional], tiles.Select(t => t.State));
+        Assert.Equal(["power source", "speed sensor", "Next"], menus.Recognize()!.Targets.Select(t => t.Name));
     }
 }

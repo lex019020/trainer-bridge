@@ -316,6 +316,12 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// <summary>Colour 0xRRGGBB around a point (reference pixels).</summary>
     public int ReadRgb(int x, int y) => new ProbeReader(screen).Rgb(x, y);
 
+    /// <summary>Reads the screen now (one capture) with <paramref name="read"/>.</summary>
+    public T Read<T>(Func<ProbeReader, T> read)
+    {
+        lock (_gate) return read(new ProbeReader(screen));
+    }
+
     /// <summary>Clicks the centre of an area (reference pixels) if MyWhoosh is in front.</summary>
     public bool ClickAt(Area area, string what)
     {

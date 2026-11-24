@@ -216,7 +216,7 @@ sealed class ScreenHints : IDisposable
             ["scroll down"] = "Листать вниз", ["scroll up"] = "Листать вверх", ["scroll >"] = "Листать вправо",
             ["< scroll"] = "Листать влево", ["Unlock"] = "Купить", ["close MyWhoosh"] = "Закрыть MyWhoosh",
             ["back"] = "Назад", ["No"] = "Нет", ["Yes"] = "Да", ["Skip"] = "Пропустить", ["Menu"] = "Меню",
-            ["Free Ride"] = "Свободная езда", ["auto setup"] = "Автонастройка",
+            ["Free Ride"] = "Свободная езда", ["auto setup"] = "Автонастройка", ["Next"] = "Дальше",
         };
         if (known.TryGetValue(name, out var ru)) return ru;
         if (name.StartsWith("Gradient ")) return "Градиент " + name["Gradient ".Length..];

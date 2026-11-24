@@ -17,12 +17,10 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     // asked for by a held button; set without the lock (the request comes from the navigator, which this class calls)
     volatile bool _requested, _restart;
 
-    /// <summary>Tile name → a point inside the tile away from its icon and text (reference pixels).</summary>
-    static readonly Dictionary<string, (int X, int Y)> TileSpots = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["trainer"] = (450, 280), ["secondary power"] = (1060, 280), ["heart rate"] = (240, 590),
-        ["cadence"] = (640, 590), ["speed / control"] = (1020, 590),
-    };
+    /// <summary>Tiles whose device is the bridge itself (on the network): only a "LAN" device is paired there.</summary>
+    static readonly HashSet<string> BridgeTiles = new(StringComparer.OrdinalIgnoreCase) { "trainer", "power source" };
+    /// <summary>Tiles for a separate sensor (the bike's power meter): never the bridge.</summary>
+    static readonly HashSet<string> SensorOnlyTiles = new(StringComparer.OrdinalIgnoreCase) { "secondary power" };
 
     /// <summary>Holding A on the device screen: try everything (again) now, without waiting.</summary>
     public void RunNow()
@@ -72,28 +70,18 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 Log.Info($"auto connect: OpenBikeControl icon: {TurnOnObc(ct)}");
                 return;
             }
-            foreach (var name in tiles)
+            // the tiles as they are now (the layout depends on what is connected)
+            var found = menus.Read(r => menus.Recognize()?.Screen == MenuScreens.Devices ? MenuScreens.FindDeviceTiles(r) : []);
+            foreach (var tile in found)
             {
-                if (_tried.Contains(name) || !TileSpots.TryGetValue(name, out var spot)) continue;
-                if (!Unconnected(spot)) continue;
-                _tried.Add(name);
-                Log.Info($"auto connect: {name}: {PairTile(name, ct)}");
+                if (_tried.Contains(tile.Name) || !tiles.Contains(tile.Name, StringComparer.OrdinalIgnoreCase)) continue;
+                if (tile.State is not (TileState.Unconnected or TileState.Optional)) continue;
+                _tried.Add(tile.Name);
+                Log.Info($"auto connect: {tile.Name}: {PairTile(tile, ct)}");
                 return; // one thing per pass: the screen changed
             }
             if (_requested) { _requested = false; Log.Info("auto setup: done"); }
         }
-    }
-
-    /// <summary>Blue tile = "Tap to find device" (connected ones are green); the light Secondary Power tile counts too.</summary>
-    bool Unconnected((int X, int Y) spot)
-    {
-        var s = menus.Recognize();
-        if (s?.Screen != MenuScreens.Devices) return false;
-        int c = menus.ReadRgb(spot.X, spot.Y);
-        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-        bool blue = b > 170 && r < 100 && g < 130;          // #3A58D2
-        bool light = r > 200 && g > 205 && b > 235 && b - r > 12; // #DDE3F9
-        return blue || light;
     }
 
     string TurnOnObc(CancellationToken ct)
@@ -104,24 +92,39 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         return "Yes";
     }
 
-    string PairTile(string name, CancellationToken ct)
+    /// <summary>
+    /// Taps the tile, waits for the list of found devices to settle and pairs the one device that fits the tile (the
+    /// bridge for the trainer / power source, anything else but the bridge for the secondary power). Several that fit:
+    /// the list stays open for the rider to choose.
+    /// </summary>
+    string PairTile(DeviceTile tile, CancellationToken ct)
     {
-        var tile = MenuScreens.Devices.Targets.First(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (!menus.ClickAt(tile.Area, name)) return "not clicked";
-        // MyWhoosh searches: wait for a device to show up in the list
+        if (!menus.ClickAt(tile.Area, tile.Name)) return "not clicked";
+        // MyWhoosh searches: wait for devices to show up in the list, then a little more for the rest
         var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        DateTime? firstSeen = null;
         while (DateTime.UtcNow < until)
         {
             ct.WaitHandle.WaitOne(700);
             var s = menus.Recognize();
             if (s?.Screen == MenuScreens.NoDeviceFound) { menus.ClickAt(MenuScreens.NoDeviceFound.Back!.Area, "Skip"); return "nothing found"; }
             if (s?.Screen != MenuScreens.AvailableDevices) continue;
-            if (s.Targets.FirstOrDefault(t => t.Name.StartsWith("Pair")) is { } pair)
+            var pairs = s.Targets.Where(t => t.Name.StartsWith("Pair")).ToList();
+            if (pairs.Count == 0) continue;
+            firstSeen ??= DateTime.UtcNow;
+            if (DateTime.UtcNow - firstSeen < TimeSpan.FromSeconds(3) && DateTime.UtcNow < until) continue;
+            bool lan(MenuTarget t) => t.Name.EndsWith(" LAN");
+            var fit = BridgeTiles.Contains(tile.Name) ? pairs.Where(lan).ToList()
+                : SensorOnlyTiles.Contains(tile.Name) ? pairs.Where(t => !lan(t)).ToList()
+                : pairs;
+            if (fit.Count == 1)
             {
-                ct.WaitHandle.WaitOne(500);
-                menus.ClickAt(pair.Area, pair.Name);
-                return "paired the first device found";
+                menus.ClickAt(fit[0].Area, fit[0].Name);
+                return $"paired {fit[0].Name} of {pairs.Count}";
             }
+            if (fit.Count > 1) return $"{fit.Count} devices fit: left for the rider to choose";
+            menus.ClickAt(MenuScreens.AvailableDevices.Back!.Area, "back");
+            return $"none of the {pairs.Count} found fits";
         }
         var last = menus.Recognize()?.Screen;
         if (last == MenuScreens.AvailableDevices || last == MenuScreens.NoDeviceFound) menus.ClickAt(last.Back!.Area, last.Back.Name);

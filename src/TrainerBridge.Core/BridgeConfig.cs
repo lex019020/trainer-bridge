@@ -87,7 +87,7 @@ public sealed class BridgeConfig
     /// left out by default: the list may offer the bridge itself instead of the bike's power meter.
     /// </summary>
     public bool AutoConnect { get; set; }
-    public string[] AutoConnectTiles { get; set; } = ["trainer", "heart rate", "cadence", "speed / control"];
+    public string[] AutoConnectTiles { get; set; } = ["trainer", "power source", "heart rate", "cadence", "speed / control"];
     /// <summary>After the bridge clicks (menus, junction tiles): leave the mouse pointer in the bottom right corner, out
     /// of sight, instead of putting it back where it was.</summary>
     public bool HidePointer { get; set; } = true;
