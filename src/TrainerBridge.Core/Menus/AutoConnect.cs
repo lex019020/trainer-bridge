@@ -16,6 +16,8 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     DateTime _devicesSince = DateTime.MaxValue, _offDevicesSince = DateTime.MaxValue;
     // asked for by a held button; set without the lock (the request comes from the navigator, which this class calls)
     volatile bool _requested, _restart;
+    // asked for in the pause menu: the device screen was opened for it, and the setup goes back there when done
+    bool _fromPause;
     // after a pairing MyWhoosh reconnects and the tiles show passing states for a few seconds: nothing is tapped then
     DateTime _quietUntil = DateTime.MinValue, _lastAction = DateTime.MinValue;
     static readonly TimeSpan AfterPairing = TimeSpan.FromSeconds(8), AfterObc = TimeSpan.FromSeconds(3);
@@ -31,6 +33,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     /// <summary>Holding A on the device screen: try everything (again) now, without waiting.</summary>
     public void RunNow()
     {
+        _fromPause = false;
         _restart = true;
         _requested = true;
         Log.Info("auto setup: asked for");
@@ -59,12 +62,20 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     void Step(CancellationToken ct)
     {
         var st = watcher.State;
-        if (!st.InMenu || st.Menu?.Screen != MenuScreens.Devices)
+        // asked for in the pause menu: open the device screen first
+        if (_requested && st.InMenu && st.Menu?.Screen == MenuScreens.Paused && !_fromPause)
+        {
+            _fromPause = true;
+            menus.ClickAt(MenuScreens.Paused.HoldA!.Area, "devices");
+            _offDevicesSince = DateTime.UtcNow;
+            return;
+        }
+        if (!st.InMenu || !MenuScreens.IsDevices(st.Menu?.Screen))
         {
             _devicesSince = DateTime.MaxValue;
             // a request ends when the device screen is left for good (pairing visits the device list for a while)
             if (_offDevicesSince == DateTime.MaxValue) _offDevicesSince = DateTime.UtcNow;
-            else if (_requested && DateTime.UtcNow - _offDevicesSince > TimeSpan.FromSeconds(20)) _requested = false;
+            else if (_requested && DateTime.UtcNow - _offDevicesSince > TimeSpan.FromSeconds(20)) { _requested = false; _fromPause = false; }
             return;
         }
         _offDevicesSince = DateTime.MaxValue;
@@ -78,7 +89,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             if (!_obcTried && !obcConnected())
             {
                 _obcTried = true;
-                Log.Info($"auto connect: OpenBikeControl icon: {TurnOnObc(ct)}");
+                Log.Info($"auto connect: OpenBikeControl icon: {TurnOnObc(st.Menu!.Screen, ct)}");
                 _lastAction = DateTime.UtcNow;
                 _quietUntil = _lastAction + AfterObc;
                 return;
@@ -97,21 +108,28 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 _quietUntil = _lastAction + AfterPairing;
                 return; // one thing per pass: the screen changed
             }
-            if (_requested) { _requested = false; Log.Info("auto setup: done"); }
+            if (_requested)
+            {
+                _requested = false;
+                Log.Info("auto setup: done");
+                // opened from the pause menu: back there (Ride on this screen)
+                if (_fromPause && st.Menu!.Screen == MenuScreens.DevicesInRide) menus.ClickAt(MenuScreens.DevicesInRide.Main!.Area, "back to the pause menu");
+                _fromPause = false;
+            }
         }
     }
 
     /// <summary>The first tile of the list that is unconnected now and not tried yet, or null.</summary>
     DeviceTile? NextTile()
     {
-        var found = menus.Read(r => menus.Recognize()?.Screen == MenuScreens.Devices ? MenuScreens.FindDeviceTiles(r) : []);
+        var found = menus.Read(r => MenuScreens.IsDevices(menus.Recognize()?.Screen) ? MenuScreens.FindDeviceTiles(r) : []);
         return found.FirstOrDefault(t => !_tried.Contains(t.Name) && tiles.Contains(t.Name, StringComparer.OrdinalIgnoreCase)
             && t.State is TileState.Unconnected or TileState.Optional);
     }
 
-    string TurnOnObc(CancellationToken ct)
+    string TurnOnObc(MenuScreen screen, CancellationToken ct)
     {
-        if (!menus.ClickAt(new Area(1556, 55, 50, 50), "OpenBikeControl icon")) return "not clicked";
+        if (!menus.ClickAt(MenuScreens.ObcIcon(screen), "OpenBikeControl icon")) return "not clicked";
         if (WaitFor(MenuScreens.Discard, TimeSpan.FromSeconds(4), ct) is not { } dialog) return "no question appeared";
         menus.ClickAt(dialog.Screen.Targets[1].Area, "Yes");
         return "Yes";

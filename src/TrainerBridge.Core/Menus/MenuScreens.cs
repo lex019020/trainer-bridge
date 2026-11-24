@@ -93,6 +93,8 @@ public static class MenuScreens
     // Shared targets first: static fields are initialised in the order they are written.
     /// <summary>The round back arrow in the top left corner (most screens).</summary>
     static readonly MenuTarget BackArrow = T("back", 0, 0, 120, 120);
+    /// <summary>The devices icon among the pause menu's icons (statistics, garage, devices, settings, link).</summary>
+    static readonly MenuTarget PausedDevices = T("devices", 1600, 145, 70, 70);
     /// <summary>Ride (with a power source) or Skip (without): both lie under this part of the corner.</summary>
     static readonly MenuTarget DevicesNext = T("Next", 1585, 970, 282, 80);
     /// <summary>The command of holding A on the device screen.</summary>
@@ -120,9 +122,11 @@ public static class MenuScreens
     // one on the distance value failed once the ride had covered some distance)
     public static readonly MenuScreen Paused = new("paused",
         [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(1100, 700, 0x3C5CD7)],
-        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80)],
+        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80), PausedDevices],
         Back: T("Resume Ride", 1395, 850, 423, 80),
         Main: T("Resume Ride", 1395, 850, 423, 80),
+        // hold A: open the device screen, connect what is unconnected (OpenBikeControl first) and come back here
+        HoldA: PausedDevices with { Name = "auto setup", Command = AutoSetup },
         Legend: new(960, 1019));           // under End Ride / Resume Ride, at the bottom edge of the panel
 
     public static readonly MenuScreen CalendarPanel = new("calendar day",
@@ -292,6 +296,26 @@ public static class MenuScreens
         Dynamic: r => [.. FindDeviceTiles(r).Select(t => new MenuTarget(t.Name, t.Area))],
         Legend: new(920, 1010));           // the bottom edge, between the sport icons and Ride / Skip
 
+    /// <summary>
+    /// The device screen opened from the pause menu: the same tiles, but the header has no clean-up and settings icons
+    /// (the others move right: the OpenBikeControl icon is at 1791) and there are no sport icons; Ride goes back to the
+    /// pause menu.
+    /// </summary>
+    public static readonly MenuScreen DevicesInRide = new("devices (ride)",
+        [P(87, 80, 0x89919F), P(1281, 80, 0xF3F4F6), P(1491, 80, 0x526CD3), P(88, 1006, 0xF3F4F6)],
+        [DevicesNext],
+        Back: DevicesNext,
+        Main: DevicesNext,
+        HoldA: new MenuTarget("auto setup", new Area(210, 243, 1506, 564), Command: AutoSetup),
+        Dynamic: r => [.. FindDeviceTiles(r).Select(t => new MenuTarget(t.Name, t.Area))],
+        Legend: new(760, 1010));
+
+    /// <summary>Is this one of the two device screens (from the start, or from the pause menu)?</summary>
+    public static bool IsDevices(MenuScreen? s) => s == Devices || s == DevicesInRide;
+
+    /// <summary>Where the OpenBikeControl icon is on a device screen.</summary>
+    public static Area ObcIcon(MenuScreen s) => s == DevicesInRide ? new Area(1766, 55, 50, 50) : new Area(1556, 55, 50, 50);
+
     public static readonly MenuScreen Home = new("home",
         [P(1231, 223, 0x7A6210), P(750, 640, 0xFACF35), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)],
         // only what the bridge can work with (Live Coach, MyBunch, Training Plans, Arcade are left out)
@@ -314,7 +338,7 @@ public static class MenuScreens
     [
         Discard, Summary, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
-        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, Home, Ride,
+        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];
 
     /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell (4 full weeks are visible).</summary>
