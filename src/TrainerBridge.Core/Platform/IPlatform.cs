@@ -22,6 +22,8 @@ public interface IPlatform
     IPointer Pointer { get; }
     IKeyboard Keyboard { get; }
     IForegroundApp Foreground { get; }
+    /// <summary>MyWhoosh itself: is it running, and starting it (the offer on a woken Click).</summary>
+    IAppLauncher MyWhoosh { get; }
 }
 
 /// <summary>A Bluetooth LE peripheral that the platform keeps connected (reconnects by itself) while <see cref="RunAsync"/> runs.</summary>
@@ -119,6 +121,14 @@ public interface IKeyboard
     /// <summary>Key down; returns what happened, for the log.</summary>
     string Down(string key);
     string Up(string key);
+}
+
+/// <summary>An app the bridge can start (MyWhoosh).</summary>
+public interface IAppLauncher
+{
+    bool IsRunning { get; }
+    /// <summary>Starts the app; false when that could not be done.</summary>
+    bool Launch();
 }
 
 /// <summary>Which app is in front (junction clicks only go to MyWhoosh).</summary>

@@ -47,7 +47,7 @@ static class BridgeApp
         }
         Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
-        var platform = new WindowsPlatform(parkPointer: cfg.HidePointer);
+        var platform = new WindowsPlatform(parkPointer: cfg.HidePointer, myWhooshLaunch: cfg.MyWhooshLaunch);
         var engine = new BridgeEngine(cfg, platform);
         engine.Start();
 
@@ -100,7 +100,9 @@ sealed class TrayContext : ApplicationContext
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
         }
-        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation) _hints = new ScreenHints(cfg);
+        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer) _hints = new ScreenHints(cfg);
+        // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
+        if (engine.Launch is { } launch) launch.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
         // what is on the screen (menu, junction): hints, and the gear window hides in MyWhoosh menus
         engine.Watcher.Changed += st => _ui.Post(_ =>
         {

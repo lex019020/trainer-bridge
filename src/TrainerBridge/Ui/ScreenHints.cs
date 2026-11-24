@@ -45,11 +45,22 @@ sealed class ScreenHints : IDisposable
 
     Color ColorOf(string letter) => _colors.TryGetValue(letter, out var c) ? c : Color.FromArgb(160, 164, 170);
 
+    ScreenState _last = ScreenState.Empty;
+    LaunchStage _launch;
+
     /// <summary>Call on the UI thread.</summary>
     public void Show(ScreenState st)
     {
+        _last = st;
         try { ShowHints(st); }
         catch (Exception ex) { Log.Warn($"hints: {ex.Message}"); }
+    }
+
+    /// <summary>Call on the UI thread: the offer to start MyWhoosh (shown in the middle of the screen until it ends).</summary>
+    public void ShowLaunch(LaunchStage stage)
+    {
+        _launch = stage;
+        Show(_last);
     }
 
     void ShowHints(ScreenState st)
@@ -57,7 +68,17 @@ sealed class ScreenHints : IDisposable
         var origin = Screen.PrimaryScreen!.Bounds.Location; // state is in primary-screen pixels
         var badges = new List<HintBadge>();
         Rectangle? frame = null, panel = null;
-        if (_junctions && st.MyWhooshInFront && st.Tiles.Count > 0)
+        if (_launch != LaunchStage.None)
+        {
+            var bounds = Screen.PrimaryScreen!.Bounds;
+            double sx = bounds.Width / (double)MenuScreens.Width, sy = bounds.Height / (double)MenuScreens.Height;
+            var legend = _launch == LaunchStage.Offer
+                ? new List<(string, string, bool)> { ("", "MyWhoosh is closed.", false), ("", "Hold:", false), ("Y", "Start MyWhoosh", true) }
+                : [("A", "Confirm: Start MyWhoosh", false), ("", "Any other button cancels", false)];
+            panel = Legend(legend, new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 2), origin, sx, sy,
+                Math.Max(32, (int)(44 * sy)), badges);
+        }
+        else if (_junctions && st.MyWhooshInFront && st.Tiles.Count > 0)
             foreach (var t in st.Tiles.Where(t => _letters.ContainsKey(t.Direction)))
             {
                 var l = _letters[t.Direction];
@@ -91,7 +112,6 @@ sealed class ScreenHints : IDisposable
         var screen = Screen.PrimaryScreen!.Bounds;
         var legend = new List<(string Letter, string Text, bool Hold)>();
         bool obc = m.Screen.Obc is not null;
-        const string Diamond = "◆";
 
         if (!obc && m.Current is { } cur)
         {
@@ -152,64 +172,9 @@ sealed class ScreenHints : IDisposable
             legend.Add(("", "Any other button cancels", false));
         }
 
-        // the legend: one dark panel with the arrows as a diamond (like on the puck), badges and words, in a row or a
-        // column at the place chosen for the screen (MenuScreen.Legend)
-        Rectangle? panel = null;
-        if (legend.Count > 0)
-        {
-            int ld = Math.Max(30, d);
-            int ds = Math.Max(24, ld * 7 / 10);                // diamond badge
-            const int Gap = 18, Pad = 14, RowGap = 8;
-            using var font = HintForm.LabelFont(ld);
-            int TextW(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(t, font).Width + 14;
-            int ItemW((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds + 6 + TextW(l.Text)
-                : l.Letter.Length == 0 ? TextW(l.Text)
-                : ld + (l.Hold ? 10 : 0) + (l.Text.Length == 0 ? 4 : TextW(l.Text));
-            int ItemH((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds : ld;
-
-            // the two layouts: each item's top-left offset inside the panel, and the panel size
-            var row = new List<Point>(); int rx = Pad, rowH = legend.Max(ItemH);
-            foreach (var l in legend) { row.Add(new Point(rx, Pad + (rowH - ItemH(l)) / 2)); rx += ItemW(l) + Gap; }
-            var rowSize = new Size(rx - Gap + Pad, rowH + 2 * Pad);
-            var col = new List<Point>(); int cy = Pad;
-            foreach (var l in legend) { col.Add(new Point(Pad, cy)); cy += ItemH(l) + RowGap; }
-            var colSize = new Size(legend.Max(ItemW) + 2 * Pad, cy - RowGap + Pad);
-
-            // the place chosen for this screen (the bottom edge if it has none), kept inside MyWhoosh and the screen
-            var place = m.Screen.Legend ?? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height);
-            bool column = place.Column;
-            var size = column ? colSize : rowSize;
-            var area = Rectangle.Intersect(screen, new Rectangle(origin.X, origin.Y,
-                (int)(MenuScreens.Width * m.ScaleX), (int)(MenuScreens.Height * m.ScaleY)));
-            area.Inflate(-8, -6);
-            int px = origin.X + (int)Math.Round(place.X * m.ScaleX), py = origin.Y + (int)Math.Round(place.Y * m.ScaleY);
-            var box = new Rectangle(
-                Math.Clamp(px - size.Width / 2, area.Left, Math.Max(area.Left, area.Right - size.Width)),
-                Math.Clamp(py - size.Height / 2, area.Top, Math.Max(area.Top, area.Bottom - size.Height)),
-                size.Width, size.Height);
-            panel = box;
-
-            var offsets = column ? col : row;
-            for (int i = 0; i < legend.Count; i++)
-            {
-                var (letter, text, hold) = legend[i];
-                int x = box.Left + offsets[i].X, top = box.Top + offsets[i].Y;
-                int y = top + ItemH(legend[i]) / 2;
-                if (letter == Diamond)
-                {
-                    int cx = x + 3 * ds / 2;
-                    badges.Add(new HintBadge(cx, y - ds, ds, "Y", ColorOf("Y"), false));
-                    badges.Add(new HintBadge(cx - ds, y, ds, "Z", ColorOf("Z"), false));
-                    badges.Add(new HintBadge(cx + ds, y, ds, "A", ColorOf("A"), false));
-                    badges.Add(new HintBadge(cx, y + ds, ds, "B", ColorOf("B"), false));
-                    if (text.Length > 0) badges.Add(new HintBadge(x + 3 * ds + 6 - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
-                }
-                else if (letter.Length == 0)
-                    badges.Add(new HintBadge(x - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
-                else
-                    badges.Add(new HintBadge(x + ld / 2 + (hold ? 5 : 0), y, ld, letter, ColorOf(letter), false, text.Length == 0 ? null : text, hold));
-            }
-        }
+        // the legend at the place chosen for the screen (MenuScreen.Legend; the bottom edge if it has none)
+        Rectangle? panel = legend.Count == 0 ? null
+            : Legend(legend, m.Screen.Legend ?? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height), origin, m.ScaleX, m.ScaleY, d, badges);
 
         // keep badges on the screen (the back arrow sits in the corner)
         for (int i = 0; i < badges.Count; i++)
@@ -222,6 +187,68 @@ sealed class ScreenHints : IDisposable
             };
         }
         return (frame, panel);
+    }
+
+    const string Diamond = "◆";
+
+    /// <summary>
+    /// The legend: one dark panel with the arrows as a diamond (like on the puck), badges and words, in a row or a
+    /// column centred at <paramref name="place"/> (reference pixels), kept inside MyWhoosh and the screen.
+    /// </summary>
+    Rectangle Legend(List<(string Letter, string Text, bool Hold)> legend, LegendPlace place, Point origin, double sx, double sy,
+        int d, List<HintBadge> badges)
+    {
+        var screen = Screen.PrimaryScreen!.Bounds;
+        int ld = Math.Max(30, d);
+        int ds = Math.Max(24, ld * 7 / 10);                // diamond badge
+        const int Gap = 18, Pad = 14, RowGap = 8;
+        using var font = HintForm.LabelFont(ld);
+        int TextW(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(t, font).Width + 14;
+        int ItemW((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds + 6 + TextW(l.Text)
+            : l.Letter.Length == 0 ? TextW(l.Text)
+            : ld + (l.Hold ? 10 : 0) + (l.Text.Length == 0 ? 4 : TextW(l.Text));
+        int ItemH((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds : ld;
+
+        // the two layouts: each item's top-left offset inside the panel, and the panel size
+        var row = new List<Point>(); int rx = Pad, rowH = legend.Max(ItemH);
+        foreach (var l in legend) { row.Add(new Point(rx, Pad + (rowH - ItemH(l)) / 2)); rx += ItemW(l) + Gap; }
+        var rowSize = new Size(rx - Gap + Pad, rowH + 2 * Pad);
+        var col = new List<Point>(); int cy = Pad;
+        foreach (var l in legend) { col.Add(new Point(Pad, cy)); cy += ItemH(l) + RowGap; }
+        var colSize = new Size(legend.Max(ItemW) + 2 * Pad, cy - RowGap + Pad);
+
+        bool column = place.Column;
+        var size = column ? colSize : rowSize;
+        var area = Rectangle.Intersect(screen, new Rectangle(origin.X, origin.Y,
+            (int)(MenuScreens.Width * sx), (int)(MenuScreens.Height * sy)));
+        area.Inflate(-8, -6);
+        int px = origin.X + (int)Math.Round(place.X * sx), py = origin.Y + (int)Math.Round(place.Y * sy);
+        var box = new Rectangle(
+            Math.Clamp(px - size.Width / 2, area.Left, Math.Max(area.Left, area.Right - size.Width)),
+            Math.Clamp(py - size.Height / 2, area.Top, Math.Max(area.Top, area.Bottom - size.Height)),
+            size.Width, size.Height);
+
+        var offsets = column ? col : row;
+        for (int i = 0; i < legend.Count; i++)
+        {
+            var (letter, text, hold) = legend[i];
+            int x = box.Left + offsets[i].X, top = box.Top + offsets[i].Y;
+            int y = top + ItemH(legend[i]) / 2;
+            if (letter == Diamond)
+            {
+                int cx = x + 3 * ds / 2;
+                badges.Add(new HintBadge(cx, y - ds, ds, "Y", ColorOf("Y"), false));
+                badges.Add(new HintBadge(cx - ds, y, ds, "Z", ColorOf("Z"), false));
+                badges.Add(new HintBadge(cx + ds, y, ds, "A", ColorOf("A"), false));
+                badges.Add(new HintBadge(cx, y + ds, ds, "B", ColorOf("B"), false));
+                if (text.Length > 0) badges.Add(new HintBadge(x + 3 * ds + 6 - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
+            }
+            else if (letter.Length == 0)
+                badges.Add(new HintBadge(x - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
+            else
+                badges.Add(new HintBadge(x + ld / 2 + (hold ? 5 : 0), y, ld, letter, ColorOf(letter), false, text.Length == 0 ? null : text, hold));
+        }
+        return box;
     }
 
     /// <summary>A target's name for the hints: a clearer word where MyWhoosh's is terse, always starting with a capital letter.</summary>

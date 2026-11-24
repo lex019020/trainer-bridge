@@ -10,7 +10,7 @@ using TrainerBridge.Ui;
 namespace TrainerBridge.Platform;
 
 /// <summary>Windows implementation: WinRT Bluetooth LE, Bonjour dns-sd.exe, GDI screen capture, SendInput.</summary>
-sealed class WindowsPlatform(bool parkPointer = false) : IPlatform
+sealed class WindowsPlatform(bool parkPointer = false, string myWhooshLaunch = "") : IPlatform
 {
     public ITrainerDevice CreateTrainer(string address) => new TrainerClient(address);
     public IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds) =>
@@ -22,6 +22,34 @@ sealed class WindowsPlatform(bool parkPointer = false) : IPlatform
     public IPointer Pointer { get; } = new WinPointer(parkPointer);
     public IKeyboard Keyboard { get; } = new WinKeyboard();
     public IForegroundApp Foreground { get; } = new WinForeground();
+    public IAppLauncher MyWhoosh { get; } = new WinApp("MyWhoosh", myWhooshLaunch);
+}
+
+/// <summary>
+/// An app found by its process name and started through the shell: a Microsoft Store app as
+/// "shell:AppsFolder\{package family}!{app id}" (through explorer.exe), or a path to an .exe.
+/// </summary>
+sealed class WinApp(string processName, string launch) : IAppLauncher
+{
+    public bool IsRunning
+    {
+        get
+        {
+            var found = Process.GetProcessesByName(processName);
+            foreach (var p in found) p.Dispose();
+            return found.Length > 0;
+        }
+    }
+
+    public bool Launch()
+    {
+        if (string.IsNullOrWhiteSpace(launch)) return false;
+        var start = launch.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
+            ? new ProcessStartInfo("explorer.exe", launch) { UseShellExecute = true }
+            : new ProcessStartInfo(launch) { UseShellExecute = true };
+        using var p = Process.Start(start);
+        return true;
+    }
 }
 
 /// <summary>The primary screen through GDI (physical pixels: the app is per-monitor DPI aware).</summary>

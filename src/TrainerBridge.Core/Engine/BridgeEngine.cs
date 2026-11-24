@@ -81,6 +81,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
         _model = new GearPowerModel(cfg);
         _click.KeepAwakeWhen = () => AppConnected;
+        if (cfg.LaunchOffer) Launch = new LaunchOffer(platform.MyWhoosh, cfg.MenuHoldMs);
         _click.Pressed += OnClick;
         _click.Released += OnClickReleased;
         _trainer.ReadyChanged += r => Log.Info($"trainer {(r ? "connected" : "disconnected")}");
@@ -93,6 +94,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     public JunctionChooser Junctions { get; }
     /// <summary>MyWhoosh menus with the Click buttons.</summary>
     public MenuNavigator Menus { get; }
+    /// <summary>The offer to start MyWhoosh from a woken Click (null when turned off).</summary>
+    public LaunchOffer? Launch { get; }
     AutoConnect? _autoConnect;
     /// <summary>Looks at the screen while MyWhoosh is in front: menu screen, junction tiles (for the hints and the buttons).</summary>
     public ScreenWatcher Watcher { get; }
@@ -461,6 +464,8 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     void OnClickReleased(ClickButtons released)
     {
+        if (Launch is not null) released &= ~Launch.Released(released);
+        if (released == ClickButtons.None) return;
         released = MenuReleased(released);
         lock (_letterLock)
             foreach (var (button, name) in LetterButtons)
@@ -470,6 +475,7 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     void OnClick(ClickButtons pressed)
     {
+        if (Launch?.Pressed(pressed) == true) return; // MyWhoosh is not running: the offer to start it takes the buttons
         if (MenuButtons(pressed)) return;
         LetterButtonsChanged(pressed, down: true);
         pressed &= ClickButtons.Plus | ClickButtons.B;
@@ -576,6 +582,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             last = now;
             try
             {
+                Launch?.Tick(_click.IsConnected);
                 Tick(dt);
                 rideAcc += dt;
                 if (rideAcc >= 1) { rideAcc = 0; WriteRideLine(); }

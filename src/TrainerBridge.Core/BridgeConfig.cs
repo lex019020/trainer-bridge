@@ -88,6 +88,13 @@ public sealed class BridgeConfig
     /// </summary>
     public bool AutoConnect { get; set; }
     public string[] AutoConnectTiles { get; set; } = ["trainer", "power source", "heart rate", "cadence", "speed / control"];
+    /// <summary>
+    /// While MyWhoosh is not running the Click is left to sleep; when it wakes up (a press), offer to start MyWhoosh:
+    /// hold Y, then A confirms (any other button cancels).
+    /// </summary>
+    public bool LaunchOffer { get; set; } = true;
+    /// <summary>How to start MyWhoosh: the Microsoft Store app (as here) or a path to MyWhoosh.exe.</summary>
+    public string MyWhooshLaunch { get; set; } = @"shell:AppsFolder\MyWhooshTechnologyService.644173E064ED2_eps1123pz0kt0!MYWHOOSH";
     /// <summary>After the bridge clicks (menus, junction tiles): leave the mouse pointer in the bottom right corner, out
     /// of sight, instead of putting it back where it was.</summary>
     public bool HidePointer { get; set; } = true;

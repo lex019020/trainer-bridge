@@ -113,6 +113,10 @@ gears will work, but the load may differ from the calculated one; you can adjust
    the screen opens (in that time MyWhoosh connects the saved devices itself), once per session.
 9. After the ride: tray icon → "Exit (release the trainer)". If you just close MyWhoosh, the bridge releases the
    trainer by itself after 5 seconds.
+10. **Starting MyWhoosh from the Click.** While MyWhoosh is not running, the bridge leaves the Click alone (no
+    keep-alive), so it falls asleep after about a minute. Press any of its buttons: when it wakes up and connects,
+    the middle of the screen shows "MyWhoosh is closed. Hold: Y Start MyWhoosh". Hold Y, then press A to confirm
+    (any other button cancels); the offer goes away after 30 s or once MyWhoosh runs.
 
 Do not run BikeControl at the same time as the bridge: the Click and the trainer accept only one connection.
 
@@ -158,8 +162,10 @@ Then, with the bridge running, in the device connection window:
   `ClickObcButtons` — what the buttons do when there is no junction.
 - `OverlayCorner`: `BottomLeft` (default), `TopLeft`, `TopRight`, `BottomRight`; `ShowOverlay: false` — no window;
   `OverlayOnlyWithMyWhoosh: false` — always show the window.
-- `ClickKeepAlive`: `Reset` (default, a RESET `ClickKeepAliveSeconds` = 50 s after the Click connects)
-  or `None` (the Click falls asleep after 66 s). Frequent reboots drain the Click's battery faster.
+- `ClickKeepAlive`: `Reset` (default, a RESET `ClickKeepAliveSeconds` = 50 s after the Click connects, only while
+  MyWhoosh is connected) or `None` (the Click falls asleep after 66 s). Frequent reboots drain the Click's battery faster.
+- `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
+  Microsoft Store app by default, or a path to `MyWhoosh.exe`).
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
 - `MenuNavigation: false` — leave the Click buttons alone in MyWhoosh menus; `MenuHoldMs` (600) — how long to hold a
   button in menus; `MenuLongPressMs` (800) — how long to hold Y in a ride to open the pause menu.
