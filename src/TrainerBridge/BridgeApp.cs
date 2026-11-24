@@ -31,6 +31,18 @@ static class BridgeApp
             return 1;
         }
         Log.Info($"TrainerBridge {Program.Version} starting; config {BridgeConfig.DefaultPath}");
+        if (string.IsNullOrWhiteSpace(cfg.TrainerAddress))
+        {
+            Log.Warn("no TrainerAddress in config.json");
+            MessageBox.Show(
+                "Не указан Bluetooth-адрес станка.\n\n" +
+                "1. Разбудите станок (покрутите педали) и нажмите кнопку на Click.\n" +
+                "2. В терминале: TrainerBridge.exe scan 15 — покажет станки FTMS и Zwift Click.\n" +
+                $"3. Впишите адреса в {BridgeConfig.DefaultPath}, например:\n" +
+                "   { \"TrainerAddress\": \"F8:E4:E9:00:00:00\", \"ClickAddress\": \"CC:0A:DF:00:00:00\" }",
+                "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 1;
+        }
         Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
         var engine = new BridgeEngine(cfg);

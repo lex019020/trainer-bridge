@@ -121,6 +121,11 @@ abstract class BleLink : IAsyncDisposable
     /// <summary>Keeps the device connected until cancelled.</summary>
     public async Task RunAsync(CancellationToken ct)
     {
+        if (_address == 0)
+        {
+            Log.Warn($"{Label}: no address in config.json (find it with: TrainerBridge.exe scan)");
+            return;
+        }
         var delay = TimeSpan.FromSeconds(1);
         while (!ct.IsCancellationRequested)
         {

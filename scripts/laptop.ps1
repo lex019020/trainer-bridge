@@ -1,6 +1,8 @@
 <#
 .SYNOPSIS
-  Build Trainer Bridge here and work with it on the TV laptop over SSH (host alias trainer-laptop).
+  Build Trainer Bridge here and work with it on the Windows PC next to the trainer over SSH.
+  The SSH host (alias from ~/.ssh/config) comes from -HostAlias, else $env:TRAINER_BRIDGE_HOST,
+  else the first line of scripts\laptop.host (not in git), else "trainer-laptop".
 
 .EXAMPLE
   .\scripts\laptop.ps1 -Deploy [-Start]       # build, copy to the laptop, (re)start the bridge in the user's session
@@ -28,10 +30,16 @@ param(
     [string]$Since = '00:00:00',
     [switch]$Shortcut,
     [string]$Exec,
-    [string]$HostAlias = 'trainer-laptop'
+    [string]$HostAlias
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
+if (-not $HostAlias) {
+    $hostFile = Join-Path $PSScriptRoot 'laptop.host'
+    $HostAlias = if ($env:TRAINER_BRIDGE_HOST) { $env:TRAINER_BRIDGE_HOST }
+                 elseif (Test-Path $hostFile) { (Get-Content $hostFile -TotalCount 1).Trim() }
+                 else { 'trainer-laptop' }
+}
 
 # Helpers defined on the laptop side of every remote script.
 $RemoteLib = @'

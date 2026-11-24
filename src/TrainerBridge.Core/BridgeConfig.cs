@@ -24,10 +24,12 @@ public enum GearMode
 /// <summary>Settings in %APPDATA%\TrainerBridge\config.json. Missing keys keep their defaults (see config.defaults.json).</summary>
 public sealed class BridgeConfig
 {
-    public string TrainerAddress { get; set; } = "F8:E4:E9:00:00:01";
-    public string ClickAddress { get; set; } = "CC:0A:DF:00:00:01";
+    /// <summary>Bluetooth address of the FTMS trainer, e.g. "F8:E4:E9:00:00:00" (TrainerBridge.exe scan lists candidates).</summary>
+    public string TrainerAddress { get; set; } = "";
+    /// <summary>Right Zwift Click v2; empty = no Click (gears from the tray menu only).</summary>
+    public string ClickAddress { get; set; } = "";
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
-    public string PowerMeterAddress { get; set; } = "00:00:00:00:00:02";
+    public string PowerMeterAddress { get; set; } = "";
     /// <summary>
     /// Power sent to MyWhoosh: Trainer (default: the bridge leaves the power meter alone, MyWhoosh pairs it directly),
     /// Auto = power meter while it delivers data, otherwise the trainer; Meter = power meter only.

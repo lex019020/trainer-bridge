@@ -196,37 +196,76 @@ static class Tests
         return 0;
     }
 
-    /// <summary>scan N: list BLE devices that advertise (active scan) and the system connection state of ours.</summary>
+    /// <summary>
+    /// scan N: list BLE devices that advertise (active scan), mark FTMS trainers, power meters and Zwift Clicks,
+    /// and print the addresses to put into config.json; also the system connection state of the configured ones.
+    /// </summary>
     public static async Task<int> Scan(string[] a)
     {
         var cfg = BridgeConfig.Load();
         int seconds = Arg(a, 0, 10);
-        var ours = new Dictionary<ulong, string>
-        {
-            [BleUtil.ParseAddress(cfg.TrainerAddress)] = "trainer",
-            [BleUtil.ParseAddress(cfg.ClickAddress)] = "click",
-        };
-        if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress)) ours[BleUtil.ParseAddress(cfg.PowerMeterAddress)] = "meter";
-        var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count)>();
+        var ours = new Dictionary<ulong, string>();
+        foreach (var (address, tag) in new[] { (cfg.TrainerAddress, "trainer"), (cfg.ClickAddress, "click"), (cfg.PowerMeterAddress, "meter") })
+            if (BleUtil.ParseAddress(address) is var v && v != 0) ours[v] = tag;
+        var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count, string kind)>();
         var w = new Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher
         {
             ScanningMode = Windows.Devices.Bluetooth.Advertisement.BluetoothLEScanningMode.Active,
         };
-        w.Received += (_, e) => seen.AddOrUpdate(e.BluetoothAddress,
-            _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1),
-            (_, old) => (string.IsNullOrEmpty(old.name) ? e.Advertisement.LocalName : old.name, e.RawSignalStrengthInDBm, old.count + 1));
+        w.Received += (_, e) =>
+        {
+            string kind = Kind(e.Advertisement);
+            seen.AddOrUpdate(e.BluetoothAddress,
+                _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1, kind),
+                (_, old) => (string.IsNullOrEmpty(old.name) ? e.Advertisement.LocalName : old.name, e.RawSignalStrengthInDBm, old.count + 1,
+                             old.kind.Length > 0 ? old.kind : kind));
+        };
+        Console.WriteLine($"Scanning {seconds} s: wake the trainer (pedal) and press a button on the Click...");
         w.Start();
         await Task.Delay(TimeSpan.FromSeconds(seconds));
         w.Stop();
         Log.Info($"{seen.Count} devices advertised in {seconds} s:");
-        foreach (var (addr, v) in seen.OrderByDescending(x => x.Value.rssi))
-            Log.Info($"  {addr:X12} {(ours.TryGetValue(addr, out var tag) ? $"[{tag}] " : "")}'{v.name}' rssi {v.rssi} x{v.count}");
+        foreach (var (addr, v) in seen.OrderByDescending(x => x.Value.kind.Length > 0).ThenByDescending(x => x.Value.rssi))
+            Log.Info($"  {Format(addr)} {(ours.TryGetValue(addr, out var tag) ? $"[{tag}] " : "")}{(v.kind.Length > 0 ? $"<{v.kind}> " : "")}'{v.name}' rssi {v.rssi} x{v.count}");
         foreach (var (addr, tag) in ours)
         {
             using var d = await Windows.Devices.Bluetooth.BluetoothLEDevice.FromBluetoothAddressAsync(addr);
-            Log.Info($"{tag} {addr:X12}: {(seen.ContainsKey(addr) ? "advertising" : "not advertising")}, system status {d?.ConnectionStatus.ToString() ?? "unknown"}");
+            Log.Info($"{tag} {Format(addr)}: {(seen.ContainsKey(addr) ? "advertising" : "not advertising")}, system status {d?.ConnectionStatus.ToString() ?? "unknown"}");
         }
+
+        string? First(string kind) => seen.Where(x => x.Value.kind == kind).OrderByDescending(x => x.Value.rssi).Select(x => Format(x.Key)).FirstOrDefault();
+        var lines = new List<string>();
+        if (First("FTMS trainer") is { } t) lines.Add($"  \"TrainerAddress\": \"{t}\"");
+        if (First("Zwift Click v2 right") is { } c) lines.Add($"  \"ClickAddress\": \"{c}\"");
+        if (lines.Count > 0)
+            Console.WriteLine($"\nFor {BridgeConfig.DefaultPath}:\n{{\n{string.Join(",\n", lines)}\n}}");
+        else
+            Console.WriteLine("\nNo FTMS trainer or right Zwift Click v2 seen: wake them and scan again (TrainerBridge.exe scan 20).");
         return 0;
+
+        static string Format(ulong addr) => string.Join(":", Enumerable.Range(0, 6).Select(i => ((addr >> (8 * (5 - i))) & 0xFF).ToString("X2")));
+    }
+
+    /// <summary>What an advertisement looks like: FTMS trainer, power meter or a Zwift controller (manufacturer 0x094A).</summary>
+    static string Kind(Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisement ad)
+    {
+        foreach (var m in ad.ManufacturerData)
+        {
+            if (m.CompanyId != 0x094A || m.Data.Length < 1) continue;
+            var bytes = BleUtil.ToArray(m.Data);
+            return bytes[0] switch
+            {
+                0x0A => "Zwift Click v2 right",
+                0x0B => "Zwift Click v2 left",
+                0x09 => "Zwift Click",
+                0x02 or 0x03 => "Zwift Play",
+                0x07 or 0x08 => "Zwift Ride",
+                _ => $"Zwift 0x{bytes[0]:X2}",
+            };
+        }
+        if (ad.ServiceUuids.Contains(Uuids.Short(0x1826))) return "FTMS trainer";
+        if (ad.ServiceUuids.Contains(Uuids.Short(0x1818))) return "power meter";
+        return "";
     }
 
     static string? Option(string[] a, string name) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }

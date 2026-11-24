@@ -8,8 +8,9 @@ namespace TrainerBridge.Ble;
 
 static class BleUtil
 {
-    public static ulong ParseAddress(string address) =>
-        Convert.ToUInt64(address.Replace(":", "").Replace("-", ""), 16);
+    /// <summary>"F8:E4:E9:00:00:00" (or with dashes / without separators) as a number; empty = 0 (not configured).</summary>
+    public static ulong ParseAddress(string? address) =>
+        string.IsNullOrWhiteSpace(address) ? 0 : Convert.ToUInt64(address.Trim().Replace(":", "").Replace("-", ""), 16);
 
     public static byte[] ToArray(this IBuffer buffer) => WindowsRuntimeBufferExtensions.ToArray(buffer);
 
