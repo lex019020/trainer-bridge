@@ -78,4 +78,26 @@ public class AutoConnectTests
         Assert.Equal(2, pointer.Clicks.Count);            // nothing else: the other tiles are green, secondary power is not listed
         cts.Cancel();
     }
+
+    [Fact]
+    public void HoldingAOnTheDeviceScreenRunsTheSetupThatDoesNotRunByItself()
+    {
+        var screen = DevicesScreen();
+        var pointer = new Pointer();
+        var menus = new MenuNavigator(screen, pointer, new Front());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var auto = new AutoConnect(menus, watcher, () => true, ["heart rate"], settle: TimeSpan.Zero, automatic: false);
+        menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var run = auto.RunAsync(cts.Token);
+
+        watcher.Look();
+        Thread.Sleep(2500);
+        Assert.Empty(pointer.Clicks);                      // not by itself
+        Assert.Equal("command auto setup", menus.Handle(MenuKey.HoldA));
+        watcher.Look();
+        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 5000);
+        Assert.Equal((393, 681), pointer.Clicks[0]);       // the heart rate tile
+        cts.Cancel();
+    }
 }

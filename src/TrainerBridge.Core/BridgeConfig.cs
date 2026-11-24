@@ -81,11 +81,12 @@ public sealed class BridgeConfig
     /// <summary>In a menu: hold "+" this long to go back, Y to press the main button.</summary>
     public int MenuHoldMs { get; set; } = 600;
     /// <summary>
-    /// On MyWhoosh's device screen (after about 10 s): turn on OpenBikeControl (icon → Yes) and pair the tiles listed in
-    /// <see cref="AutoConnectTiles"/> that are still unconnected (first device found). "secondary power" is left out by
-    /// default: the list may offer the bridge itself instead of the bike's power meter.
+    /// Auto setup on MyWhoosh's device screen: turn on OpenBikeControl (icon → Yes) and pair the tiles listed in
+    /// <see cref="AutoConnectTiles"/> that are still unconnected (first device found). Holding A on that screen runs it;
+    /// true: it also runs by itself about 10 s after the screen opens (once per MyWhoosh session). "secondary power" is
+    /// left out by default: the list may offer the bridge itself instead of the bike's power meter.
     /// </summary>
-    public bool AutoConnect { get; set; } = true;
+    public bool AutoConnect { get; set; }
     public string[] AutoConnectTiles { get; set; } = ["trainer", "heart rate", "cadence", "speed / control"];
     /// <summary>After the bridge clicks (menus, junction tiles): leave the mouse pointer in the bottom right corner, out
     /// of sight, instead of putting it back where it was.</summary>

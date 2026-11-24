@@ -144,10 +144,13 @@ public sealed class BridgeEngine : IAsyncDisposable
         _tasks.Add(Task.Run(() => _click.RunAsync(ct)));
         if (_meter is not null) _tasks.Add(Task.Run(() => _meter.RunAsync(ct)));
         if (_cfg.MenuNavigation || _cfg.AutoConnect || (_cfg.JunctionClicks && _cfg.JunctionHints)) _tasks.Add(Task.Run(() => Watcher.RunAsync(ct)));
-        if (_cfg.AutoConnect)
+        if (_cfg.AutoConnect || _cfg.MenuNavigation)
         {
-            _autoConnect = new AutoConnect(Menus, Watcher, () => _obc is null || _obc.ClientCount > 0, _cfg.AutoConnectTiles);
-            _tasks.Add(Task.Run(() => _autoConnect.RunAsync(ct)));
+            // holding A on the device screen runs it; with AutoConnect it also runs by itself
+            var auto = _autoConnect = new AutoConnect(Menus, Watcher, () => _obc is null || _obc.ClientCount > 0, _cfg.AutoConnectTiles,
+                automatic: _cfg.AutoConnect);
+            Menus.CommandRequested += cmd => { if (cmd == MenuScreens.AutoSetup) auto.RunNow(); };
+            _tasks.Add(Task.Run(() => auto.RunAsync(ct)));
         }
         _tasks.Add(Task.Run(() => TickLoopAsync(_tickCts.Token)));
         return true;

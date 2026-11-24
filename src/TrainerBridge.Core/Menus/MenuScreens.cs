@@ -22,9 +22,10 @@ public readonly record struct SliderMove(int Y, int Step, int? To = null);
 /// Something on a MyWhoosh screen. A press clicks it, or presses an OpenBikeControl button (<see cref="Obc"/>), or
 /// drags a slider (<see cref="Slider"/>), or turns the mouse wheel (<see cref="Wheel"/> notches, + = up) at
 /// <see cref="WheelAt"/> (a list that scrolls with the wheel). <see cref="Confirm"/>: needs a second press.
+/// <see cref="Command"/>: a bridge command instead of a click (a held button's "auto setup"); the area only places the hint.
 /// </summary>
 public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null,
-    int? Wheel = null, Area? WheelAt = null);
+    int? Wheel = null, Area? WheelAt = null, string? Command = null);
 
 /// <summary>Screens where MyWhoosh shows its own focus and moves it with OpenBikeControl buttons.</summary>
 public sealed record ObcNav(byte Next, byte Prev, byte Select);
@@ -85,6 +86,8 @@ public static class MenuScreens
     // Shared targets first: static fields are initialised in the order they are written.
     /// <summary>The round back arrow in the top left corner (most screens).</summary>
     static readonly MenuTarget BackArrow = T("back", 0, 0, 120, 120);
+    /// <summary>The command of holding A on the device screen.</summary>
+    public const string AutoSetup = "auto setup";
     static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
     static readonly MenuTarget SettingsSave = T("Save", 1578, 964, 285, 82);
     /// <summary>Settings: along the bottom bar, over Reset H/W Save Data (the bridge does not press it).</summary>
@@ -271,6 +274,8 @@ public static class MenuScreens
          T("Ride", 1473, 970, 397, 80)],
         Back: T("Ride", 1473, 970, 397, 80),
         Main: T("Ride", 1473, 970, 397, 80),
+        // hold A: connect what is still unconnected (OpenBikeControl, the blue tiles), see AutoConnect
+        HoldA: new MenuTarget("auto setup", new Area(210, 243, 1506, 564), Command: AutoSetup),
         Legend: new(880, 1010));           // the bottom edge, between the sport icons and Ride
 
     public static readonly MenuScreen Home = new("home",

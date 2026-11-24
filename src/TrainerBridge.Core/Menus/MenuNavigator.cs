@@ -128,6 +128,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     public event Action<MenuState?>? Changed;
     /// <summary>After a click into MyWhoosh: the screen is about to change (look again soon).</summary>
     public event Action? Clicked;
+    /// <summary>A held button asked for a bridge command (<see cref="MenuTarget.Command"/>), raised outside the lock.</summary>
+    public event Action<string>? CommandRequested;
+    string? _command;
 
     public bool MyWhooshInFront => foreground.ProcessName.Contains("whoosh", StringComparison.OrdinalIgnoreCase);
 
@@ -170,6 +173,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             if (s is null || !s.Screen.IsMenu) return "not in a menu";
             if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
             _clicks = 0;
+            _command = null;
             result = s.Screen.Obc is { } obc ? HandleObc(s, obc, key) : HandleTargets(s, key);
             clicked = _clicks > 0;
             if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
@@ -187,6 +191,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         }
         Changed?.Invoke(Last);
         if (clicked) Clicked?.Invoke();
+        if (_command is { } command) CommandRequested?.Invoke(command);
         return result;
     }
 
@@ -256,7 +261,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 return s.Screen.Back is { } back ? Click(s, back) : "no back here";
             case MenuKey.HoldZ or MenuKey.HoldA or MenuKey.HoldB:
                 _pending = null;
-                return s.Screen.Hold(key) is { } shortcut ? Click(s, shortcut) : "nothing on that hold here";
+                if (s.Screen.Hold(key) is not { } shortcut) return "nothing on that hold here";
+                if (shortcut.Command is { } cmd) { _command = cmd; return $"command {cmd}"; }
+                return Click(s, shortcut);
             default:
                 _pending = null;
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
