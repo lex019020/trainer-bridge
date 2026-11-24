@@ -113,7 +113,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 _requested = false;
                 Log.Info("auto setup: done");
                 // opened from the pause menu: back there (Ride on this screen)
-                if (_fromPause && st.Menu!.Screen == MenuScreens.DevicesInRide) menus.ClickAt(MenuScreens.DevicesInRide.Main!.Area, "back to the pause menu");
+                if (_fromPause && st.Menu!.Screen == MenuScreens.DevicesInRide) menus.ClickAt(MenuScreens.DevicesInRide.Main!.Area, "Next"); // back to the pause menu
                 _fromPause = false;
             }
         }

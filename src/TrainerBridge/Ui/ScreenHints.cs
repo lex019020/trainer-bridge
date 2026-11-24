@@ -141,6 +141,17 @@ sealed class ScreenHints : IDisposable
             foreach (var (letter, _, text) in holds) legend.Add((letter, text, true));
         }
 
+        // a held button asks first (closing MyWhoosh): only its other button and "any other cancels" matter now
+        if (m.Pending is { ConfirmWith: { } confirmKey } held)
+        {
+            string letter = confirmKey switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
+            var hr = R(held);
+            badges.Add(new HintBadge(hr.Left - d / 2 - 8, hr.Top + hr.Height / 2, d, letter, ColorOf(letter), false));
+            legend.Clear();
+            legend.Add((letter, "Подтвердить: " + Nice(held.Name), false));
+            legend.Add(("", "Другая кнопка — отмена", false));
+        }
+
         // the legend: one dark panel with the arrows as a diamond (like on the puck), badges and words, in a row or a
         // column at the place chosen for the screen (MenuScreen.Legend)
         Rectangle? panel = null;

@@ -23,9 +23,10 @@ public readonly record struct SliderMove(int Y, int Step, int? To = null);
 /// drags a slider (<see cref="Slider"/>), or turns the mouse wheel (<see cref="Wheel"/> notches, + = up) at
 /// <see cref="WheelAt"/> (a list that scrolls with the wheel). <see cref="Confirm"/>: needs a second press.
 /// <see cref="Command"/>: a bridge command instead of a click (a held button's "auto setup"); the area only places the hint.
+/// <see cref="ConfirmWith"/>: a held button that asks first; this other button confirms, any other cancels.
 /// </summary>
 public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null,
-    int? Wheel = null, Area? WheelAt = null, string? Command = null);
+    int? Wheel = null, Area? WheelAt = null, string? Command = null, MenuKey? ConfirmWith = null);
 
 /// <summary>What a device tile's colour says: blue = not connected, light = not connected (an optional sensor),
 /// green = connected, purple = on (Virtual Steering).</summary>
@@ -101,6 +102,8 @@ public static class MenuScreens
     public const string AutoSetup = "auto setup";
     static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
     static readonly MenuTarget SettingsSave = T("Save", 1578, 964, 285, 82);
+    /// <summary>Settings: closing MyWhoosh takes two different buttons: hold Z, then A (MyWhoosh closes without asking).</summary>
+    static readonly MenuTarget CloseNow = new("close MyWhoosh", new Area(1584, 19, 63, 64), ConfirmWith: MenuKey.Right);
     /// <summary>Settings: along the bottom bar, over Reset H/W Save Data (the bridge does not press it).</summary>
     static readonly LegendPlace SettingsLegend = new(650, 1005);
 
@@ -220,20 +223,19 @@ public static class MenuScreens
             new("Gear Step -10 %", new Area(1236, 315, 70, 48), Slider: new SliderMove(339, -10)),
             .. SettingsTargets(),
         ],
-        Back: SettingsCancel, Main: SettingsSave,
+        Back: SettingsCancel, Main: SettingsSave, HoldZ: CloseNow,
         Legend: SettingsLegend);
 
     public static readonly MenuScreen Settings = new("settings",
         [P(67, 51, 0xCDD6D9), P(174, 142, 0x8F7B38), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
-        SettingsTargets(), Back: SettingsCancel, Main: SettingsSave,
+        SettingsTargets(), Back: SettingsCancel, Main: SettingsSave, HoldZ: CloseNow,
         Legend: SettingsLegend);
 
     static MenuTarget[] SettingsTargets() =>
     [
         // the other tabs hold switches the bridge does not handle: only General and Equipment
         T("General", 44, 120, 260, 46), T("Equipment", 305, 120, 260, 46), SettingsCancel, SettingsSave,
-        // MyWhoosh closes at once, without asking: the bridge wants a second press
-        T("close MyWhoosh", 1584, 19, 63, 64, confirm: true),
+        // the power button is not an item: MyWhoosh closes at once, so it takes hold Z + A (CloseNow)
     ];
 
     public static readonly MenuScreen AvailableDevices = new("available devices",

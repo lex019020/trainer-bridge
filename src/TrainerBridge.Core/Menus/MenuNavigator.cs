@@ -141,19 +141,27 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         {
             var r = new ProbeReader(screen);
             MenuState? state = null;
-            foreach (var s in MenuScreens.All)
+            MenuScreen? chosen = null;
+            foreach (var m in MenuScreens.All)
             {
-                if (!s.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
+                if (!m.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
+                chosen ??= m;
+                // the probes of two screens match: the one the last press should lead to wins
+                if (_expect is null) break;
+                if (_expect.Edge.To.Contains(m.Name)) { chosen = m; break; }
+            }
+            if (chosen is { } s)
+            {
                 // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
                 IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. Steady(s.Name, s.Dynamic(r)), .. s.Targets];
                 if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
                 int i = _index.GetValueOrDefault(s.Name);
                 if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
                 state = new MenuState(s, targets, targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1), _pending, r.ScaleX, r.ScaleY);
-                break;
             }
             Last = state;
             _lastUtc = DateTime.UtcNow;
+            if (MyWhooshInFront) Track(state?.Screen.Name);
             return state;
         }
     }
@@ -199,7 +207,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
             _clicks = 0;
             _command = null;
+            _via = null;
             result = s.Screen.Obc is { } obc ? HandleObc(s, obc, key) : HandleTargets(s, key);
+            if (_via is { } via) Expect(s.Screen.Name, via);
             clicked = _clicks > 0;
             if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
             {
@@ -220,6 +230,83 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         return result;
     }
 
+    // ---- the screen graph: where the bridge is, where it was, what it expects after a press
+
+    sealed record Expectation(ScreenEdge Edge, string From, string Via, DateTime Utc);
+    readonly List<ScreenVisit> _history = [];
+    Expectation? _expect;
+    string? _via;
+    DateTime _unknownSince = DateTime.MaxValue, _lastShot = DateTime.MinValue;
+    bool _unknownShot;
+    static readonly TimeSpan Wait = TimeSpan.FromSeconds(6), SlowWait = TimeSpan.FromSeconds(45);
+
+    /// <summary>Saves a screenshot with a tag (set by the engine): a press led somewhere unexpected or unknown.</summary>
+    public Action<string>? Snapshot { get; set; }
+
+    /// <summary>The screens seen lately, oldest first ("unknown" for one the bridge does not know).</summary>
+    public IReadOnlyList<ScreenVisit> History { get { lock (_gate) return [.. _history]; } }
+
+    /// <summary>What the last press should lead to, or null.</summary>
+    public string? Expecting { get { lock (_gate) return _expect is { } e ? $"{string.Join(" / ", e.Edge.To)} (after {e.Via} on {e.From})" : null; } }
+
+    /// <summary>A press of <paramref name="via"/> on <paramref name="from"/>: remember where it should lead.</summary>
+    void Expect(string? from, string via)
+    {
+        if (from is null) return;
+        var edge = ScreenGraph.Find(from, via);
+        if (edge is null) { Log.Info($"screen graph: no edge for {via} on {from}"); _expect = null; return; }
+        _expect = edge.To.Contains(ScreenGraph.Closed) ? null : new Expectation(edge, from, via, DateTime.UtcNow);
+    }
+
+    void Track(string? name)
+    {
+        var now = DateTime.UtcNow;
+        string shown = name ?? "unknown";
+        string? prev = _history.Count > 0 ? _history[^1].Screen : null;
+        if (shown != prev)
+        {
+            string? via = _expect is { } x && x.From == prev ? x.Via : null;
+            _history.Add(new ScreenVisit(shown, now, via));
+            if (_history.Count > 30) _history.RemoveAt(0);
+            Log.Info($"screen: {prev ?? "-"} -> {shown}{(via is null ? "" : $" (after {via})")}");
+            _unknownSince = name is null ? now : DateTime.MaxValue;
+            _unknownShot = false;
+        }
+        if (_expect is { } e)
+        {
+            if (name is not null && name != e.From)
+            {
+                if (!e.Edge.To.Contains(name)) Unexpected($"{e.Via} on {e.From} led to {name}, expected {string.Join(" / ", e.Edge.To)}", "unexpected");
+                _expect = null;
+            }
+            else if (now - e.Utc > (e.Edge.Slow ? SlowWait : Wait))
+            {
+                if (name is null) Unexpected($"{e.Via} on {e.From} led to a screen the bridge does not know (expected {string.Join(" / ", e.Edge.To)})", "unknown");
+                else if (!e.Edge.To.Contains(e.From)) Log.Info($"screen graph: {e.Via} on {e.From}: still on it");
+                _expect = null;
+            }
+        }
+        // a screen the bridge does not know right after a menu (a new popup or layout): one screenshot for it
+        else if (name is null && !_unknownShot && now - _unknownSince > TimeSpan.FromSeconds(3) && _history.Count >= 2
+                 && MenuScreens.All.FirstOrDefault(m => m.Name == _history[^2].Screen) is { IsMenu: true } before)
+        {
+            _unknownShot = true;
+            Unexpected($"a screen the bridge does not know after {before.Name}", "unknown");
+        }
+    }
+
+    void Unexpected(string what, string tag)
+    {
+        Log.Warn($"screen graph: {what}");
+        if (Snapshot is not { } shoot || DateTime.UtcNow - _lastShot < TimeSpan.FromSeconds(30)) return;
+        _lastShot = DateTime.UtcNow;
+        _ = Task.Run(() =>
+        {
+            try { shoot(tag); }
+            catch (Exception ex) { Log.Warn($"screen graph: screenshot: {ex.Message}"); }
+        });
+    }
+
     string HandleObc(MenuState s, ObcNav obc, MenuKey key)
     {
         switch (key)
@@ -231,7 +318,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             case MenuKey.Right: return Tap(0x13, "right");
             case MenuKey.Next: return Tap(obc.Next, "next");
             case MenuKey.Prev: return Tap(obc.Prev, "previous");
-            case MenuKey.Activate: return Tap(obc.Select, "select");
+            case MenuKey.Activate: _via = "select"; return Tap(obc.Select, "select");
             case MenuKey.Back: return s.Screen.Back is { } back ? Click(s, back) : "no back here";
             default: return s.Screen.Main is { } main ? Click(s, main) : Tap(obc.Select, "select");
         }
@@ -247,6 +334,14 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     string HandleTargets(MenuState s, MenuKey key)
     {
         string name = s.Screen.Name;
+        // a held button asked first (closing MyWhoosh): its other button confirms, any other cancels
+        if (_pending is { ConfirmWith: { } confirmKey } held)
+        {
+            _pending = null;
+            bool valid = _pendingScreen == name && DateTime.UtcNow - _pendingUtc <= ConfirmWindow;
+            if (valid && key == confirmKey) return Click(s, held);
+            if (valid) return $"{held.Name}: cancelled";
+        }
         switch (key)
         {
             case MenuKey.Up or MenuKey.Down or MenuKey.Left or MenuKey.Right:
@@ -271,6 +366,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     return $"press again to {cur.Name}";
                 }
                 _pending = null;
+                _via = cur.Name;
                 if (cur.Obc is { } press) return Tap(press);
                 if (cur.Slider is { } slider) return MoveSlider(s, cur, slider);
                 if (cur.Wheel is { } notches)
@@ -287,7 +383,12 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             case MenuKey.HoldZ or MenuKey.HoldA or MenuKey.HoldB:
                 _pending = null;
                 if (s.Screen.Hold(key) is not { } shortcut) return "nothing on that hold here";
-                if (shortcut.Command is { } cmd) { _command = cmd; return $"command {cmd}"; }
+                if (shortcut.Command is { } cmd) { _command = cmd; _via = cmd; return $"command {cmd}"; }
+                if (shortcut.ConfirmWith is { } other)
+                {
+                    _pending = shortcut; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
+                    return $"{shortcut.Name}: press {other} to confirm";
+                }
                 return Click(s, shortcut);
             default:
                 _pending = null;
@@ -335,6 +436,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         var a = s.OnScreen(t);
         pointer.Click(a.Cx, a.Cy);
         _clicks++;
+        _via = t.Name;
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
     }
 
@@ -357,6 +459,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             var a = area.Scale(r.ScaleX, r.ScaleY);
             pointer.Click(a.Cx, a.Cy);
             Log.Info($"menu: clicked {what} at {a.Cx},{a.Cy}");
+            Expect(_history.Count > 0 ? _history[^1].Screen : null, what);
         }
         return true;
     }
@@ -369,6 +472,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             var s = Recognize();
             if (s?.Screen != MenuScreens.Ride || s.Screen.Main is not { } menu || !MyWhooshInFront) return false;
             Click(s, menu);
+            Expect(s.Screen.Name, menu.Name);
         }
         Changed?.Invoke(Last);
         return true;
@@ -378,10 +482,20 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     public string Describe()
     {
         var s = Recognize();
-        if (s is null) return "screen: unknown";
+        if (s is null) return "screen: unknown" + Trail();
         var items = s.Targets.Select((t, i) => i == s.Index && s.Screen.Obc is null ? $"[{t.Name}]" : t.Name);
         return $"screen: {s.Screen.Name}{(s.Screen.Obc is not null ? " (MyWhoosh focus, OpenBikeControl)" : "")}; items: {string.Join(", ", items)}" +
-               $"; Z: {s.Screen.Back?.Name ?? "-"}; Y: {s.Screen.Main?.Name ?? "-"}{(s.Pending is { } p ? $"; waiting for A: {p.Name}" : "")}";
+               $"; Z: {s.Screen.Back?.Name ?? "-"}; Y: {s.Screen.Main?.Name ?? "-"}{(s.Pending is { } p ? $"; waiting to confirm: {p.Name}" : "")}" +
+               Trail();
+    }
+
+    /// <summary>Where the bridge was and what it expects, for the control port.</summary>
+    string Trail()
+    {
+        var past = History.Reverse().Skip(1).Take(5).Select(v => v.Via is null ? v.Screen : $"{v.Screen}");
+        var now = History.LastOrDefault();
+        return $"\ncame from: {string.Join(" <- ", past)}{(now?.Via is { } via ? $" (here after {via})" : "")}" +
+               $"\nexpecting: {Expecting ?? "-"}";
     }
 }
 

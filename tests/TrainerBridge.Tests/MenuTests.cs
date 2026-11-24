@@ -101,6 +101,63 @@ public class MenuTests
     }
 
     [Fact]
+    public void ClosingMyWhooshFromTheSettingsTakesHoldZThenA()
+    {
+        foreach (var s in new[] { MenuScreens.Settings, MenuScreens.SettingsEquipment })
+        {
+            var (nav, pointer, _) = Make(new FakeScreen(s));
+            Assert.Contains("confirm", nav.Handle(MenuKey.HoldZ));
+            Assert.Empty(pointer.Clicks);                          // asks first
+            Assert.Equal("close MyWhoosh", nav.Last!.Pending?.Name);
+            nav.Handle(MenuKey.Right);                             // A confirms
+            Assert.Equal([(1615, 51)], pointer.Clicks);            // the power icon
+
+            (nav, pointer, _) = Make(new FakeScreen(s));
+            nav.Handle(MenuKey.HoldZ);
+            Assert.Contains("cancelled", nav.Handle(MenuKey.Activate)); // any other button cancels
+            nav.Handle(MenuKey.Right);
+            Assert.DoesNotContain((1615, 51), pointer.Clicks);
+            Assert.DoesNotContain(nav.Last!.Targets, t => t.Name == "close MyWhoosh"); // not an item to press either
+        }
+    }
+
+    [Fact]
+    public void TheScreenGraphKnowsEveryScreen()
+    {
+        var names = MenuScreens.All.Select(s => s.Name).ToHashSet();
+        foreach (var e in ScreenGraph.Edges)
+        {
+            Assert.Contains(e.From, names);
+            foreach (var to in e.To) Assert.True(to == ScreenGraph.Closed || names.Contains(to), $"{e.From} -> {to}: no such screen");
+        }
+        foreach (var s in MenuScreens.All.Where(s => s.IsMenu || s == MenuScreens.Ride))
+            Assert.True(ScreenGraph.Edges.Any(e => e.From == s.Name), $"{s.Name}: no way out in the graph");
+        Assert.Equal(["worlds"], ScreenGraph.Find("home", "Free Ride")!.To);
+        Assert.Equal(["workout"], ScreenGraph.Find("workout list", "card 3")!.To);
+        Assert.Equal(["workout list"], ScreenGraph.Find("workout categories", "Endurance")!.To);
+        Assert.Equal(["workouts"], ScreenGraph.Find("workout categories", "back")!.To);
+    }
+
+    [Fact]
+    public void APressThatLeadsSomewhereUnexpectedIsLoggedWithAScreenshot()
+    {
+        var screen = new FakeScreen(MenuScreens.Home);
+        var (nav, _, _) = Make(screen);
+        var shots = new List<string>();
+        nav.Snapshot = shots.Add;
+        nav.Recognize();
+        nav.Handle(MenuKey.Main);                        // Free Ride: worlds expected
+        Assert.Contains("worlds", nav.Expecting);
+        var garage = new FakeScreen(MenuScreens.Garage);
+        Array.Copy(garage.Px, screen.Px, screen.Px.Length);
+        nav.Recognize();                                 // the garage instead
+        SpinWait.SpinUntil(() => shots.Count > 0, 2000);
+        Assert.Equal(["unexpected"], shots);
+        Assert.Null(nav.Expecting);
+        Assert.Equal(["home", "garage"], nav.History.Select(v => v.Screen));
+    }
+
+    [Fact]
     public void EveryMenuScreenHasAPlaceForTheLegend()
     {
         foreach (var s in MenuScreens.All.Where(s => s.IsMenu))
@@ -150,7 +207,7 @@ public class MenuTests
     [Fact]
     public void ClosingMyWhooshNeedsASecondPress()
     {
-        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Settings));
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.SelectProfile));
         nav.Recognize();
         nav.Handle(MenuKey.Prev); // from the first item back to the last one: close MyWhoosh
         Assert.Equal("close MyWhoosh", nav.Last!.Current!.Name);
@@ -158,7 +215,7 @@ public class MenuTests
         Assert.Empty(pointer.Clicks);
         Assert.Equal("close MyWhoosh", nav.Last!.Pending?.Name);
         nav.Handle(MenuKey.Activate);
-        Assert.Equal((1615, 51), pointer.Clicks.Single());
+        Assert.Equal((1524, 66), pointer.Clicks.Single());
         // another button in between cancels the waiting press
         nav.Handle(MenuKey.Activate);
         nav.Handle(MenuKey.Next);

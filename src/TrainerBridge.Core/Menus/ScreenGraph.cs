@@ -1,0 +1,124 @@
+namespace TrainerBridge.Core.Menus;
+
+/// <summary>A screen the bridge saw: since when, and what was pressed to get there (null: MyWhoosh went there itself).</summary>
+public sealed record ScreenVisit(string Screen, DateTime Utc, string? Via);
+
+/// <summary>
+/// An edge of the screen graph: on screen <see cref="From"/>, pressing an item whose name matches <see cref="Via"/>
+/// leads to one of <see cref="To"/>. Via is a name, several names split by '|', a prefix ending in '*', or "*" for any
+/// item of the screen (edges are tried in order: the specific ones first). <see cref="Slow"/>: a loading screen or an
+/// upload comes first (the bridge waits longer and does not mind unknown screens meanwhile).
+/// </summary>
+public sealed record ScreenEdge(string From, string Via, string[] To, bool Slow = false)
+{
+    public bool Matches(string from, string via) =>
+        From == from && Via.Split('|').Any(p => p == "*" || (p.EndsWith('*')
+            ? via.StartsWith(p[..^1], StringComparison.OrdinalIgnoreCase)
+            : via.Equals(p, StringComparison.OrdinalIgnoreCase)));
+}
+
+/// <summary>
+/// How MyWhoosh's screens lead to each other (seen on MyWhoosh 6.3, 2026-11). The navigator uses it to know what to
+/// expect after a press: it prefers an expected screen when probes match more than one, and logs (with a screenshot)
+/// when a press leads somewhere else or to a screen it does not know, so new layouts show up at once.
+/// Screen names are <see cref="MenuScreen.Name"/>; "select" is MyWhoosh's own focus pressed with OpenBikeControl.
+/// </summary>
+public static class ScreenGraph
+{
+    /// <summary>The "screen" after MyWhoosh closed itself.</summary>
+    public const string Closed = "(MyWhoosh closed)";
+
+    const string Tiles = "trainer|secondary power|heart rate|cadence|speed / control|steering|power source|speed sensor|device *";
+    static readonly string[] AnyDevices = ["devices", "devices (ride)"];
+    static readonly string[] Summaries = ["ride summary", "ride summary (secondary power)"];
+
+    public static readonly IReadOnlyList<ScreenEdge> Edges =
+    [
+        // start: profile, devices
+        new("select profile", "profile", ["devices", "home"]),
+        new("select profile", "close MyWhoosh", [Closed]),
+        new("devices", "Next", ["home"]),
+        new("devices", "OpenBikeControl icon", ["yes / no"]),
+        new("devices", "auto setup", ["devices", "yes / no", "available devices", "no device found"]),
+        new("devices", Tiles, ["available devices", "no device found", "devices"]),
+        new("available devices", "Pair *|back", AnyDevices),
+        new("no device found", "Skip", AnyDevices),
+        new("no device found", "Re-Scan", ["available devices", "no device found"]),
+        new("yes / no", "Yes", ["home", .. AnyDevices]),
+        new("yes / no", "No", [.. Summaries, .. AnyDevices]),
+
+        // home and what it opens
+        new("home", "Free Ride", ["worlds"]),
+        new("home", "Workout", ["workouts"]),
+        new("home", "calendar", ["calendar"]),
+        new("home", "devices", ["devices"]),
+        new("home", "settings", ["settings"]),
+        new("home", "Events", ["events"]),
+        new("home", "Garage", ["garage"]),
+
+        // free ride
+        new("worlds", "back", ["home"]),
+        new("worlds", "select", ["routes"]),
+        new("routes", "back", ["worlds"]),
+        new("routes", "Ride", ["ride"], Slow: true),
+        new("routes", "select", ["routes"]),
+
+        // workouts
+        new("workouts", "back", ["home"]),
+        new("workouts", "ALL Workouts", ["workout list"]),
+        new("workouts", "Categories", ["workout categories"]),
+        new("workout categories", "back", ["workouts"]),
+        new("workout categories", "*", ["workout list"]),
+        new("workout list", "back", ["workouts", "workout categories"]),
+        new("workout list", "scroll >|< scroll", ["workout list"]),
+        new("workout list", "card *", ["workout"]),
+        new("workout", "back", ["workout list", "calendar day", "calendar"]),
+        new("workout", "Load", ["ride"], Slow: true),
+        new("workout", "ERG|FTP +|FTP -", ["workout"]),
+
+        // calendar
+        new("calendar", "back", ["home"]),
+        new("calendar", "next month*|previous month*", ["calendar"]),
+        new("calendar", "*", ["calendar day"]),
+        new("calendar day", "back", ["calendar"]),
+        new("calendar day", "next day|previous day", ["calendar day"]),
+        new("calendar day", "Load", ["ride"], Slow: true),
+
+        // settings
+        new("settings", "Equipment", ["settings: equipment"]),
+        new("settings", "General", ["settings"]),
+        new("settings", "Save|Cancel", ["home", "paused"]),
+        new("settings", "close MyWhoosh", [Closed]),
+        new("settings: equipment", "General", ["settings"]),
+        new("settings: equipment", "Equipment|Gradient*|Gear Step*", ["settings: equipment"]),
+        new("settings: equipment", "Save|Cancel", ["home", "paused"]),
+        new("settings: equipment", "close MyWhoosh", [Closed]),
+
+        // events, garage
+        new("events", "back", ["home"]),
+        new("events", "event *", ["event"]),
+        new("events", "*", ["events"]),
+        new("event", "back", ["events"]),
+        new("event", "Participate", ["ride", "event"], Slow: true),
+        new("garage", "back|Done", ["home"]),
+        new("garage", "*", ["garage", "yes / no"]),
+
+        // riding, pause, the end
+        new("ride", "Menu", ["paused"]),
+        new("paused", "Resume Ride", ["ride"]),
+        new("paused", "End Ride", Summaries),
+        new("paused", "devices|auto setup", ["devices (ride)"]),
+        new("devices (ride)", "Next", ["paused"]),
+        new("devices (ride)", "OpenBikeControl icon", ["yes / no"]),
+        new("devices (ride)", "auto setup", ["devices (ride)", "yes / no", "available devices", "no device found", "paused"]),
+        new("devices (ride)", Tiles, ["available devices", "no device found", "devices (ride)"]),
+        new("ride summary", "Upload", ["ride reward", "home"], Slow: true),
+        new("ride summary", "Discard", ["yes / no"]),
+        new("ride summary (secondary power)", "Upload", ["ride reward", "home"], Slow: true),
+        new("ride summary (secondary power)", "Discard", ["yes / no"]),
+        new("ride reward", "close", ["home"]),
+    ];
+
+    /// <summary>The first edge for pressing <paramref name="via"/> on <paramref name="from"/>, or null.</summary>
+    public static ScreenEdge? Find(string from, string via) => Edges.FirstOrDefault(e => e.Matches(from, via));
+}

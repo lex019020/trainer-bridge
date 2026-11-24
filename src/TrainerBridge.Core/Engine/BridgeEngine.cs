@@ -61,6 +61,8 @@ public sealed class BridgeEngine : IAsyncDisposable
         _mdns = platform.CreateMdns();
         Junctions = new JunctionChooser(platform.Screen, platform.Pointer, platform.Foreground);
         Menus = new MenuNavigator(platform.Screen, platform.Pointer, platform.Foreground, TapObc);
+        // a press led somewhere the screen graph did not expect, or to an unknown screen: keep a screenshot of it
+        Menus.Snapshot = tag => Log.Info($"screenshot {Path.GetFileName(platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}");
         Watcher = new ScreenWatcher(Menus, Junctions);
         _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
         // A restart of the bridge keeps the gear (if within 2 h) and the ERG intensity of the workout (if within 30 min).
