@@ -144,6 +144,12 @@ public static class MenuScreens
         Back: T("back", 49, 967, 80, 79),
         Dynamic: PairButtons);
 
+    /// <summary>After MyWhoosh starts: the profile card (Y enters it) and the power button.</summary>
+    public static readonly MenuScreen SelectProfile = new("select profile",
+        [P(82, 65, 0x6A737E), P(1523, 64, 0xBCBEC1), P(660, 612, 0x3B5BD5), P(1732, 64, 0xD1D4D7)],
+        [T("profile", 586, 217, 355, 563), T("close MyWhoosh", 1485, 27, 78, 78, confirm: true)],
+        Main: T("profile", 586, 217, 355, 563));
+
     public static readonly MenuScreen Devices = new("devices",
         [P(87, 80, 0x89919F), P(1281, 80, 0x546CCC), P(1711, 80, 0x6D7F9B), P(1821, 80, 0xFEFDFA)],
         [T("trainer", 402, 243, 571, 297), T("secondary power", 1005, 243, 511, 297), T("heart rate", 210, 555, 367, 252),
@@ -170,7 +176,7 @@ public static class MenuScreens
     public static readonly IReadOnlyList<MenuScreen> All =
     [
         Discard, Summary, Paused, CalendarPanel, Calendar, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
-        Routes, Worlds, SettingsEquipment, Settings, AvailableDevices, Devices, Home, Ride,
+        Routes, Worlds, SettingsEquipment, Settings, AvailableDevices, SelectProfile, Devices, Home, Ride,
     ];
 
     /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell (4 full weeks are visible).</summary>

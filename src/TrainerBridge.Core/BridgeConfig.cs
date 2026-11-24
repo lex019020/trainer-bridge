@@ -77,6 +77,8 @@ public sealed class BridgeConfig
     /// </summary>
     public bool MenuNavigation { get; set; } = true;
     public int MenuLongPressMs { get; set; } = 800;
+    /// <summary>Debug: let the hints window into screen captures (normally left out so it cannot confuse recognition).</summary>
+    public bool HintsInCaptures { get; set; }
     /// <summary>Badge colours, as on the right Click v2 buttons (from a product photo, a bit brighter for a screen):
     /// Y teal, Z red-orange, A green, B magenta.</summary>
     public Dictionary<string, string> ClickButtonColors { get; set; } = new()

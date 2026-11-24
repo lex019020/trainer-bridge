@@ -182,6 +182,7 @@ public class MenuTests
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
+            ["50-select-profile"] = "select profile",
         };
         foreach (var (name, screen) in expected)
         {
