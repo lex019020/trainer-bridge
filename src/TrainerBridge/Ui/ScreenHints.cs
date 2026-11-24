@@ -65,6 +65,14 @@ sealed class ScreenHints : IDisposable
             }
         else if (_menus && st.InMenu && st.Menu is { } m)
             (frame, panel) = MenuHints(m, origin, badges);
+        else if (_menus && st.InRide && st.Menu is { Screen.Main: { } menuButton } ride)
+        {
+            // in a ride holding Y opens the pause menu through MyWhoosh's Menu button: a held-Y badge right above it
+            // (between the button and the gear window)
+            var a = ride.OnScreen(menuButton);
+            int d = Math.Max(26, (int)(30 * ride.ScaleY));
+            badges.Add(new HintBadge(origin.X + a.Cx, origin.Y + a.Y - d / 2 - 9, d, "Y", ColorOf("Y"), false, Hold: true));
+        }
         _form.SetHints(badges, frame, panel);
     }
 
