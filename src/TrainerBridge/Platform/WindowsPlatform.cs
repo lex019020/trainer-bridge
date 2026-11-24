@@ -66,29 +66,69 @@ sealed class WinScreen : IScreen
 /// <summary>Mouse clicks through SetCursorPos + SendInput (MyWhoosh accepts these), pointer put back afterwards.</summary>
 sealed class WinPointer : IPointer
 {
-    public void Click(int x, int y)
+    public void Click(int x, int y) => WithPointer(() =>
     {
-        var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-        x += screen.X; y += screen.Y;
-        GetCursorPos(out var old);
-        SetCursorPos(x, y);
-        // also an absolute move through SendInput, so the game sees the pointer over the tile before the click
-        int nx = (int)Math.Round((x - screen.X) * 65535.0 / Math.Max(1, screen.Width - 1));
-        int ny = (int)Math.Round((y - screen.Y) * 65535.0 / Math.Max(1, screen.Height - 1));
-        Send(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, nx, ny);
+        MoveTo(x, y);
         Thread.Sleep(40);
         Send(MOUSEEVENTF_LEFTDOWN, 0, 0);
         Thread.Sleep(50);
         Send(MOUSEEVENTF_LEFTUP, 0, 0);
         Thread.Sleep(40);
-        SetCursorPos(old.X, old.Y);
+    });
+
+    public void Wheel(int x, int y, int notches, bool horizontal = false) => WithPointer(() =>
+    {
+        MoveTo(x, y);
+        Thread.Sleep(40);
+        for (int i = 0; i < Math.Abs(notches); i++)
+        {
+            // WHEEL_DELTA = 120 per notch; mouseData is signed
+            Send(horizontal ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL, 0, 0, unchecked((uint)(Math.Sign(notches) * 120)));
+            Thread.Sleep(30);
+        }
+        Thread.Sleep(40);
+    });
+
+    public void Drag(int x1, int y1, int x2, int y2, int ms = 300) => WithPointer(() =>
+    {
+        MoveTo(x1, y1);
+        Thread.Sleep(40);
+        Send(MOUSEEVENTF_LEFTDOWN, 0, 0);
+        int steps = Math.Max(5, ms / 15);
+        for (int i = 1; i <= steps; i++)
+        {
+            MoveTo(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps);
+            Thread.Sleep(ms / steps);
+        }
+        Thread.Sleep(60);
+        Send(MOUSEEVENTF_LEFTUP, 0, 0);
+        Thread.Sleep(40);
+    });
+
+    /// <summary>Runs <paramref name="act"/> and puts the pointer back where it was.</summary>
+    static void WithPointer(Action act)
+    {
+        GetCursorPos(out var old);
+        try { act(); }
+        finally { SetCursorPos(old.X, old.Y); }
     }
 
-    const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004, MOUSEEVENTF_ABSOLUTE = 0x8000;
-
-    static void Send(uint flags, int dx, int dy)
+    /// <summary>SetCursorPos plus an absolute SendInput move, so the game sees the pointer there before a button.</summary>
+    static void MoveTo(int x, int y)
     {
-        var input = new INPUT { type = 0, mi = new MOUSEINPUT { dx = dx, dy = dy, dwFlags = flags } };
+        var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        SetCursorPos(x + screen.X, y + screen.Y);
+        int nx = (int)Math.Round(x * 65535.0 / Math.Max(1, screen.Width - 1));
+        int ny = (int)Math.Round(y * 65535.0 / Math.Max(1, screen.Height - 1));
+        Send(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, nx, ny);
+    }
+
+    const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004,
+        MOUSEEVENTF_WHEEL = 0x0800, MOUSEEVENTF_HWHEEL = 0x1000, MOUSEEVENTF_ABSOLUTE = 0x8000;
+
+    static void Send(uint flags, int dx, int dy, uint data = 0)
+    {
+        var input = new INPUT { type = 0, mi = new MOUSEINPUT { dx = dx, dy = dy, mouseData = data, dwFlags = flags } };
         SendInput(1, [input], Marshal.SizeOf<INPUT>());
     }
 

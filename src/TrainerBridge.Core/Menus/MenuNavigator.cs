@@ -34,6 +34,22 @@ public sealed class ProbeReader(IScreen screen)
         return rgb;
     }
 
+    /// <summary>Colours 0xRRGGBB along a row from x0 to x1 (reference pixels), read with one capture.</summary>
+    public int[] Row(int y, int x0, int x1)
+    {
+        var (w, h) = screen.Size;
+        int sy = Math.Clamp((int)Math.Round(y * ScaleY), 0, h - 1);
+        int sx0 = Math.Clamp((int)Math.Round(x0 * ScaleX), 0, w - 1), sx1 = Math.Clamp((int)Math.Round(x1 * ScaleX), sx0 + 1, w);
+        var px = screen.Capture(sx0, sy, sx1 - sx0, 1, out _);
+        var row = new int[x1 - x0];
+        for (int x = x0; x < x1; x++)
+        {
+            int i = Math.Clamp((int)Math.Round(x * ScaleX) - sx0, 0, sx1 - sx0 - 1) * 4;
+            row[x - x0] = px[i + 2] << 16 | px[i + 1] << 8 | px[i];
+        }
+        return row;
+    }
+
     public bool Matches(Probe p, int tolerance)
     {
         int c = Rgb(p.X, p.Y);
@@ -60,6 +76,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
 {
     readonly object _gate = new();
     readonly Dictionary<string, int> _index = [];
+    /// <summary>The selected item's name per screen: it keeps the frame when the items around it change (scrolling).</summary>
+    readonly Dictionary<string, string> _selected = [];
     MenuTarget? _pending;
     string? _pendingScreen;
     DateTime _pendingUtc;
@@ -83,9 +101,11 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             foreach (var s in MenuScreens.All)
             {
                 if (!s.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
-                IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. s.Targets, .. s.Dynamic(r)];
+                // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
+                IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. s.Dynamic(r), .. s.Targets];
                 if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
                 int i = _index.GetValueOrDefault(s.Name);
+                if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
                 state = new MenuState(s, targets, targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1), _pending, r.ScaleX, r.ScaleY);
                 break;
             }
@@ -138,6 +158,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (s.Targets.Count == 0) return "no items here";
                 int i = (s.Index + (key == MenuKey.Next ? 1 : -1) + s.Targets.Count) % s.Targets.Count;
                 _index[name] = i;
+                _selected[name] = s.Targets[i].Name;
                 _pending = null;
                 return $"-> {s.Targets[i].Name}";
             case MenuKey.Activate:
@@ -148,6 +169,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     return $"press A again to {cur.Name}";
                 }
                 _pending = null;
+                if (cur.Obc is { } press) return Tap(press);
+                if (cur.Slider is { } slider) return MoveSlider(s, cur, slider);
                 return Click(s, cur);
             case MenuKey.Back:
                 _pending = null;
@@ -156,6 +179,36 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 _pending = null;
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
         }
+    }
+
+    string Tap(ObcPress press)
+    {
+        if (obcTap is null) return "OpenBikeControl is off";
+        for (int i = 0; i < press.Times; i++)
+        {
+            obcTap(press.Id);
+            Thread.Sleep(150);
+        }
+        return $"OpenBikeControl 0x{press.Id:X2} x{press.Times}";
+    }
+
+    /// <summary>Finds the slider's handle (the dark run on its track ends at the handle's right edge) and drags it by the step.</summary>
+    string MoveSlider(MenuState s, MenuTarget t, SliderMove slider)
+    {
+        var r = new ProbeReader(screen);
+        int x0 = MenuScreens.SliderLeft - MenuScreens.SliderHandleHalf - 20, x1 = MenuScreens.SliderRight + MenuScreens.SliderHandleHalf + 20;
+        var row = r.Row(slider.Y, x0, x1);
+        int right = -1;
+        for (int i = 0; i < row.Length; i++)
+            if (Math.Max((row[i] >> 16) & 0xFF, Math.Max((row[i] >> 8) & 0xFF, row[i] & 0xFF)) < 100) right = x0 + i;
+        if (right < 0) return $"{t.Name}: slider handle not found";
+        double perPercent = (MenuScreens.SliderRight - MenuScreens.SliderLeft) / 100.0;
+        int from = right - MenuScreens.SliderHandleHalf;
+        int to = Math.Clamp((int)Math.Round(from + slider.Step * perPercent), MenuScreens.SliderLeft, MenuScreens.SliderRight);
+        int y = (int)Math.Round(slider.Y * s.ScaleY);
+        pointer.Drag((int)Math.Round(from * s.ScaleX), y, (int)Math.Round(to * s.ScaleX), y, 400);
+        int before = (int)Math.Round((from - MenuScreens.SliderLeft) / perPercent), after = (int)Math.Round((to - MenuScreens.SliderLeft) / perPercent);
+        return $"{t.Name}: {before} -> {after} %";
     }
 
     string Click(MenuState s, MenuTarget t)

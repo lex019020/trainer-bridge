@@ -102,11 +102,15 @@ public interface IScreen
     string SaveJpeg(string dir, string tag);
 }
 
-/// <summary>The mouse, in <see cref="IScreen"/> coordinates.</summary>
+/// <summary>The mouse, in <see cref="IScreen"/> coordinates. Each call puts the pointer back where it was.</summary>
 public interface IPointer
 {
-    /// <summary>Left click at (x, y), then the pointer goes back where it was.</summary>
+    /// <summary>Left click at (x, y).</summary>
     void Click(int x, int y);
+    /// <summary>Wheel turned at (x, y): <paramref name="notches"/> &gt; 0 = up (or right with <paramref name="horizontal"/>).</summary>
+    void Wheel(int x, int y, int notches, bool horizontal = false);
+    /// <summary>Left button held from (x1, y1) to (x2, y2) in small steps over about <paramref name="ms"/>.</summary>
+    void Drag(int x1, int y1, int x2, int y2, int ms = 300);
 }
 
 /// <summary>Keyboard keys for the app in front (MyWhoosh on Windows ignores them; kept for other apps).</summary>

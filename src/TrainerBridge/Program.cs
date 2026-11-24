@@ -38,6 +38,8 @@ static class Program
                 "junction" => ControlClient.Send("junction " + string.Join(' ', rest)),
                 "click" => ControlClient.Send("click " + string.Join(' ', rest)),
                 "press" => ControlClient.Send("press " + string.Join(' ', rest)),
+                "wheel" => ControlClient.Send("wheel " + string.Join(' ', rest)),
+                "drag" => ControlClient.Send("drag " + string.Join(' ', rest)),
                 "menu" => ControlClient.Send("menu"),
                 "probe" => ControlClient.Send("probe " + string.Join(' ', rest)),
                 "--status" or "status" => ControlClient.Send("status"),

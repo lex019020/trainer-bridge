@@ -62,6 +62,8 @@ public class JunctionChooserTests
     {
         public List<(int X, int Y)> Clicks { get; } = [];
         public void Click(int x, int y) { Clicks.Add((x, y)); screen.Next(); }
+        public void Wheel(int x, int y, int notches, bool horizontal = false) { }
+        public void Drag(int x1, int y1, int x2, int y2, int ms = 300) { }
     }
 
     sealed class FakeForeground(string name) : IForegroundApp { public string ProcessName => name; }

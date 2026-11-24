@@ -87,7 +87,8 @@ sealed class ScreenHints : IDisposable
                 badges.Add(new HintBadge(bx, prev.Top + small / 2 + 4, small, "B", ColorOf("B"), false));
                 legend.Add(("B", "")); legend.Add(("+", "выбор"));
             }
-            legend.Add(("A", m.Pending == cur ? "ещё раз — " + cur.Name : "нажать"));
+            // scroll items and slider steps say what they do; ordinary items just get pressed
+            legend.Add(("A", m.Pending == cur ? "ещё раз — " + cur.Name : cur.Obc is not null || cur.Slider is not null ? cur.Name : "нажать"));
         }
         else if (obc)
         {

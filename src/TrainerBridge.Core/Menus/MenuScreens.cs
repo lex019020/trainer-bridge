@@ -9,8 +9,17 @@ public readonly record struct Area(int X, int Y, int W, int H)
     public Area Scale(double sx, double sy) => new((int)Math.Round(X * sx), (int)Math.Round(Y * sy), (int)Math.Round(W * sx), (int)Math.Round(H * sy));
 }
 
-/// <summary>Something to click on a MyWhoosh screen. <see cref="Confirm"/>: needs a second press (closing MyWhoosh).</summary>
-public sealed record MenuTarget(string Name, Area Area, bool Confirm = false);
+/// <summary>Pressing an OpenBikeControl button <see cref="Times"/> times (scrolling lists that follow MyWhoosh's own focus).</summary>
+public readonly record struct ObcPress(byte Id, int Times);
+
+/// <summary>Dragging a MyWhoosh slider's handle by <see cref="Step"/> percent; the slider's track is at height <see cref="Y"/>.</summary>
+public readonly record struct SliderMove(int Y, int Step);
+
+/// <summary>
+/// Something on a MyWhoosh screen. A press clicks it, or presses an OpenBikeControl button (<see cref="Obc"/>), or
+/// drags a slider (<see cref="Slider"/>). <see cref="Confirm"/>: needs a second press (closing MyWhoosh).
+/// </summary>
+public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null);
 
 /// <summary>Screens where MyWhoosh shows its own focus and moves it with OpenBikeControl buttons.</summary>
 public sealed record ObcNav(byte Next, byte Prev, byte Select);
@@ -43,6 +52,9 @@ public static class MenuScreens
     public const int Width = 1920, Height = 1080;
     public const int Tolerance = 30;
 
+    /// <summary>MyWhoosh sliders (Settings → Equipment): the handle's centre runs from SliderLeft (0 %) to SliderRight (100 %).</summary>
+    public const int SliderLeft = 1305, SliderRight = 1686, SliderHandleHalf = 54;
+
     static Probe P(int x, int y, int rgb) => new(x, y, rgb);
     static MenuTarget T(string name, int x, int y, int w, int h, bool confirm = false) => new(name, new Area(x, y, w, h), confirm);
 
@@ -52,7 +64,8 @@ public static class MenuScreens
     static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
     static readonly MenuTarget SettingsSave = T("Save", 1578, 964, 285, 82);
 
-    public static readonly MenuScreen Discard = new("discard",
+    /// <summary>A question with No / Yes ("Discard Ride?", "OpenBikeControl instance found…"): Z = No, Y is left free.</summary>
+    public static readonly MenuScreen Discard = new("yes / no",
         [P(1716, 817, 0xB1B3B6), P(1300, 817, 0xFFFFFF), P(215, 405, 0xEEDA8D), P(40, 300, 0xFFFFFF)],
         [T("No", 1237, 777, 286, 80), T("Yes", 1573, 777, 287, 80)],
         Back: T("No", 1237, 777, 286, 80));
@@ -77,7 +90,7 @@ public static class MenuScreens
 
     public static readonly MenuScreen Calendar = new("calendar",
         [P(30, 30, 0x3B4254), P(950, 70, 0x89939E), P(400, 200, 0x3B5AD2), P(1750, 200, 0x7288D9)],
-        [],
+        [T("next month (down arrow)", 715, 42, 56, 56), T("previous month (up arrow)", 1205, 42, 56, 56)],
         Back: BackArrow,
         Dynamic: CalendarCards);
 
@@ -88,11 +101,17 @@ public static class MenuScreens
         Back: BackArrow,
         Main: T("Load", 1485, 975, 399, 80));
 
+    /// <summary>
+    /// A grid of workout cards (all workouts, a category, favourites) that scrolls sideways. The mouse does not scroll
+    /// it; MyWhoosh scrolls it to follow its own (invisible) focus, so the scroll items press OpenBikeControl left/right.
+    /// The visible cards are found on the screen (<see cref="WorkoutCards"/>).
+    /// </summary>
     public static readonly MenuScreen WorkoutList = new("workout list",
         [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF)],
-        [T("card 1", 69, 305, 525, 310), T("card 2", 605, 305, 522, 310), T("card 3", 1137, 305, 521, 310),
-         T("card 4", 69, 642, 525, 311), T("card 5", 605, 642, 522, 311), T("card 6", 1137, 642, 521, 311)],
-        Back: BackArrow);
+        [new("scroll >", new Area(1856, 305, 60, 648), Obc: new ObcPress(0x13, 3)),
+         new("< scroll", new Area(4, 305, 60, 648), Obc: new ObcPress(0x12, 3))],
+        Back: BackArrow,
+        Dynamic: WorkoutCards);
 
     public static readonly MenuScreen WorkoutCategories = new("workout categories",
         [P(30, 30, 0x3B4254), P(290, 450, 0x8C6DB1), P(735, 450, 0x34C17D), P(1630, 450, 0xF8B30D)],
@@ -123,7 +142,14 @@ public static class MenuScreens
 
     public static readonly MenuScreen SettingsEquipment = new("settings: equipment",
         [P(67, 51, 0xCDD6D9), P(435, 142, 0x806E34), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
-        SettingsTargets(), Back: SettingsCancel, Main: SettingsSave);
+        [
+            new("Gradient +10 %", new Area(1640, 225, 70, 48), Slider: new SliderMove(249, +10)),
+            new("Gradient -10 %", new Area(1236, 225, 70, 48), Slider: new SliderMove(249, -10)),
+            new("Gear Step +10 %", new Area(1640, 315, 70, 48), Slider: new SliderMove(339, +10)),
+            new("Gear Step -10 %", new Area(1236, 315, 70, 48), Slider: new SliderMove(339, -10)),
+            .. SettingsTargets(),
+        ],
+        Back: SettingsCancel, Main: SettingsSave);
 
     public static readonly MenuScreen Settings = new("settings",
         [P(67, 51, 0xCDD6D9), P(174, 142, 0x8F7B38), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
@@ -197,6 +223,26 @@ public static class MenuScreens
                 if (Math.Min((card >> 16) & 0xFF, Math.Min((card >> 8) & 0xFF, card & 0xFF)) < 200) continue;
                 cards.Add(new MenuTarget($"day {c + 1} of row {Array.IndexOf(rowY, y) + 1}", new Area(colX[c] + 19, y + 63, 178, 113)));
             }
+        return cards;
+    }
+
+    /// <summary>Visible workout cards: white boxes in the two rows of the grid (partly hidden ones count when at least 200 px show).</summary>
+    static IReadOnlyList<MenuTarget> WorkoutCards(ProbeReader r)
+    {
+        var cards = new List<MenuTarget>();
+        foreach (int top in new[] { 305, 642 })
+        {
+            var row = r.Row(top + 6, 30, 1890);
+            int start = -1;
+            for (int i = 0; i <= row.Length; i++)
+            {
+                bool white = i < row.Length && Math.Min((row[i] >> 16) & 0xFF, Math.Min((row[i] >> 8) & 0xFF, row[i] & 0xFF)) >= 246;
+                if (white && start < 0) start = i;
+                if (white || start < 0) continue;
+                if (i - start >= 200) cards.Add(new MenuTarget($"card {cards.Count + 1}", new Area(30 + start, top, i - start, 310)));
+                start = -1;
+            }
+        }
         return cards;
     }
 

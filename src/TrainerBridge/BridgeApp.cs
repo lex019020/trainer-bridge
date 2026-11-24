@@ -170,6 +170,20 @@ sealed class TrayContext : ApplicationContext
                 _platform.Pointer.Click(cx, cy);
                 Log.Info($"control: click {cx},{cy}");
                 return $"clicked {cx},{cy}";
+            case "wheel":
+                // wheel X Y NOTCHES [h]: mouse wheel into MyWhoosh (finding how its lists scroll)
+                if (parts.Length < 4 || !int.TryParse(parts[1], out var wx) || !int.TryParse(parts[2], out var wy) || !int.TryParse(parts[3], out var wn))
+                    return "usage: wheel X Y NOTCHES [h]";
+                if (!_engine.Junctions.MyWhooshInFront) return $"not done: {_platform.Foreground.ProcessName} is in front";
+                _platform.Pointer.Wheel(wx, wy, wn, parts.Length > 4 && parts[4] == "h");
+                return $"wheel {wn} at {wx},{wy}{(parts.Length > 4 ? " horizontal" : "")}";
+            case "drag":
+                if (parts.Length < 5 || !int.TryParse(parts[1], out var x1) || !int.TryParse(parts[2], out var y1)
+                    || !int.TryParse(parts[3], out var x2) || !int.TryParse(parts[4], out var y2)) return "usage: drag X1 Y1 X2 Y2";
+                if (!_engine.Junctions.MyWhooshInFront) return $"not done: {_platform.Foreground.ProcessName} is in front";
+                int dragMs = parts.Length > 5 && int.TryParse(parts[5], out var dm) ? dm : 300;
+                _platform.Pointer.Drag(x1, y1, x2, y2, dragMs);
+                return $"dragged {x1},{y1} -> {x2},{y2} in {dragMs} ms";
             case "probe":
                 if (parts.Length < 3 || !int.TryParse(parts[1], out var px) || !int.TryParse(parts[2], out var py)) return "usage: probe X Y";
                 var pixel = _platform.Screen.Capture(px, py, 1, 1, out _);

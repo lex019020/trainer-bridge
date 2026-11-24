@@ -58,7 +58,10 @@ public class MenuTests
     sealed class FakePointer : IPointer
     {
         public List<(int X, int Y)> Clicks { get; } = [];
+        public List<string> Other { get; } = [];
         public void Click(int x, int y) => Clicks.Add((x, y));
+        public void Wheel(int x, int y, int notches, bool horizontal = false) => Other.Add($"wheel {x},{y} {notches}{(horizontal ? " h" : "")}");
+        public void Drag(int x1, int y1, int x2, int y2, int ms = 300) => Other.Add($"drag {x1},{y1} {x2},{y2}");
     }
 
     sealed class Front(string name) : IForegroundApp { public string ProcessName { get; set; } = name; }
@@ -162,10 +165,45 @@ public class MenuTests
         screen.Fill(60 + 30, 755 + 60, 300, 100, 0x2A2A30); // something dark that is not a card
         var (nav, pointer, _) = Make(screen);
         var s = nav.Recognize()!;
-        Assert.Equal(2, s.Targets.Count);
+        Assert.Equal(2 + 2, s.Targets.Count); // two cards, then the month arrows
         nav.Handle(MenuKey.Next);
         nav.Handle(MenuKey.Activate);
         Assert.Equal((1419 + 19 + 89, 549 + 63 + 56), pointer.Clicks.Single());
+    }
+
+    [Fact]
+    public void TheWorkoutGridScrollsWithOpenBikeControlButtons()
+    {
+        var screen = new FakeScreen(MenuScreens.WorkoutList);
+        foreach (int x in new[] { 69, 605, 1137 }) screen.Fill(x, 305, 500, 310, 0xFFFFFF); // three cards in the first row
+        var (nav, pointer, obc) = Make(screen);
+        var s = nav.Recognize()!;
+        Assert.Equal(["card 1", "card 2", "card 3", "scroll >", "< scroll"], s.Targets.Select(t => t.Name));
+        nav.Handle(MenuKey.Prev);
+        nav.Handle(MenuKey.Prev);              // from card 1 back over "< scroll" to "scroll >"
+        Assert.Equal("scroll >", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal(new byte[] { 0x13, 0x13, 0x13 }, obc);
+        Assert.Empty(pointer.Clicks);
+        // after scrolling more cards show: the frame stays on "scroll >" (to press it again)
+        screen.Fill(1600, 305, 250, 310, 0xFFFFFF);
+        Assert.Equal("scroll >", nav.Recognize()!.Current!.Name);
+    }
+
+    [Fact]
+    public void SliderStepsDragTheHandle()
+    {
+        var screen = new FakeScreen(MenuScreens.SettingsEquipment);
+        screen.Fill(1251, 240, 109, 18, 0x3B4252);  // Gradient handle at 0 % (right edge at x 1359)
+        screen.Fill(1305, 330, 245, 18, 0x3B4252);  // Gear Step: filled track and handle at 50 % (right edge 1549)
+        var (nav, pointer, _) = Make(screen);
+        Assert.Equal("Gradient +10 %", nav.Recognize()!.Current!.Name);
+        Assert.Contains("0 -> 10 %", nav.Handle(MenuKey.Activate));
+        nav.Handle(MenuKey.Next);
+        nav.Handle(MenuKey.Next);
+        nav.Handle(MenuKey.Next);              // Gear Step -10 %
+        Assert.Contains("50 -> 40 %", nav.Handle(MenuKey.Activate));
+        Assert.Equal(["drag 1305,249 1343,249", "drag 1495,339 1457,339"], pointer.Other);
     }
 
     /// <summary>The probes against the real screenshots of the menu walk (only on the developer's PC: not in git).</summary>
@@ -178,7 +216,7 @@ public class MenuTests
         {
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
             ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["14-end-ride"] = "ride summary",
-            ["15-discard"] = "discard", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
+            ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
@@ -191,8 +229,10 @@ public class MenuTests
             var (nav, _, _) = Make(FakeScreen.FromFile(file));
             var s = nav.Recognize();
             Assert.True(screen == s?.Screen.Name, $"{name}: expected {screen ?? "none"}, got {s?.Screen.Name ?? "none"}");
-            if (name == "22-calendar") Assert.Equal(4, s!.Targets.Count); // cards on the 25th, 26th, 28th and 29th
+            if (name == "22-calendar") Assert.Equal(4 + 2, s!.Targets.Count); // cards on the 25th, 26th, 28th, 29th + month arrows
             if (name == "32-cadence-tap") Assert.Single(s!.Targets);    // one device found: one Pair button
+            if (name == "18-all-workouts") Assert.Equal(6 + 2, s!.Targets.Count); // 3 x 2 whole cards (the 4th column shows too little) + scroll items
+            if (name == "22-calendar") Assert.Contains(s!.Targets, t => t.Name.StartsWith("next month"));
         }
     }
 
