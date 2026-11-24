@@ -104,6 +104,25 @@ public class MenuTests
     }
 
     [Fact]
+    public void ArrowButtonsMoveTheFrameToTheNearestItemThatWay()
+    {
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Home));
+        Assert.Equal("Free Ride", nav.Recognize()!.Current!.Name);
+        Assert.Equal("MyBunch", nav.Last!.Neighbor(MenuKey.Right)?.Name);
+        Assert.Null(nav.Last!.Neighbor(MenuKey.Left));
+        nav.Handle(MenuKey.Up);
+        Assert.Equal("Events", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Right);
+        Assert.Equal("Workout", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("Training Plans", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("Arcade", nav.Last!.Current!.Name);
+        Assert.Contains("nothing down", nav.Handle(MenuKey.Down));
+        Assert.Empty(pointer.Clicks);
+    }
+
+    [Fact]
     public void ClosingMyWhooshNeedsASecondPress()
     {
         var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Settings));
@@ -224,6 +243,7 @@ public class MenuTests
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
             ["50-select-profile"] = "select profile", ["86-no-device-found"] = "no device found",
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
+            ["93-events"] = "events", ["96-events-scrolled"] = "events", ["94-event-detail"] = "event", ["98-garage"] = "garage",
         };
         foreach (var (name, screen) in expected)
         {
@@ -236,6 +256,8 @@ public class MenuTests
             if (name == "32-cadence-tap") Assert.Single(s!.Targets);    // one device found: one Pair button
             if (name == "18-all-workouts") Assert.Equal(6 + 2, s!.Targets.Count); // 3 x 2 whole cards (the 4th column shows too little) + scroll items
             if (name == "22-calendar") Assert.Contains(s!.Targets, t => t.Name.StartsWith("next month"));
+            if (name == "93-events") Assert.Equal(4, s!.Targets.Count(t => t.Name.StartsWith("event ")));
+            if (name == "98-garage") Assert.True(s!.Targets.Count(t => t.Name.StartsWith("item ")) >= 4, "garage items");
         }
     }
 

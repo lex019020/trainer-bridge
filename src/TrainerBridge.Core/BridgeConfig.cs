@@ -76,7 +76,10 @@ public sealed class BridgeConfig
     /// Y the main button of the screen; in a ride a long Y opens the pause menu. The gear window hides in menus.
     /// </summary>
     public bool MenuNavigation { get; set; } = true;
+    /// <summary>In a ride: hold Y this long to open MyWhoosh's pause menu.</summary>
     public int MenuLongPressMs { get; set; } = 800;
+    /// <summary>In a menu: hold "+" this long to go back, Y to press the main button.</summary>
+    public int MenuHoldMs { get; set; } = 600;
     /// <summary>
     /// On MyWhoosh's device screen (after about 10 s): turn on OpenBikeControl (icon → Yes) and pair the tiles listed in
     /// <see cref="AutoConnectTiles"/> that are still unconnected (first device found). "secondary power" is left out by

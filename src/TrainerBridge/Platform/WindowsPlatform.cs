@@ -66,14 +66,15 @@ sealed class WinScreen : IScreen
 /// <summary>Mouse clicks through SetCursorPos + SendInput (MyWhoosh accepts these), pointer put back afterwards.</summary>
 sealed class WinPointer : IPointer
 {
+    // about one frame (60 Hz) for the game to see the pointer before the button, and the button down before up
     public void Click(int x, int y) => WithPointer(() =>
     {
         MoveTo(x, y);
-        Thread.Sleep(40);
+        Thread.Sleep(17);
         Send(MOUSEEVENTF_LEFTDOWN, 0, 0);
-        Thread.Sleep(50);
+        Thread.Sleep(25);
         Send(MOUSEEVENTF_LEFTUP, 0, 0);
-        Thread.Sleep(40);
+        Thread.Sleep(10);
     });
 
     public void Wheel(int x, int y, int notches, bool horizontal = false) => WithPointer(() =>

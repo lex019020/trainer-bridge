@@ -20,9 +20,11 @@ public readonly record struct SliderMove(int Y, int Step, int? To = null);
 
 /// <summary>
 /// Something on a MyWhoosh screen. A press clicks it, or presses an OpenBikeControl button (<see cref="Obc"/>), or
-/// drags a slider (<see cref="Slider"/>). <see cref="Confirm"/>: needs a second press (closing MyWhoosh).
+/// drags a slider (<see cref="Slider"/>), or turns the mouse wheel (<see cref="Wheel"/> notches, + = up) at
+/// <see cref="WheelAt"/> (a list that scrolls with the wheel). <see cref="Confirm"/>: needs a second press.
 /// </summary>
-public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null);
+public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null,
+    int? Wheel = null, Area? WheelAt = null);
 
 /// <summary>Screens where MyWhoosh shows its own focus and moves it with OpenBikeControl buttons.</summary>
 public sealed record ObcNav(byte Next, byte Prev, byte Select);
@@ -43,7 +45,17 @@ public sealed record MenuScreen(
     MenuTarget? Main = null,
     ObcNav? Obc = null,
     Func<ProbeReader, IReadOnlyList<MenuTarget>>? Dynamic = null,
-    bool IsMenu = true);
+    bool IsMenu = true,
+    MenuTarget? HoldZ = null,
+    MenuTarget? HoldA = null,
+    MenuTarget? HoldB = null)
+{
+    /// <summary>The target a held letter clicks (holding Y: the main button), or null.</summary>
+    public MenuTarget? Hold(MenuKey key) => key switch
+    {
+        MenuKey.Main => Main, MenuKey.HoldZ => HoldZ, MenuKey.HoldA => HoldA, MenuKey.HoldB => HoldB, _ => null,
+    };
+}
 
 /// <summary>
 /// MyWhoosh 6.3 screens, mapped on 2026-11-24 at 1920×1080 (PLAN.md, "Карта меню"); the probes were checked against
@@ -175,6 +187,38 @@ public static class MenuScreens
         Back: T("back", 49, 967, 80, 79),
         Dynamic: PairButtons);
 
+    /// <summary>Events: tabs, the featured carousel, and the list of events (found on the screen, scrolls with the wheel).</summary>
+    public static readonly MenuScreen Events = new("events",
+        [P(30, 30, 0x3B4254), P(90, 1003, 0x80878E), P(532, 1003, 0x989FA5), P(1440, 95, 0xFDFDFB)],
+        [
+            T("Upcoming", 460, 37, 248, 65), T("Live", 710, 37, 250, 65), T("Group Workout", 962, 37, 247, 65), T("My Events", 1211, 37, 247, 65),
+            T("date", 52, 159, 519, 69), T("featured", 52, 259, 519, 671), T("featured <", 60, 975, 60, 60), T("featured >", 501, 975, 60, 60),
+            new("scroll down", new Area(624, 1012, 1212, 36), Wheel: -6, WheelAt: new Area(624, 600, 1212, 80)),
+            new("scroll up", new Area(624, 236, 1212, 16), Wheel: +6, WheelAt: new Area(624, 600, 1212, 80)),
+        ],
+        Back: BackArrow,
+        Dynamic: EventRows);
+
+    /// <summary>An event: Participate (the main button) or Watch.</summary>
+    public static readonly MenuScreen EventDetail = new("event",
+        [P(30, 30, 0x3B4254), P(1703, 1000, 0x374350), P(1368, 1000, 0xFFFFFF), P(650, 150, 0x3A5AD5)],
+        [T("Participate", 1545, 970, 318, 80), T("Watch", 1212, 970, 316, 80)],
+        Back: BackArrow,
+        Main: T("Participate", 1545, 970, 318, 80));
+
+    /// <summary>Garage: tabs, the item cards (found on the screen, scroll with the wheel), Frame / Wheelset, Done.</summary>
+    public static readonly MenuScreen Garage = new("garage",
+        [P(30, 30, 0x3B4254), P(1600, 1010, 0x3B4254), P(900, 45, 0xFFFFFE), P(590, 620, 0xEBEBEB)],
+        [
+            T("Bike", 640, 37, 197, 68), T("Avatar", 838, 37, 200, 68), T("Apparel", 1040, 37, 200, 68), T("filter", 31, 156, 545, 60),
+            T("Frame", 33, 970, 747, 80), T("Wheelset", 781, 970, 749, 80), T("Done", 1567, 970, 320, 80),
+            new("scroll down", new Area(37, 922, 528, 16), Wheel: -8, WheelAt: new Area(37, 560, 528, 80)),
+            new("scroll up", new Area(37, 226, 528, 12), Wheel: +8, WheelAt: new Area(37, 560, 528, 80)),
+        ],
+        Back: BackArrow,
+        Main: T("Done", 1567, 970, 320, 80),
+        Dynamic: GarageCards);
+
     /// <summary>MyWhoosh's search found nothing: Skip (back to the devices) or Re-Scan.</summary>
     public static readonly MenuScreen NoDeviceFound = new("no device found",
         [P(1620, 960, 0x394351), P(1840, 980, 0x3B4254), P(1275, 365, 0xA4D8EC), P(1566, 688, 0x2AAADF)],
@@ -201,7 +245,9 @@ public static class MenuScreens
          T("devices", 1520, 37, 133, 65), T("settings", 1785, 35, 69, 69), T("Events", 75, 285, 609, 309),
          T("Live Coach", 1021, 285, 293, 309), T("MyBunch", 390, 615, 294, 309), T("Training Plans", 705, 615, 293, 143),
          T("Arcade", 705, 780, 293, 144), T("Garage", 1021, 615, 293, 309)],
-        Main: T("Free Ride", 75, 615, 294, 309));
+        Main: T("Free Ride", 75, 615, 294, 309),
+        // quick ways out of the home screen: hold Z calendar, A workouts, B settings (Y: Free Ride)
+        HoldZ: T("calendar", 1197, 189, 71, 71), HoldA: T("Workout", 705, 285, 293, 309), HoldB: T("settings", 1785, 35, 69, 69));
 
     /// <summary>The riding view: not a menu; long Y opens the pause menu with its Menu button.</summary>
     public static readonly MenuScreen Ride = new("ride",
@@ -212,7 +258,8 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Discard, Summary, Paused, CalendarPanel, Calendar, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
+        Discard, Summary, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
+        Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, Home, Ride,
     ];
 
@@ -254,6 +301,57 @@ public static class MenuScreens
                 start = -1;
             }
         }
+        return cards;
+    }
+
+    /// <summary>Runs of "card" pixels down a column (min length), as (top, height).</summary>
+    static List<(int Top, int Height)> Runs(int[] column, int y0, Func<int, bool> isCard, int minLength)
+    {
+        var runs = new List<(int, int)>();
+        int start = -1;
+        for (int i = 0; i <= column.Length; i++)
+        {
+            bool card = i < column.Length && isCard(column[i]);
+            if (card && start < 0) start = i;
+            if (card || start < 0) continue;
+            if (i - start >= minLength) runs.Add((y0 + start, i - start));
+            start = -1;
+        }
+        return runs;
+    }
+
+    static int[] Column(ProbeReader r, int x, int y0, int y1)
+    {
+        var col = new int[y1 - y0];
+        for (int y = y0; y < y1; y++) col[y - y0] = r.Rgb(x, y, 0);
+        return col;
+    }
+
+    static bool White(int c) => Math.Min((c >> 16) & 0xFF, Math.Min((c >> 8) & 0xFF, c & 0xFF)) >= 245;
+
+    /// <summary>Events in the list: white cards down the right edge of the list (x 1828).</summary>
+    static IReadOnlyList<MenuTarget> EventRows(ProbeReader r)
+    {
+        var rows = Runs(Column(r, 1828, 240, 1045), 240, White, 100);
+        return rows.Select((row, i) => new MenuTarget($"event {i + 1}", new Area(624, row.Top, 1212, row.Height))).ToList();
+    }
+
+    /// <summary>Garage items: white (owned) or bluish grey (locked) cards in two columns, on a neutral grey background.</summary>
+    static IReadOnlyList<MenuTarget> GarageCards(ProbeReader r)
+    {
+        static bool Card(int c)
+        {
+            int red = (c >> 16) & 0xFF, b = c & 0xFF, min = Math.Min(red, Math.Min((c >> 8) & 0xFF, b));
+            return min >= 245 || (b - red > 10 && min > 195);
+        }
+        var cards = new List<MenuTarget>();
+        var cols = new[] { (X: 37, W: 258, Scan: 45), (X: 309, W: 256, Scan: 317) };
+        var perCol = cols.Select(c => Runs(Column(r, c.Scan, 232, 930), 232, Card, 110)).ToList(); // partly shown cards count too
+        int rowsCount = perCol.Max(p => p.Count);
+        for (int row = 0; row < rowsCount; row++)
+            for (int c = 0; c < cols.Length; c++)
+                if (row < perCol[c].Count)
+                    cards.Add(new MenuTarget($"item {cards.Count + 1}", new Area(cols[c].X, perCol[c][row].Top, cols[c].W, perCol[c][row].Height)));
         return cards;
     }
 

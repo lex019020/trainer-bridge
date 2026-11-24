@@ -105,7 +105,9 @@ sealed class TrayContext : ApplicationContext
         engine.Watcher.Changed += st => _ui.Post(_ =>
         {
             _hints?.Show(st);
-            bool inMenu = cfg.MenuNavigation && st.InMenu;
+            // hide at once in a menu; show again only after 1.5 s without one (screens are not recognised mid-animation)
+            if (cfg.MenuNavigation && st.InMenu) _lastMenuUtc = DateTime.UtcNow;
+            bool inMenu = DateTime.UtcNow - _lastMenuUtc < TimeSpan.FromSeconds(1.5);
             if (inMenu != _inMenu) { _inMenu = inMenu; UpdateOverlayVisibility(checkProcess: false); }
         }, null);
         SystemEvents_SessionEnding();
@@ -113,6 +115,7 @@ sealed class TrayContext : ApplicationContext
 
     readonly ScreenHints? _hints;
     bool _inMenu, _myWhooshRunning;
+    DateTime _lastMenuUtc = DateTime.MinValue;
 
     /// <summary>
     /// The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise,

@@ -2,30 +2,40 @@ using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Core.Menus;
 
-/// <summary>What a Click button does in a MyWhoosh menu: "+"/B walk through the items, A presses, Z goes back, Y the main button.</summary>
-public enum MenuKey { Next, Prev, Activate, Back, Main }
+/// <summary>
+/// What a Click button does in a MyWhoosh menu: Y/Z/A/B move the frame up/left/right/down (the buttons sit in that
+/// diamond on the puck), "+" presses the selected item, holding "+" goes back, holding Y presses the main button.
+/// Next/Prev walk the items in order (control port, tests).
+/// </summary>
+public enum MenuKey { Up, Down, Left, Right, Activate, Back, Main, HoldZ, HoldA, HoldB, Next, Prev }
 
 /// <summary>Reads probe colours from the screen once per recognition pass (reference pixels, scaled to the real screen).</summary>
 public sealed class ProbeReader(IScreen screen)
 {
     readonly Dictionary<(int, int, int), int> _cache = [];
+    readonly (int W, int H) _size = screen.Size;
+    byte[]? _frame;
+    int _stride;
     public double ScaleX { get; } = screen.Size.Width / (double)MenuScreens.Width;
     public double ScaleY { get; } = screen.Size.Height / (double)MenuScreens.Height;
+
+    /// <summary>The whole screen, captured once on first use (one capture is much faster than one per probe).</summary>
+    byte[] Frame => _frame ??= screen.Capture(0, 0, _size.W, _size.H, out _stride);
 
     /// <summary>Average colour 0xRRGGBB of the (2r+1)² pixels around (x, y).</summary>
     public int Rgb(int x, int y, int r = 3)
     {
         if (_cache.TryGetValue((x, y, r), out var hit)) return hit;
-        var (w, h) = screen.Size;
+        var (w, h) = _size;
         int sx = Math.Clamp((int)Math.Round(x * ScaleX) - r, 0, Math.Max(0, w - 2 * r - 1));
         int sy = Math.Clamp((int)Math.Round(y * ScaleY) - r, 0, Math.Max(0, h - 2 * r - 1));
         int n = 2 * r + 1;
-        var px = screen.Capture(sx, sy, n, n, out int stride);
+        var px = Frame;
         long b = 0, g = 0, red = 0;
         for (int row = 0; row < n; row++)
             for (int col = 0; col < n; col++)
             {
-                int i = row * stride + col * 4;
+                int i = (sy + row) * _stride + (sx + col) * 4;
                 b += px[i]; g += px[i + 1]; red += px[i + 2];
             }
         int count = n * n;
@@ -37,14 +47,13 @@ public sealed class ProbeReader(IScreen screen)
     /// <summary>Colours 0xRRGGBB along a row from x0 to x1 (reference pixels), read with one capture.</summary>
     public int[] Row(int y, int x0, int x1)
     {
-        var (w, h) = screen.Size;
+        var (w, h) = _size;
         int sy = Math.Clamp((int)Math.Round(y * ScaleY), 0, h - 1);
-        int sx0 = Math.Clamp((int)Math.Round(x0 * ScaleX), 0, w - 1), sx1 = Math.Clamp((int)Math.Round(x1 * ScaleX), sx0 + 1, w);
-        var px = screen.Capture(sx0, sy, sx1 - sx0, 1, out _);
+        var px = Frame;
         var row = new int[x1 - x0];
         for (int x = x0; x < x1; x++)
         {
-            int i = Math.Clamp((int)Math.Round(x * ScaleX) - sx0, 0, sx1 - sx0 - 1) * 4;
+            int i = sy * _stride + Math.Clamp((int)Math.Round(x * ScaleX), 0, w - 1) * 4;
             row[x - x0] = px[i + 2] << 16 | px[i + 1] << 8 | px[i];
         }
         return row;
@@ -65,6 +74,34 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
     public MenuTarget? Current => Targets.Count == 0 ? null : Targets[Math.Clamp(Index, 0, Targets.Count - 1)];
     /// <summary>A target's area in real screen pixels.</summary>
     public Area OnScreen(MenuTarget t) => t.Area.Scale(ScaleX, ScaleY);
+
+    /// <summary>
+    /// The nearest item in a direction from the selected one (like the focus on a TV): it must lie that way, items
+    /// in the same row (column) win, then the closest. Null when there is nothing that way.
+    /// </summary>
+    public MenuTarget? Neighbor(MenuKey dir)
+    {
+        if (Current is not { } cur) return null;
+        bool horizontal = dir is MenuKey.Left or MenuKey.Right;
+        int sign = dir is MenuKey.Right or MenuKey.Down ? 1 : -1;
+        MenuTarget? best = null;
+        double bestScore = double.MaxValue;
+        foreach (var t in Targets)
+        {
+            if (ReferenceEquals(t, cur) || t.Area == cur.Area) continue;
+            double primary = sign * (horizontal ? t.Area.Cx - cur.Area.Cx : t.Area.Cy - cur.Area.Cy);
+            if (primary < 12) continue;
+            bool overlap = horizontal
+                ? t.Area.Y < cur.Area.Y + cur.Area.H && cur.Area.Y < t.Area.Y + t.Area.H
+                : t.Area.X < cur.Area.X + cur.Area.W && cur.Area.X < t.Area.X + t.Area.W;
+            double secondary = Math.Abs(horizontal ? t.Area.Cy - cur.Area.Cy : t.Area.Cx - cur.Area.Cx);
+            // not in the same row/column: only within 45° of the direction (no jumping diagonally across the screen)
+            if (!overlap && secondary > primary) continue;
+            double score = primary + (overlap ? 0 : 1000 + 2 * secondary);
+            if (score < bestScore) { bestScore = score; best = t; }
+        }
+        return best;
+    }
 }
 
 /// <summary>
@@ -86,8 +123,11 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     public static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(4);
 
     public MenuState? Last { get; private set; }
+    DateTime _lastUtc;
     /// <summary>After a button changed the selection or pressed something (to redraw the hints at once).</summary>
     public event Action<MenuState?>? Changed;
+    /// <summary>After a click into MyWhoosh: the screen is about to change (look again soon).</summary>
+    public event Action? Clicked;
 
     public bool MyWhooshInFront => foreground.ProcessName.Contains("whoosh", StringComparison.OrdinalIgnoreCase);
 
@@ -110,6 +150,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 break;
             }
             Last = state;
+            _lastUtc = DateTime.UtcNow;
             return state;
         }
     }
@@ -118,15 +159,34 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     public string Handle(MenuKey key)
     {
         string result;
+        bool clicked;
         lock (_gate)
         {
-            var s = Recognize();
+            // moving the frame needs no new look at the screen when the last one is fresh: instant
+            bool move = key is MenuKey.Up or MenuKey.Down or MenuKey.Left or MenuKey.Right or MenuKey.Next or MenuKey.Prev;
+            // the last look is fresh (the watcher looks 4 times a second, and right after every click): no new capture
+            var s = Last is { Screen.IsMenu: true } && DateTime.UtcNow - _lastUtc < TimeSpan.FromMilliseconds(600)
+                ? Last : Recognize();
             if (s is null || !s.Screen.IsMenu) return "not in a menu";
             if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
+            _clicks = 0;
             result = s.Screen.Obc is { } obc ? HandleObc(s, obc, key) : HandleTargets(s, key);
-            Recognize();
+            clicked = _clicks > 0;
+            if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
+            {
+                Last = s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending };
+                _lastUtc = DateTime.UtcNow;
+            }
+            else if (!clicked) Recognize();
+            else
+            {
+                // the screen is changing: the next press must look again
+                Last = Last is null ? null : Last with { Pending = _pending };
+                _lastUtc = DateTime.MinValue;
+            }
         }
         Changed?.Invoke(Last);
+        if (clicked) Clicked?.Invoke();
         return result;
     }
 
@@ -134,6 +194,11 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     {
         switch (key)
         {
+            // MyWhoosh moves its own focus: the arrows go straight to it
+            case MenuKey.Up: return Tap(0x10, "up");
+            case MenuKey.Down: return Tap(0x11, "down");
+            case MenuKey.Left: return Tap(0x12, "left");
+            case MenuKey.Right: return Tap(0x13, "right");
             case MenuKey.Next: return Tap(obc.Next, "next");
             case MenuKey.Prev: return Tap(obc.Prev, "previous");
             case MenuKey.Activate: return Tap(obc.Select, "select");
@@ -154,6 +219,13 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         string name = s.Screen.Name;
         switch (key)
         {
+            case MenuKey.Up or MenuKey.Down or MenuKey.Left or MenuKey.Right:
+                if (s.Neighbor(key) is not { } to) return $"nothing {key.ToString().ToLowerInvariant()} of {s.Current?.Name ?? "-"}";
+                int ti = s.Targets.ToList().IndexOf(to);
+                _index[name] = ti;
+                _selected[name] = to.Name;
+                _pending = null;
+                return $"-> {to.Name}";
             case MenuKey.Next or MenuKey.Prev:
                 if (s.Targets.Count == 0) return "no items here";
                 int i = (s.Index + (key == MenuKey.Next ? 1 : -1) + s.Targets.Count) % s.Targets.Count;
@@ -166,15 +238,25 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (cur.Confirm && _pending != cur)
                 {
                     _pending = cur; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
-                    return $"press A again to {cur.Name}";
+                    return $"press again to {cur.Name}";
                 }
                 _pending = null;
                 if (cur.Obc is { } press) return Tap(press);
                 if (cur.Slider is { } slider) return MoveSlider(s, cur, slider);
+                if (cur.Wheel is { } notches)
+                {
+                    var at = (cur.WheelAt ?? cur.Area).Scale(s.ScaleX, s.ScaleY);
+                    pointer.Wheel(at.Cx, at.Cy, notches);
+                    _clicks++;
+                    return $"{cur.Name}: wheel {notches}";
+                }
                 return Click(s, cur);
             case MenuKey.Back:
                 _pending = null;
                 return s.Screen.Back is { } back ? Click(s, back) : "no back here";
+            case MenuKey.HoldZ or MenuKey.HoldA or MenuKey.HoldB:
+                _pending = null;
+                return s.Screen.Hold(key) is { } shortcut ? Click(s, shortcut) : "nothing on that hold here";
             default:
                 _pending = null;
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
@@ -189,6 +271,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             obcTap(press.Id);
             Thread.Sleep(150);
         }
+        _clicks++;
         return $"OpenBikeControl 0x{press.Id:X2} x{press.Times}";
     }
 
@@ -207,15 +290,19 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         double target = slider.To is { } pct ? MenuScreens.SliderLeft + pct * perPercent : from + slider.Step * perPercent;
         int to = Math.Clamp((int)Math.Round(target), MenuScreens.SliderLeft, MenuScreens.SliderRight);
         int y = (int)Math.Round(slider.Y * s.ScaleY);
-        pointer.Drag((int)Math.Round(from * s.ScaleX), y, (int)Math.Round(to * s.ScaleX), y, 400);
+        pointer.Drag((int)Math.Round(from * s.ScaleX), y, (int)Math.Round(to * s.ScaleX), y, 250);
+        _clicks++;
         int before = (int)Math.Round((from - MenuScreens.SliderLeft) / perPercent), after = (int)Math.Round((to - MenuScreens.SliderLeft) / perPercent);
         return $"{t.Name}: {before} -> {after} %";
     }
+
+    int _clicks;
 
     string Click(MenuState s, MenuTarget t)
     {
         var a = s.OnScreen(t);
         pointer.Click(a.Cx, a.Cy);
+        _clicks++;
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
     }
 
@@ -280,8 +367,17 @@ public sealed class ScreenWatcher
     {
         _menus = menus;
         _junctions = junctions;
-        _period = period ?? TimeSpan.FromMilliseconds(300);
+        _period = period ?? TimeSpan.FromMilliseconds(250);
         _menus.Changed += m => Publish(State with { Menu = m, Utc = DateTime.UtcNow });
+        // after a click MyWhoosh animates to the next screen: look a few times while it does
+        _menus.Clicked += () => _ = Task.Run(async () =>
+        {
+            foreach (int ms in new[] { 120, 180, 350 })
+            {
+                await Task.Delay(ms);
+                try { Look(); } catch (Exception ex) { Log.Warn($"screen watcher: {ex.Message}"); }
+            }
+        });
     }
 
     public ScreenState State { get; private set; } = ScreenState.Empty;

@@ -321,36 +321,87 @@ public sealed class BridgeEngine : IAsyncDisposable
         Log.Info(Menus.OpenRideMenu() ? "click Y held: MyWhoosh menu opened" : "click Y held: not riding, nothing to open");
     }
 
-    static MenuKey? MenuKeyFor(ClickButtons b) => b switch
+    /// <summary>A menu button that may be held: the short action runs on release, the hold action once held long enough.</summary>
+    sealed class MenuPress(MenuKey shortKey, MenuKey holdKey)
     {
-        ClickButtons.Plus => MenuKey.Next,
-        ClickButtons.B => MenuKey.Prev,
-        ClickButtons.A => MenuKey.Activate,
-        ClickButtons.Z => MenuKey.Back,
-        ClickButtons.Y => MenuKey.Main,
-        _ => null,
-    };
+        public readonly MenuKey Short = shortKey, Hold = holdKey;
+        public bool Released, HoldFired;
+    }
+    readonly Dictionary<ClickButtons, MenuPress> _menuPresses = [];
+    /// <summary>Menu actions run one after another, in the order of the presses.</summary>
+    readonly SemaphoreSlim _menuQueue = new(1, 1);
 
-    /// <summary>In a MyWhoosh menu the Click buttons navigate it (off the Bluetooth thread). False when not in a menu.</summary>
+    void RunMenu(ClickButtons b, MenuKey key, string how = "")
+    {
+        _ = Task.Run(async () =>
+        {
+            await _menuQueue.WaitAsync();
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                string result = Menus.Handle(key);
+                Log.Info($"click {b}{how}: menu {Watcher.State.Menu?.Screen.Name}: {result} ({sw.ElapsedMilliseconds} ms)");
+            }
+            catch (Exception ex) { Log.Warn($"click {b}: menu: {ex.Message}"); }
+            finally { _menuQueue.Release(); }
+        });
+    }
+
+    /// <summary>
+    /// In a MyWhoosh menu: Y/Z/A/B move the frame up/left/right/down, "+" presses the selected item (on release),
+    /// holding "+" goes back, holding Y presses the screen's main button (then Y moves up on release).
+    /// Runs off the Bluetooth thread. False when no menu is on the screen.
+    /// </summary>
     bool MenuButtons(ClickButtons pressed)
     {
-        if (!_cfg.MenuNavigation || Watcher.State is not { InMenu: true, Fresh: true }) return false;
-        var keys = new List<(ClickButtons Button, MenuKey Key)>();
-        foreach (var b in new[] { ClickButtons.Plus, ClickButtons.B, ClickButtons.A, ClickButtons.Z, ClickButtons.Y })
-            if (pressed.HasFlag(b) && MenuKeyFor(b) is { } k) keys.Add((b, k));
-        if (keys.Count == 0) return false;
-        lock (_letterLock)
-            foreach (var (b, _) in keys)
-                if (b is ClickButtons.A or ClickButtons.Z or ClickButtons.Y) _menuLetters.Add(b.ToString());
-        _ = Task.Run(() =>
+        if (!_cfg.MenuNavigation || Watcher.State is not { InMenu: true, Fresh: true } st) return false;
+        var screen = st.Menu!.Screen;
+        bool any = false;
+        foreach (var b in new[] { ClickButtons.Y, ClickButtons.Z, ClickButtons.A, ClickButtons.B, ClickButtons.Plus })
         {
-            foreach (var (b, k) in keys)
+            if (!pressed.HasFlag(b)) continue;
+            any = true;
+            if (b is ClickButtons.A or ClickButtons.Z or ClickButtons.Y) lock (_letterLock) _menuLetters.Add(b.ToString());
+            var arrow = b switch { ClickButtons.Y => MenuKey.Up, ClickButtons.Z => MenuKey.Left, ClickButtons.A => MenuKey.Right, _ => MenuKey.Down };
+            var holdKey = b switch { ClickButtons.Y => MenuKey.Main, ClickButtons.Z => MenuKey.HoldZ, ClickButtons.A => MenuKey.HoldA, _ => MenuKey.HoldB };
+            // a letter that also has a hold action on this screen moves the frame on release instead of on press
+            MenuPress? hold = b == ClickButtons.Plus ? new MenuPress(MenuKey.Activate, MenuKey.Back)
+                : screen.Hold(holdKey) is not null ? new MenuPress(arrow, holdKey) : null;
+            if (hold is null)
             {
-                try { Log.Info($"click {b}: menu {Watcher.State.Menu?.Screen.Name}: {Menus.Handle(k)}"); }
-                catch (Exception ex) { Log.Warn($"click {b}: menu: {ex.Message}"); }
+                RunMenu(b, arrow);
+                continue;
             }
-        });
-        return true;
+            lock (_letterLock) _menuPresses[b] = hold;
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(_cfg.MenuHoldMs);
+                lock (_letterLock)
+                {
+                    if (hold.Released) return;
+                    hold.HoldFired = true;
+                }
+                RunMenu(b, hold.Hold, " held");
+            });
+        }
+        return any;
+    }
+
+    /// <summary>Release of a menu button that may be held: a short press does its short action now.</summary>
+    ClickButtons MenuReleased(ClickButtons released)
+    {
+        foreach (var b in new[] { ClickButtons.Plus, ClickButtons.Y, ClickButtons.Z, ClickButtons.A, ClickButtons.B })
+        {
+            MenuPress? p;
+            lock (_letterLock)
+            {
+                if (!released.HasFlag(b) || !_menuPresses.Remove(b, out p)) continue;
+                p.Released = true;
+            }
+            if (!p.HoldFired) RunMenu(b, p.Short);
+            released &= ~b;
+        }
+        return released;
     }
 
     void LetterUp(string name)
@@ -394,6 +445,7 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     void OnClickReleased(ClickButtons released)
     {
+        released = MenuReleased(released);
         lock (_letterLock)
             foreach (var (button, name) in LetterButtons)
                 if (released.HasFlag(button) && _menuLetters.Remove(name)) released &= ~button;

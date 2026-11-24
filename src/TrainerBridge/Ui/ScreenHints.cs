@@ -6,7 +6,13 @@ using TrainerBridge.Core.Menus;
 namespace TrainerBridge.Ui;
 
 /// <summary>A round badge with a Click letter, in screen pixels; optional text next to it.</summary>
-readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Dim, string? Label = null);
+/// <summary>A round badge with a Click letter, in screen pixels; optional text next to it; <see cref="Hold"/>: the
+/// button must be held (an arc around the badge).</summary>
+readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Dim, string? Label = null, bool Hold = false)
+{
+    /// <summary>Radius including the hold arc.</summary>
+    public int Outer => Diameter / 2 + (Hold ? 7 : 0);
+}
 
 /// <summary>
 /// Shows which Click button does what on the screen: at a junction a badge with the letter on each tile's top edge;
@@ -42,6 +48,12 @@ sealed class ScreenHints : IDisposable
     /// <summary>Call on the UI thread.</summary>
     public void Show(ScreenState st)
     {
+        try { ShowHints(st); }
+        catch (Exception ex) { Log.Warn($"hints: {ex.Message}"); }
+    }
+
+    void ShowHints(ScreenState st)
+    {
         var origin = Screen.PrimaryScreen!.Bounds.Location; // state is in primary-screen pixels
         var badges = new List<HintBadge>();
         Rectangle? frame = null;
@@ -57,8 +69,9 @@ sealed class ScreenHints : IDisposable
     }
 
     /// <summary>
-    /// Menu hints: A on the selected item (frame), "+" on the item "+" moves to and B on the one B moves to, Y on the
-    /// screen's main button, Z on its back button, and a legend with words along the bottom edge.
+    /// Menu hints: "+" on the selected item (frame) presses it; Y/Z/A/B on the items above/left/right/below show where
+    /// the frame goes; held buttons (an arc around the badge): "+" on the back button, Y on the main button; a legend
+    /// with words along the bottom edge.
     /// </summary>
     Rectangle? MenuHints(MenuState m, Point origin, List<HintBadge> badges)
     {
@@ -67,7 +80,7 @@ sealed class ScreenHints : IDisposable
         Rectangle R(MenuTarget t) { var a = m.OnScreen(t); return new Rectangle(a.X + origin.X, a.Y + origin.Y, a.W, a.H); }
         Rectangle? frame = null;
         var screen = Screen.PrimaryScreen!.Bounds;
-        var legend = new List<(string Letter, string Text)>();
+        var legend = new List<(string Letter, string Text, bool Hold)>();
         bool obc = m.Screen.Obc is not null;
 
         if (!obc && m.Current is { } cur)
@@ -75,54 +88,68 @@ sealed class ScreenHints : IDisposable
             var f = R(cur);
             f.Inflate(6, 6);
             frame = f;
-            string? label = m.Pending == cur ? $"ещё раз A — {cur.Name}" : null;
-            badges.Add(new HintBadge(f.Left, f.Top, d, "A", ColorOf("A"), false, label));
-            int n = m.Targets.Count;
-            if (n > 1)
+            string? label = m.Pending == cur ? $"ещё раз + — {cur.Name}" : null;
+            badges.Add(new HintBadge(f.Left, f.Top, d, "+", ColorOf("+"), false, label));
+            // where each arrow button takes the frame
+            var marked = new Dictionary<MenuTarget, int>();
+            bool anyArrow = false;
+            foreach (var (letter, dir) in new[] { ("Y", MenuKey.Up), ("Z", MenuKey.Left), ("A", MenuKey.Right), ("B", MenuKey.Down) })
             {
-                var next = R(m.Targets[(m.Index + 1) % n]);
-                var prev = R(m.Targets[(m.Index - 1 + n) % n]);
-                badges.Add(new HintBadge(next.Left + small / 2 + 4, next.Top + small / 2 + 4, small, "+", ColorOf("+"), false));
-                int bx = prev.Left + small / 2 + 4 + (n == 2 ? small + 4 : 0); // two items: both on the other one
-                badges.Add(new HintBadge(bx, prev.Top + small / 2 + 4, small, "B", ColorOf("B"), false));
-                legend.Add(("B", "")); legend.Add(("+", "выбор"));
+                if (m.Neighbor(dir) is not { } to) continue;
+                anyArrow = true;
+                var r = R(to);
+                int k = marked.GetValueOrDefault(to);
+                marked[to] = k + 1;
+                badges.Add(new HintBadge(r.Left + small / 2 + 4 + k * (small + 4), r.Top + small / 2 + 4, small, letter, ColorOf(letter), false));
             }
+            if (anyArrow) { legend.Add(("Y", "", false)); legend.Add(("Z", "", false)); legend.Add(("A", "", false)); legend.Add(("B", "выбор", false)); }
             // scroll items and slider steps say what they do; ordinary items just get pressed
-            legend.Add(("A", m.Pending == cur ? "ещё раз — " + cur.Name : cur.Obc is not null || cur.Slider is not null ? cur.Name : "нажать"));
+            legend.Add(("+", m.Pending == cur ? "ещё раз — " + cur.Name : cur.Obc is not null || cur.Slider is not null || cur.Wheel is not null ? cur.Name : "нажать", false));
         }
         else if (obc)
         {
-            // MyWhoosh shows its own focus here (bigger card / yellow frame)
-            legend.Add(("B", "")); legend.Add(("+", "листать"));
-            legend.Add(("A", "выбрать"));
+            // MyWhoosh shows its own focus here (bigger card / yellow frame): the arrows move it
+            legend.Add(("Y", "", false)); legend.Add(("Z", "", false)); legend.Add(("A", "", false)); legend.Add(("B", "листать", false));
+            legend.Add(("+", "выбрать", false));
         }
 
-        if (m.Screen.Main is { } main)
-        {
-            var r = R(main);
-            bool isCurrent = frame is not null && m.Current == main;
-            int x = (isCurrent ? frame!.Value.Right : r.Right) - (m.Screen.Back == main ? d + 4 : 0);
-            badges.Add(new HintBadge(x, isCurrent ? frame!.Value.Top : r.Top, d, "Y", ColorOf("Y"), false));
-            legend.Add(("Y", main.Name));
-        }
         if (m.Screen.Back is { } back)
         {
             var r = R(back);
-            badges.Add(new HintBadge(r.Right, r.Top, d, "Z", ColorOf("Z"), false));
-            legend.Add(("Z", "назад"));
+            badges.Add(new HintBadge(r.Right, r.Top, d, "+", ColorOf("+"), false, Hold: true));
+            legend.Add(("+", "держать — назад", true));
         }
+        // held letters: shortcuts on this screen (Y: the main button)
+        var holds = new[] { ("Y", MenuKey.Main), ("Z", MenuKey.HoldZ), ("A", MenuKey.HoldA), ("B", MenuKey.HoldB) }
+            .Where(h => m.Screen.Hold(h.Item2) is not null).ToList();
+        foreach (var (letter, key) in holds)
+        {
+            var t = m.Screen.Hold(key)!;
+            var r = R(t);
+            int x = r.Right - (m.Screen.Back == t ? d + 14 : 0);
+            badges.Add(new HintBadge(x, r.Top, d, letter, ColorOf(letter), false, Hold: true));
+            legend.Add((letter, (holds.Count > 1 ? "" : "держать — ") + t.Name, true));
+        }
+        if (holds.Count > 1) legend.Insert(legend.Count - holds.Count, ("", "держать:", false));
 
         // the legend: badges with words in a row, centred on the bottom edge
         if (legend.Count > 0)
         {
             int ld = Math.Max(30, d);
             using var font = HintForm.LabelFont(ld);
-            var widths = legend.Select(l => ld + (l.Text.Length == 0 ? 6 : TextRenderer.MeasureText(l.Text, font).Width + 22)).ToList();
-            int x = screen.Left + (screen.Width - widths.Sum()) / 2, y = screen.Bottom - ld / 2 - 8;
+            var widths = legend.Select(l => ld + (l.Hold ? 10 : 0) + (l.Text.Length == 0 ? 6 : TextRenderer.MeasureText(l.Text, font).Width + 22)).ToList();
+            int x = screen.Left + (screen.Width - widths.Sum()) / 2, y = screen.Bottom - ld / 2 - 12;
             for (int i = 0; i < legend.Count; i++)
             {
-                var (letter, text) = legend[i];
-                badges.Add(new HintBadge(x + ld / 2, y, ld, letter, ColorOf(letter), false, text.Length == 0 ? null : text));
+                var (letter, text, hold) = legend[i];
+                if (letter.Length == 0)
+                {
+                    // just a word ("держать:"): a label without a badge
+                    badges.Add(new HintBadge(x - ld / 2 - ld / 2 + 2, y, ld, "", Color.Empty, false, text));
+                    x += widths[i];
+                    continue;
+                }
+                badges.Add(new HintBadge(x + ld / 2 + (hold ? 5 : 0), y, ld, letter, ColorOf(letter), false, text.Length == 0 ? null : text, hold));
                 x += widths[i];
             }
         }
@@ -193,7 +220,7 @@ sealed class HintForm : Form
         if (b.Label is null) return Rectangle.Empty;
         using var f = LabelFont(b.Diameter);
         var size = TextRenderer.MeasureText(b.Label, f);
-        return new Rectangle(b.X + b.Diameter / 2 + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
+        return new Rectangle(b.X + b.Outer + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
     }
 
     public void SetHints(IReadOnlyList<HintBadge> badges, Rectangle? frame)
@@ -206,7 +233,7 @@ sealed class HintForm : Form
         var parts = new List<Rectangle>();
         foreach (var b in badges)
         {
-            parts.Add(new Rectangle(b.X - b.Diameter / 2, b.Y - b.Diameter / 2, b.Diameter + 1, b.Diameter + 1));
+            parts.Add(new Rectangle(b.X - b.Outer, b.Y - b.Outer, 2 * b.Outer + 1, 2 * b.Outer + 1));
             if (b.Label is not null) parts.Add(LabelRect(b));
         }
         if (frame is { } f) parts.Add(Rectangle.Inflate(f, FrameWidth, FrameWidth));
@@ -225,9 +252,12 @@ sealed class HintForm : Form
         }
         foreach (var b in badges)
         {
-            using var circle = new GraphicsPath();
-            circle.AddEllipse(b.X - b.Diameter / 2 - left, b.Y - b.Diameter / 2 - top, b.Diameter, b.Diameter);
-            region.Union(circle);
+            if (b.Letter.Length > 0)
+            {
+                using var circle = new GraphicsPath();
+                circle.AddEllipse(b.X - b.Outer - left, b.Y - b.Outer - top, 2 * b.Outer, 2 * b.Outer);
+                region.Union(circle);
+            }
             if (b.Label is not null) { var lr = LabelRect(b); lr.Offset(-left, -top); region.Union(lr); }
         }
         var old = Region;
@@ -239,6 +269,12 @@ sealed class HintForm : Form
     }
 
     protected override void OnPaint(PaintEventArgs e)
+    {
+        try { PaintHints(e); }
+        catch (Exception ex) { Log.Warn($"hints paint: {ex.Message}"); }
+    }
+
+    void PaintHints(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -260,6 +296,25 @@ sealed class HintForm : Form
         foreach (var b in _badges)
         {
             var r = new RectangleF(b.X - b.Diameter / 2 - Left, b.Y - b.Diameter / 2 - Top, b.Diameter, b.Diameter);
+            if (b.Hold)
+            {
+                // "hold": a thick arc around the badge, like a progress ring with a gap
+                using var arc = new Pen(Color.White, 4) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                float o = b.Outer - 2.5f;
+                g.DrawArc(arc, b.X - Left - o, b.Y - Top - o, 2 * o, 2 * o, -60, 300);
+            }
+            if (b.Letter.Length == 0)
+            {
+                // a word only (legend): its label, no circle
+                if (b.Label is { } word)
+                {
+                    var wr = LabelRect(b); wr.Offset(-Left, -Top);
+                    using var wf = LabelFont(b.Diameter);
+                    using var wb = new SolidBrush(Color.White);
+                    g.DrawString(word, wf, wb, new RectangleF(wr.X + 8, wr.Y, wr.Width - 8, wr.Height), new StringFormat { LineAlignment = StringAlignment.Center });
+                }
+                continue;
+            }
             var fill = b.Dim ? Blend(b.Color, BackColor, 0.55) : b.Color;
             using (var brush = new SolidBrush(fill)) g.FillEllipse(brush, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
             using var ring = new Pen(b.Dim ? Color.FromArgb(110, 110, 120) : Color.White, Math.Max(1.5f, b.Diameter / 16f));
