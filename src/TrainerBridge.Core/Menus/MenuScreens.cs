@@ -76,7 +76,7 @@ public sealed record MenuScreen(
 }
 
 /// <summary>
-/// MyWhoosh 6.3 screens, mapped on 2026-11-24 at 1920×1080 (PLAN.md, "Карта меню"); the probes were checked against
+/// MyWhoosh 6.3 screens, mapped on 2026-11-24 at 1920×1080 (PLAN.md, "Menu map"); the probes were checked against
 /// 49 screenshots (each recognised as exactly its screen at tolerances 12 to 50). Order matters: overlays and
 /// sub-screens come before the screens they cover.
 /// </summary>

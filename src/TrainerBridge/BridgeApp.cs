@@ -15,12 +15,12 @@ static class BridgeApp
         using var mutex = new Mutex(true, @"Local\TrainerBridge", out bool first);
         if (!first)
         {
-            MessageBox.Show("Trainer Bridge уже запущен.", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Trainer Bridge is already running.", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
         while (OtherApps.Running() is { } other)
         {
-            var r = MessageBox.Show($"Закройте {other}: он держит Click и станок.\nПотом нажмите «Повтор».", "Trainer Bridge",
+            var r = MessageBox.Show($"Close {other}: it holds the Click and the trainer.\nThen press Retry.", "Trainer Bridge",
                 MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning);
             if (r != DialogResult.Retry) return 1;
         }
@@ -29,7 +29,7 @@ static class BridgeApp
         try { cfg = BridgeConfig.Load(); }
         catch (Exception ex)
         {
-            MessageBox.Show($"Ошибка в config.json: {ex.Message}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show($"Error in config.json: {ex.Message}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
         Log.Info($"TrainerBridge {Program.Version} starting; config {BridgeConfig.DefaultPath}");
@@ -37,10 +37,10 @@ static class BridgeApp
         {
             Log.Warn("no TrainerAddress in config.json");
             MessageBox.Show(
-                "Не указан Bluetooth-адрес станка.\n\n" +
-                "1. Разбудите станок (покрутите педали) и нажмите кнопку на Click.\n" +
-                "2. В терминале: TrainerBridge.exe scan 15 — покажет станки FTMS и Zwift Click.\n" +
-                $"3. Впишите адреса в {BridgeConfig.DefaultPath}, например:\n" +
+                "The trainer's Bluetooth address is not set.\n\n" +
+                "1. Wake the trainer (turn the pedals) and press a button on the Click.\n" +
+                "2. In a terminal: TrainerBridge.exe scan 15 lists FTMS trainers and Zwift Clicks.\n" +
+                $"3. Put the addresses into {BridgeConfig.DefaultPath}, for example:\n" +
                 "   { \"TrainerAddress\": \"F8:E4:E9:00:00:00\", \"ClickAddress\": \"CC:0A:DF:00:00:00\" }",
                 "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
@@ -81,11 +81,11 @@ sealed class TrayContext : ApplicationContext
         _platform = platform;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Передача +", null, (_, _) => _engine.Shift("up"));
-        menu.Items.Add("Передача −", null, (_, _) => _engine.Shift("down"));
-        menu.Items.Add("Открыть лог", null, (_, _) => OpenLog());
+        menu.Items.Add("Gear +", null, (_, _) => _engine.Shift("up"));
+        menu.Items.Add("Gear −", null, (_, _) => _engine.Shift("down"));
+        menu.Items.Add("Open log", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Выход (отпустить станок)", null, (_, _) => ExitThread());
+        menu.Items.Add("Exit (release the trainer)", null, (_, _) => ExitThread());
         _tray = new NotifyIcon
         {
             Icon = SystemIcons.Application,

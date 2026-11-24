@@ -1,356 +1,356 @@
-# Trainer Bridge — план личной утилиты: ERG и свои передачи с Zwift Click v2 для MyWhoosh
+# Trainer Bridge — plan for a personal utility: ERG and custom gears from the Zwift Click v2 for MyWhoosh
 
-План для отдельной сессии Claude Code. Составлен 2026-11-13 по результатам живой проверки на ноутбуке у ТВ.
-Личная некоммерческая утилита. Адреса устройств и имя компьютера здесь заменены заглушками: свои — в `config.json`
-и `scripts\laptop.host`.
+A plan for a separate Claude Code session. Written 2026-11-13 from a live check on the laptop by the TV.
+A personal non-commercial utility. Device addresses and the computer name are replaced here with placeholders: the real ones go in `config.json`
+and `scripts\laptop.host`.
 
-## Цель
+## Goal
 
-Маленькая программа для Windows на ноутбуке у ТВ, которая заменяет платные функции BikeControl:
+A small Windows program on the laptop by the TV that replaces BikeControl's paid features:
 
-1. **ERG работает.** Тренировки MyWhoosh держат заданную мощность на станке.
-2. **Свои виртуальные передачи с правой ручки Zwift Click v2** в свободной езде: «+» вверх, «B» вниз.
-   Разница между самой лёгкой и самой тяжёлой передачей должна чувствоваться сразу.
+1. **ERG works.** MyWhoosh workouts hold the target power on the trainer.
+2. **Custom virtual gears from the right-side Zwift Click v2** in free ride: "+" up, "B" down.
+   The difference between the easiest and the hardest gear should be felt immediately.
 
-Сама MyWhoosh 6.3 станком Van Rysel D500 V2 не управляет (передачи 1–30 ничего не меняют, ERG тоже).
-Почему — не выяснено, и чинить это не нужно: MyWhoosh будет подключаться к нашему виртуальному станку.
+MyWhoosh 6.3 itself does not control the Van Rysel D500 V2 trainer (gears 1–30 change nothing, ERG doesn't work either).
+Why is unknown, and it doesn't need fixing: MyWhoosh will connect to our virtual trainer.
 
-## Что уже проверено (2026-11-13)
+## What has been checked (2026-11-13)
 
-### Ноутбук у ТВ
-- Доступ: `ssh <ноутбук>` с компьютера разработчика (алиас в `~/.ssh/config`, вход по ключу).
-  Пользователь `user` — администратор, SSH-сессия повышенная.
-- Windows 11 Enterprise LTSC (без Microsoft Store), PowerShell 5.1, установлены .NET 10 runtime и WindowsDesktop 10,
-  Intel Wireless Bluetooth, Apple Bonjour (служба запущена), winget. Сеть Ethernet, профиль Private, адрес по DHCP.
-- **Bluetooth LE работает прямо из SSH-сессии** (WinRT API, проверено). Окна (GUI) — только в интерактивной сессии
-  пользователя: запуск через одноразовую задачу планировщика с `LogonType Interactive`
-  (сделано в `scripts/laptop.ps1`, функция `Invoke-InUserSession`).
-- PowerShell через SSH удобно передавать как `-EncodedCommand` (UTF-16LE в base64) — так не ломаются кавычки и `$`.
+### The laptop by the TV
+- Access: `ssh <laptop>` from the developer's computer (an alias in `~/.ssh/config`, key-based login).
+  User `user` is an administrator, the SSH session is elevated.
+- Windows 11 Enterprise LTSC (no Microsoft Store), PowerShell 5.1, installed: .NET 10 runtime and WindowsDesktop 10,
+  Intel Wireless Bluetooth, Apple Bonjour (service running), winget. Ethernet network, Private profile, DHCP address.
+- **Bluetooth LE works straight from an SSH session** (WinRT API, checked). GUI windows only in the user's interactive
+  session: launched through a one-off scheduled task with `LogonType Interactive`
+  (done in `scripts/laptop.ps1`, function `Invoke-InUserSession`).
+- PowerShell is best passed over SSH as `-EncodedCommand` (UTF-16LE in base64) — that way quotes and `$` don't break.
 
-### Устройства
-| Устройство | BLE-адрес | Что важно |
+### Devices
+| Device | BLE address | What matters |
 |---|---|---|
-| Станок Van Rysel D500 V2, имя `D500V2-xxxx` | `F8:E4:E9:xx:xx:xx` | FTMS `0x1826`, Cycling Power `0x1818`, CSC `0x1816`, Device Info, Nordic DFU, служба Zwift `00000001-19ca-4651-86e5-fa29dcdd09d1`, `8ce5cc01-0a4d-11e9-ab14-d663bd873d93`, Nordic UART `6e400001-…` |
-| Zwift Click v2, правая ручка, имя `Zwift Click` | `CC:0A:DF:xx:xx:xx` | служба `0000fc82-0000-1000-8000-00805f9b34fb`; левую ручку не используем (ей нужна разблокировка через Zwift) |
-| Измеритель мощности на велосипеде | `xx:xx:xx:xx:xx:xx` | Cycling Power + служба производителя `5b774111-d526-7b9a-4ae7-e59d015d79ed`; необязателен |
-| Пульсометр | — | MyWhoosh подключает его сама, нас не касается |
+| Van Rysel D500 V2 trainer, name `D500V2-xxxx` | `F8:E4:E9:xx:xx:xx` | FTMS `0x1826`, Cycling Power `0x1818`, CSC `0x1816`, Device Info, Nordic DFU, Zwift service `00000001-19ca-4651-86e5-fa29dcdd09d1`, `8ce5cc01-0a4d-11e9-ab14-d663bd873d93`, Nordic UART `6e400001-…` |
+| Zwift Click v2, right side, name `Zwift Click` | `CC:0A:DF:xx:xx:xx` | service `0000fc82-0000-1000-8000-00805f9b34fb`; the left side is not used (it needs unlocking through Zwift) |
+| Power meter on the bike | `xx:xx:xx:xx:xx:xx` | Cycling Power + manufacturer service `5b774111-d526-7b9a-4ae7-e59d015d79ed`; optional |
+| Heart rate monitor | — | MyWhoosh connects it itself, not our concern |
 
-### FTMS станка (прочитано и проверено вживую)
-- Характеристики: `2AD9` Control Point (Write, WriteWithoutResponse, Indicate), `2AD2` Indoor Bike Data (Notify),
-  `2ADA` Machine Status (Notify), `2AD6` диапазон сопротивления, `2AD5`, `2AD8` диапазон мощности, `2ACC` Feature.
+### The trainer's FTMS (read and checked live)
+- Characteristics: `2AD9` Control Point (Write, WriteWithoutResponse, Indicate), `2AD2` Indoor Bike Data (Notify),
+  `2ADA` Machine Status (Notify), `2AD6` resistance range, `2AD5`, `2AD8` power range, `2ACC` Feature.
 - Target features `0x0000A00C`: ResistanceTarget, PowerTarget, IndoorBikeSimulation, SpinDown. Machine features `0x00004003`.
-- Мощность 0..1500 Вт, шаг 1. Сопротивление 0..10, шаг 0.1.
-- **Живой тест с ноутбука** (MyWhoosh закрыта, человек крутит): Request Control → success; Start → success;
-  Set Target Power 100 Вт → мощность держалась 99–101 Вт при каденсе 79–101; 250 Вт → 241–253 Вт при каденсе 63–86;
-  Set Indoor Bike Simulation → success; Reset → управление отпущено. Разницу человек почувствовал.
-- Готовый рабочий код: `reference/ftmsprobe/Program.cs` (подключение по адресу, чтение, подписка, запись в Control Point,
-  разбор Indoor Bike Data и Machine Status). Брать за основу.
+- Power 0..1500 W, step 1. Resistance 0..10, step 0.1.
+- **Live test from the laptop** (MyWhoosh closed, a person pedaling): Request Control → success; Start → success;
+  Set Target Power 100 W → power held at 99–101 W at cadence 79–101; 250 W → 241–253 W at cadence 63–86;
+  Set Indoor Bike Simulation → success; Reset → control released. The person felt the difference.
+- Ready working code: `reference/ftmsprobe/Program.cs` (connect by address, read, subscribe, write to Control Point,
+  parse Indoor Bike Data and Machine Status). Use it as the base.
 
 ### MyWhoosh 6.3.0 (MSIX)
-- **Открывает FTMS станка монопольно**: пока MyWhoosh подключена к станку, наш `OpenAsync(SharedReadAndWrite)` получает
-  `SharingViolation`. Значит, мост должен занять станок первым, а MyWhoosh не должна подключаться к реальному D500.
-- Настройки → Equipment: Virtual Shifting On, Direct Connect On, Auto Connect On, ANT+ Off, Gradient 50 %, Gear Step Size 50 %,
-  есть кнопка «Reset H/W Save Data» (сбросить сохранённые устройства).
-- Direct Connect — это подключение станков по сети (протокол Wahoo DirCon). Через него MyWhoosh увидит наш мост.
-- MyWhoosh ищет сетевые устройства через Bonjour (без Bonjour она не нашла BikeControl).
+- **Opens the trainer's FTMS exclusively**: while MyWhoosh is connected to the trainer, our `OpenAsync(SharedReadAndWrite)` gets
+  `SharingViolation`. So the bridge must take the trainer first, and MyWhoosh must not connect to the real D500.
+- Settings → Equipment: Virtual Shifting On, Direct Connect On, Auto Connect On, ANT+ Off, Gradient 50 %, Gear Step Size 50 %,
+  and there is a "Reset H/W Save Data" button (resets the saved devices).
+- Direct Connect is connecting trainers over the network (the Wahoo DirCon protocol). Through it MyWhoosh will see our bridge.
+- MyWhoosh discovers network devices through Bonjour (without Bonjour it did not find BikeControl).
 
 ### BikeControl 7.5
-- Стоит в `%LOCALAPPDATA%\Programs\BikeControl`. Куплена версия Base, передачи — подписка Pro.
-- С управлением станком через BikeControl всё работает, то есть схема «MyWhoosh → виртуальный станок → реальный станок»
-  на этом ноутбуке рабочая.
-- **Одновременно с мостом не запускать**: Click принимает только одно подключение, станок тоже держит один управляющий.
+- Installed in `%LOCALAPPDATA%\Programs\BikeControl`. The Base version is bought; gears are the Pro subscription.
+- Trainer control through BikeControl works fine, so the "MyWhoosh → virtual trainer → real trainer" setup
+  works on this laptop.
+- **Do not run it at the same time as the bridge**: the Click accepts only one connection, and the trainer also keeps a single controlling client.
 
-## Архитектура
+## Architecture
 
 ```
-Zwift Click v2 (правая) ──BLE──►┌────────────────┐──BLE FTMS──► Van Rysel D500 V2
+Zwift Click v2 (right) ───BLE──►┌────────────────┐──BLE FTMS──► Van Rysel D500 V2
                                 │ trainer-bridge │
-Измеритель (по желанию) ───────►│  (ноутбук)     │
+Power meter (optional) ────────►│  (laptop)      │
                                 └───────▲────────┘
-                                        │ DirCon по TCP, mDNS _wahoo-fitness-tnp._tcp
+                                        │ DirCon over TCP, mDNS _wahoo-fitness-tnp._tcp
                                         │
                                     MyWhoosh (Direct Connect)
 ```
 
-- Мост — BLE-центральное устройство для Click и станка (WinRT `Windows.Devices.Bluetooth`) и DirCon-сервер,
-  который показывает MyWhoosh виртуальный FTMS-станок «Trainer Bridge».
-- В MyWhoosh: Virtual Shifting **Off**, подключить «Trainer Bridge» через Direct Connect как управляемый станок.
-  Реальный D500 из сохранённых устройств MyWhoosh убрать («Reset H/W Save Data» и подключить заново только нужное).
+- The bridge is a BLE central for the Click and the trainer (WinRT `Windows.Devices.Bluetooth`) and a DirCon server
+  that presents MyWhoosh with a virtual FTMS trainer "Trainer Bridge".
+- In MyWhoosh: Virtual Shifting **Off**, connect "Trainer Bridge" through Direct Connect as the controllable trainer.
+  Remove the real D500 from MyWhoosh's saved devices ("Reset H/W Save Data" and reconnect only what is needed).
 
-## Поведение
+## Behavior
 
-### ERG (тренировки)
-MyWhoosh шлёт Set Target Power → мост передаёт на станок как есть, с ограничением 0..1000 Вт.
-Передачи в ERG на мощность не влияют (как у Zwift), только пишутся в лог.
+### ERG (workouts)
+MyWhoosh sends Set Target Power → the bridge passes it to the trainer as is, limited to 0..1000 W.
+Gears do not affect power in ERG (as in Zwift), they are only logged.
 
-### SIM (свободная езда) — свои передачи
-MyWhoosh шлёт Set Indoor Bike Simulation (ветер, уклон, crr, cw). Мост считает целевую мощность с учётом передачи
-и шлёт станку Set Target Power:
+### SIM (free ride) — custom gears
+MyWhoosh sends Set Indoor Bike Simulation (wind, grade, crr, cw). The bridge computes the target power taking the gear into account
+and sends the trainer Set Target Power:
 
-- скорость виртуальная: `v = cadence / 60 × gear_ratio × wheel_circumference` (окружность по умолчанию 2.105 м);
-- мощность: `P = (m·g·(crr·cos θ + sin θ) + 0.5·ρ·CdA·(v + w)²) · v`, где `θ = atan(grade × gradient_factor)`,
-  `m` — вес гонщика с велосипедом (настройка, по умолчанию 85 кг), `ρ` = 1.225, `CdA` берётся из `cw` MyWhoosh
-  или из настройки;
-- сглаживание (экспоненциальное среднее и ограничение скорости изменения), пределы 0..1000 Вт,
-  при каденсе < 20 — лёгкая нагрузка;
-- запасной режим (флаг в настройках): вместо мощности слать станку симуляцию со смещённым уклоном
-  `grade + k × (gear − neutral)`. Сравнить ощущения и оставить лучший.
+- virtual speed: `v = cadence / 60 × gear_ratio × wheel_circumference` (default circumference 2.105 m);
+- power: `P = (m·g·(crr·cos θ + sin θ) + 0.5·ρ·CdA·(v + w)²) · v`, where `θ = atan(grade × gradient_factor)`,
+  `m` is the weight of the rider with the bike (a setting, default 85 kg), `ρ` = 1.225, `CdA` is taken from MyWhoosh's `cw`
+  or from a setting;
+- smoothing (exponential average and rate-of-change limit), limits 0..1000 W,
+  at cadence < 20 — a light load;
+- fallback mode (a flag in the settings): instead of power, send the trainer a simulation with a shifted grade
+  `grade + k × (gear − neutral)`. Compare how they feel and keep the better one.
 
-Таблица передач: 24 передачи, передаточные отношения примерно от 0.75 до 5.5 (как у виртуальных передач Zwift),
-старт с 12-й. «+» вверх, «B» вниз, удержание — повтор (по желанию).
+Gear table: 24 gears, ratios roughly from 0.75 to 5.5 (like Zwift's virtual gears),
+starting from the 12th. "+" up, "B" down, hold to repeat (optional).
 
-### Данные в MyWhoosh
-- Indoor Bike Data примерно 4 раза в секунду: мощность (со станка или с измерителя мощности — настройка), каденс,
-  скорость (виртуальная).
-- Ответы Control Point по FTMS (`0x80`, код запроса, результат): Request Control, Reset, Start/Stop, Set Target Power,
-  Set Indoor Bike Simulation, Set Target Resistance (передать или ответить «не поддерживается»), Wheel Circumference,
-  Spin Down (не поддерживается — калибровка делается в OneLap Fit).
-- Machine Status (target power changed и т. п.) — если MyWhoosh его ждёт.
+### Data to MyWhoosh
+- Indoor Bike Data about 4 times a second: power (from the trainer or from the power meter — a setting), cadence,
+  speed (virtual).
+- FTMS Control Point responses (`0x80`, request code, result): Request Control, Reset, Start/Stop, Set Target Power,
+  Set Indoor Bike Simulation, Set Target Resistance (pass it on or answer "not supported"), Wheel Circumference,
+  Spin Down (not supported — calibration is done in OneLap Fit).
+- Machine Status (target power changed, etc.) — if MyWhoosh expects it.
 
-### Безопасность
-- При выходе, падении или отключении MyWhoosh — Reset на станок (отпустить управление).
-- Сторожевой таймер: если от MyWhoosh долго нет команд, перейти на лёгкую ровную симуляцию.
-- Ограничение мощности сверху.
+### Safety
+- On exit, crash or MyWhoosh disconnect — Reset to the trainer (release control).
+- Watchdog: if no commands come from MyWhoosh for a long time, switch to a light flat simulation.
+- An upper power limit.
 
-### Номер передачи на экране
-MyWhoosh наш номер передачи не покажет. Маленькое окно поверх всех (WinForms, без рамки, полупрозрачное):
-номер передачи и режим ERG/SIM. Плюс значок в трее (по желанию) и лог в файл.
+### Gear number on screen
+MyWhoosh won't show our gear number. A small always-on-top window (WinForms, frameless, semi-transparent):
+the gear number and the ERG/SIM mode. Plus a tray icon (optional) and a log file.
 
-## Протокол Zwift Click v2 (правая ручка, без разблокировки)
+## Zwift Click v2 protocol (right side, no unlock)
 
-Источник — исходники BikeControl (`github.com/OpenBikeControl/bikecontrol`). Версии после тега `gpl3` идут под
-Non-Commercial License (личное некоммерческое использование), более ранние — под GPL-3.0. Писать свой код на C#,
-не копировать файлы целиком. Нужные файлы: `lib/bluetooth/devices/zwift/constants.dart`, `zwift_device.dart`,
+Source — the BikeControl sources (`github.com/OpenBikeControl/bikecontrol`). Versions after the `gpl3` tag are under the
+Non-Commercial License (personal non-commercial use), earlier ones under GPL-3.0. Write our own code in C#,
+do not copy whole files. Files needed: `lib/bluetooth/devices/zwift/constants.dart`, `zwift_device.dart`,
 `zwift_ride.dart`, `zwift_clickv2_right_side.dart`, `controller_keep_alive.dart`.
 
-- Служба `0000fc82-0000-1000-8000-00805f9b34fb`. Характеристики: async `00000002-19ca-4651-86e5-fa29dcdd09d1`
+- Service `0000fc82-0000-1000-8000-00805f9b34fb`. Characteristics: async `00000002-19ca-4651-86e5-fa29dcdd09d1`
   (Notify), sync RX `00000003-19ca-4651-86e5-fa29dcdd09d1` (Write without response),
   sync TX `00000004-19ca-4651-86e5-fa29dcdd09d1` (Indicate).
-- Рукопожатие: подписаться на async (notify) и sync TX (indicate), записать в sync RX `52 69 64 65 4F 6E` («RideOn»).
-  Ответ правой ручки Click v2 — «RideOn» + `02 03`.
-- Сообщения: первый байт — опкод. Кнопки приходят опкодом CONTROLLER_NOTIFICATION (точное значение взять из
-  enum `Opcode` в BikeControl; у Zwift Ride это `0x23`). Дальше protobuf `RideKeyPadStatus`, поле 1 — `buttonMap` (varint).
-  Кнопка нажата, когда её бит **равен 0** (`PlayButtonStatus.ON = 0`) — проверить вживую.
-  Нужные биты: `B_BTN = 0x00020`, `SHFT_UP_R_BTN = 0x01000` (это «+»). Ловить фронт нажатия.
-- Батарея — отдельный опкод. Нужен ли keep-alive правой ручке, посмотреть в `controller_keep_alive.dart`;
-  проверить заезд 30+ минут без обрывов. Click засыпает без нажатий — переподключаться, когда он снова появится.
+- Handshake: subscribe to async (notify) and sync TX (indicate), write `52 69 64 65 4F 6E` ("RideOn") to sync RX.
+  The right-side Click v2 answers "RideOn" + `02 03`.
+- Messages: the first byte is the opcode. Buttons come with the CONTROLLER_NOTIFICATION opcode (take the exact value from the
+  `Opcode` enum in BikeControl; for the Zwift Ride it is `0x23`). Then the protobuf `RideKeyPadStatus`, field 1 is `buttonMap` (varint).
+  A button is pressed when its bit **is 0** (`PlayButtonStatus.ON = 0`) — check live.
+  Bits needed: `B_BTN = 0x00020`, `SHFT_UP_R_BTN = 0x01000` (this is "+"). Catch the press edge.
+- Battery is a separate opcode. Whether the right-side Click needs a keep-alive — see `controller_keep_alive.dart`;
+  test a 30+ minute ride without drops. The Click falls asleep without presses — reconnect when it shows up again.
 
-## DirCon-сервер (Direct Connect в MyWhoosh)
+## DirCon server (Direct Connect in MyWhoosh)
 
-- **mDNS**: зарегистрировать `_wahoo-fitness-tnp._tcp` на своём TCP-порту (например, 36866) с TXT:
-  `ble-service-uuids` (FTMS `0x1826`, возможно и `0x1818`), `mac-address`, `serial-number`.
-  Bonjour установлен, поэтому проще всего — дочерний процесс `dns-sd.exe -R …` (проверить, что он есть в System32)
-  или P/Invoke `dnssd.dll` `DNSServiceRegister`. Запасной вариант — Windows `DnsServiceRegister` из `dnsapi.dll`.
-- **Протокол** (сверить по `src/devices/dircon/` в `github.com/cagnulein/qdomyos-zwift`, GPL-3.0, и по константам BikeControl):
-  заголовок 6 байт — версия = 1, id сообщения, номер последовательности, код ответа, длина (uint16 big-endian), дальше данные.
-  Сообщения: `0x01` Discover Services, `0x02` Discover Characteristics, `0x03` Read, `0x04` Write,
-  `0x05` Enable Notifications, `0x06` Notification (от сервера без запроса). UUID — 16 байт.
-  Коды ответа: 0 — успех, 5 — операция не поддерживается, 7 — неизвестная версия протокола.
-- Показывать службу FTMS `0x1826` с характеристиками `2ACC`, `2AD2`, `2AD6`, `2AD8`, `2AD9`, `2ADA`
-  (возможности — как у реального станка: PowerTarget, ResistanceTarget, IndoorBikeSimulation).
-  Cycling Power / CSC добавлять, только если MyWhoosh без них не подключается.
-- MyWhoosh подключалась к BikeControl по LAN-адресу ноутбука, не по 127.0.0.1. Если Windows Firewall
-  помешает — правило для нашего exe на профиле Private (одно окно UAC; спросить пользователя).
-- Логировать каждую команду MyWhoosh в Control Point — это главный инструмент отладки.
+- **mDNS**: register `_wahoo-fitness-tnp._tcp` on our TCP port (for example, 36866) with TXT:
+  `ble-service-uuids` (FTMS `0x1826`, maybe also `0x1818`), `mac-address`, `serial-number`.
+  Bonjour is installed, so the simplest is a child process `dns-sd.exe -R …` (check that it is in System32)
+  or P/Invoke `dnssd.dll` `DNSServiceRegister`. Fallback — Windows `DnsServiceRegister` from `dnsapi.dll`.
+- **Protocol** (cross-check against `src/devices/dircon/` in `github.com/cagnulein/qdomyos-zwift`, GPL-3.0, and BikeControl's constants):
+  a 6-byte header — version = 1, message id, sequence number, response code, length (uint16 big-endian), then the data.
+  Messages: `0x01` Discover Services, `0x02` Discover Characteristics, `0x03` Read, `0x04` Write,
+  `0x05` Enable Notifications, `0x06` Notification (from the server, unsolicited). UUIDs are 16 bytes.
+  Response codes: 0 — success, 5 — operation not supported, 7 — unknown protocol version.
+- Expose the FTMS service `0x1826` with characteristics `2ACC`, `2AD2`, `2AD6`, `2AD8`, `2AD9`, `2ADA`
+  (features as on the real trainer: PowerTarget, ResistanceTarget, IndoorBikeSimulation).
+  Add Cycling Power / CSC only if MyWhoosh won't connect without them.
+- MyWhoosh connected to BikeControl through the laptop's LAN address, not 127.0.0.1. If Windows Firewall
+  gets in the way — a rule for our exe on the Private profile (one UAC prompt; ask the user).
+- Log every MyWhoosh command to the Control Point — this is the main debugging tool.
 
-## Технологии и структура
+## Technologies and structure
 
-- .NET 10, C#, `net10.0-windows10.0.19041.0`; WinRT BLE; `TcpListener`; WinForms для окна с передачей.
-  Одна framework-dependent сборка (нужные runtimes на ноутбуке есть).
-- `TrainerBridge` — приложение; `TrainerBridge.Core` — чистая логика (кодирование FTMS, DirCon, разбор Click,
-  физика передач); `TrainerBridge.Tests` — xUnit.
-- Настройки — `%APPDATA%\TrainerBridge\config.json`: адреса станка и Click, вес, окружность колеса, таблица передач,
-  коэффициент уклона, максимум мощности, сглаживание, источник мощности. Логи — `%APPDATA%\TrainerBridge\logs`.
-- `scripts/laptop.ps1`: собрать на компьютере разработчика, скопировать по `scp` на ноутбук,
-  перезапустить через задачу планировщика в интерактивной сессии.
+- .NET 10, C#, `net10.0-windows10.0.19041.0`; WinRT BLE; `TcpListener`; WinForms for the gear window.
+  One framework-dependent build (the required runtimes are on the laptop).
+- `TrainerBridge` — the app; `TrainerBridge.Core` — pure logic (FTMS encoding, DirCon, Click parsing,
+  gear physics); `TrainerBridge.Tests` — xUnit.
+- Settings — `%APPDATA%\TrainerBridge\config.json`: trainer and Click addresses, weight, wheel circumference, gear table,
+  grade factor, power maximum, smoothing, power source. Logs — `%APPDATA%\TrainerBridge\logs`.
+- `scripts/laptop.ps1`: build on the developer's computer, copy to the laptop with `scp`,
+  restart through a scheduled task in the interactive session.
 
-## Этапы (каждый заканчивается живой проверкой на ноутбуке)
+## Stages (each ends with a live check on the laptop)
 
-0. **Проект.** Папка `D:\vs_repos\trainer-bridge`, `git init`, только локально (спросить, нужен ли приватный репозиторий
-   на GitHub). Взять `reference/ftmsprobe` за основу.
-1. **Клиент станка.** Подключение по адресу, монопольное открытие FTMS, Request Control, мощность и симуляция,
-   разбор Indoor Bike Data. Команда `trainer-test`. Активные тесты — только когда человек сказал, что сидит и крутит.
-2. **Клиент Click.** Подключение, рукопожатие, лог нажатий. Команда `click-test`: человек жмёт «+» и «B» — в логе видно.
-3. **Передачи и физика.** Юнит-тесты: на ровном при 90 об/мин 1-я и 24-я передачи дают явно разную мощность
-   (порядка 60 и 400 Вт).
-4. **DirCon и mDNS.** MyWhoosh видит «Trainer Bridge» в Direct Connect, показывает мощность и каденс;
-   в тренировке ERG станок держит мощность.
-5. **SIM и передачи вместе.** В свободной езде передачи меняют нагрузку, окно показывает номер передачи.
-6. **Надёжность.** Переподключения (станок и Click засыпают), отпускание управления при выходе, порядок запуска
-   (сначала мост, потом MyWhoosh), ярлык и, по желанию, автозапуск.
-7. **Инструкция для MyWhoosh.** Virtual Shifting Off, Direct Connect On, «Reset H/W Save Data», подключить
-   «Trainer Bridge» (станок, мощность, каденс), пульсометр напрямую, измеритель мощности по желанию,
-   BikeControl закрыт (удалять ли — решает пользователь).
+0. **Project.** Folder `D:\vs_repos\trainer-bridge`, `git init`, local only (ask whether a private GitHub repository
+   is wanted). Use `reference/ftmsprobe` as the base.
+1. **Trainer client.** Connect by address, open FTMS exclusively, Request Control, power and simulation,
+   parse Indoor Bike Data. Command `trainer-test`. Active tests only when the person has said they are on the bike and pedaling.
+2. **Click client.** Connect, handshake, log presses. Command `click-test`: the person presses "+" and "B" — it shows in the log.
+3. **Gears and physics.** Unit tests: on the flat at 90 rpm, gears 1 and 24 give clearly different power
+   (around 60 and 400 W).
+4. **DirCon and mDNS.** MyWhoosh sees "Trainer Bridge" in Direct Connect, shows power and cadence;
+   in an ERG workout the trainer holds the power.
+5. **SIM and gears together.** In free ride the gears change the load, the gear window shows the gear number.
+6. **Reliability.** Reconnects (the trainer and the Click fall asleep), releasing control on exit, startup order
+   (the bridge first, then MyWhoosh), a shortcut and, optionally, autostart.
+7. **MyWhoosh instructions.** Virtual Shifting Off, Direct Connect On, "Reset H/W Save Data", connect
+   "Trainer Bridge" (trainer, power, cadence), the heart rate monitor directly, the power meter optionally,
+   BikeControl closed (whether to uninstall it is up to the user).
 
-## Как проверять по SSH
+## How to check over SSH
 
-- BLE-команды можно гонять прямо из SSH. Окно с передачей — только через задачу планировщика в сессии пользователя.
-- Снимок экрана ноутбука: одноразовая задача планировщика запускает
-  `conhost.exe --headless powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand …` со скриптом
-  (`SetProcessDPIAware`, `Graphics.CopyFromScreen` по `SystemInformation.VirtualScreen`, сохранить PNG в `%TEMP%`),
-  потом `scp` к себе и удалить файл на ноутбуке.
-- Активные тесты меняют сопротивление станка: только по команде человека, когда он на велосипеде,
-  и когда MyWhoosh не держит реальный станок.
-- **Не выводить секреты**: `GameData.sav` MyWhoosh хранит пароль от аккаунта (в Base64), `shared_preferences.json`
-  BikeControl — токены входа. Эти файлы не печатать.
+- BLE commands can be run straight from SSH. The gear window only through a scheduled task in the user's session.
+- A laptop screenshot: a one-off scheduled task runs
+  `conhost.exe --headless powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand …` with a script
+  (`SetProcessDPIAware`, `Graphics.CopyFromScreen` over `SystemInformation.VirtualScreen`, save a PNG to `%TEMP%`),
+  then `scp` it back and delete the file on the laptop.
+- Active tests change the trainer's resistance: only on the person's command, when they are on the bike,
+  and when MyWhoosh is not holding the real trainer.
+- **Do not print secrets**: MyWhoosh's `GameData.sav` stores the account password (in Base64), BikeControl's `shared_preferences.json`
+  stores login tokens. Do not print these files.
 
-## Вопросы к пользователю в начале сессии
+## Questions for the user at the start of the session
 
-- Название папки и нужен ли приватный репозиторий на GitHub.
-- Сколько передач и какой диапазон (по умолчанию 24, как у Zwift), вес гонщика с велосипедом.
-- Источник мощности в MyWhoosh: станок через мост или измеритель мощности.
-- Оставить BikeControl для сравнения или удалить.
+- The folder name and whether a private GitHub repository is wanted.
+- How many gears and what range (default 24, as in Zwift), the weight of the rider with the bike.
+- Power source in MyWhoosh: the trainer through the bridge or the power meter.
+- Keep BikeControl for comparison or uninstall it.
 
-## Готово, когда
+## Done when
 
-Запуск моста ярлыком → запуск MyWhoosh. В свободной езде «+» и «B» меняют передачу, она видна в окне, и нагрузка
-между самой лёгкой и самой тяжёлой передачей явно разная. В тренировке ERG держит заданную мощность.
-При выходе станок отпущен. Заезд на час без обрывов связи.
+Start the bridge from a shortcut → start MyWhoosh. In free ride "+" and "B" change the gear, it shows in the gear window, and the load
+between the easiest and the hardest gear is clearly different. In a workout ERG holds the target power.
+On exit the trainer is released. A one-hour ride without connection drops.
 
-## Итерация 1 — итог (2026-11-13, версия 0.1.0)
+## Iteration 1 — results (2026-11-13, version 0.1.0)
 
-Работает на ноутбуке у ТВ, проверено вживую (подробно для пользователя — `README.md`):
+Works on the laptop by the TV, checked live (details for the user — `README.md`):
 
-| Что | Как устроено | Проверено |
+| What | How it works | Checked |
 |---|---|---|
-| Виртуальный станок для MyWhoosh | DirCon-сервер (FTMS + Cycling Power), mDNS `dns-sd -P`, хост `Trainer-Bridge.local`, порт 36868 | MyWhoosh находит и сама переподключается после перезапуска моста |
-| ERG | цель MyWhoosh → Set Target Power станку (до 1000 Вт) | цели 113–169 Вт держатся ±2 Вт, интервалы 30/15 |
-| Интенсивность ERG | «+»/«B» = ±5 % (50–150 %), новая тренировка — 100 % | пользователю нравится |
-| Свободная езда, 24 передачи | `GearMode.TrainerSim`: станок сам считает физику, мост пересчитывает уклон/crr (×k) и воздух (×k³) на передачу, щелчок применяется сразу (~90 мс до подтверждения станка) | на станке-стенде; ощущения на велосипеде ещё не проверены (прошлый режим `Power` ощущался как ERG и переключался медленно) |
-| После тренировки / пока MyWhoosh молчит | ровная симуляция с передачами | работает |
-| Click v2 правая | рукопожатие `RideOn 02 03`, кнопки 0x23; сессия не закрывается на время сна, RESET (0x18) после 45 с простоя, только пока MyWhoosh подключена | за 30-минутный заезд 14/14 RESET вернулись; один раз уснула раньше (поэтому 45 с) |
-| Руление в MyWhoosh | OpenBikeControl (`_openbikecontrol._tcp`, порт 36867): держите Z — влево, A — вправо | работает; значок OpenBikeControl → Yes нужен в каждой сессии MyWhoosh |
-| Окно с передачей | поверх MyWhoosh слева внизу, только пока MyWhoosh запущена; трей с выходом | работает |
-| Надёжность | короткие обрывы BLE терпятся, станок отпускается (Reset) при выходе и через 5 с после ухода MyWhoosh; новая сессия MyWhoosh сбрасывает режим | обрывов станка и MyWhoosh за ~1 ч езды кусками не было |
-| Измеритель мощности | мост его не трогает (`PowerSource: Trainer`), MyWhoosh держит его сама | — |
+| Virtual trainer for MyWhoosh | DirCon server (FTMS + Cycling Power), mDNS `dns-sd -P`, host `Trainer-Bridge.local`, port 36868 | MyWhoosh finds it and reconnects by itself after the bridge restarts |
+| ERG | MyWhoosh's target → Set Target Power to the trainer (up to 1000 W) | targets of 113–169 W are held within ±2 W, 30/15 intervals |
+| ERG intensity | "+"/"B" = ±5 % (50–150 %), a new workout — 100 % | the user likes it |
+| Free ride, 24 gears | `GearMode.TrainerSim`: the trainer computes the physics itself, the bridge rescales grade/crr (×k) and air (×k³) per gear, a shift applies at once (~90 ms until the trainer confirms) | on the trainer as a test stand; not yet felt on the bike (the previous `Power` mode felt like ERG and shifted slowly) |
+| After a workout / while MyWhoosh is silent | a flat simulation with gears | works |
+| Click v2 right side | handshake `RideOn 02 03`, buttons 0x23; the session is not closed while it sleeps, RESET (0x18) after 45 s idle, only while MyWhoosh is connected | over a 30-minute ride 14/14 RESETs came back; once it fell asleep earlier (hence 45 s) |
+| Steering in MyWhoosh | OpenBikeControl (`_openbikecontrol._tcp`, port 36867): hold Z — left, A — right | works; the OpenBikeControl icon → Yes is needed in every MyWhoosh session |
+| Gear window | over MyWhoosh at the bottom left, only while MyWhoosh is running; tray with Exit | works |
+| Reliability | short BLE drops are tolerated, the trainer is released (Reset) on exit and 5 s after MyWhoosh goes away; a new MyWhoosh session resets the mode | no trainer or MyWhoosh drops over ~1 h of riding in pieces |
+| Power meter | the bridge leaves it alone (`PowerSource: Trainer`), MyWhoosh holds it itself | — |
 
-Найдено по дороге (важно для правок): D500 рвёт первое подключение через ~2 с; к только что проснувшемуся Click
-свежее подключение часто не проходит (реклама с RSSI −127), а открытая сессия Windows переподключает сразу;
-MyWhoosh не подписывается на индикации 2AD9 и не видит программных нажатий клавиатуры (GameInput);
-D500 в режиме симуляции считает честную физику с массой ~75 кг.
+Found along the way (important for changes): the D500 drops the first connection after ~2 s; a fresh connection to a Click that
+has just woken up often fails (advertising with RSSI −127), while an open Windows session reconnects at once;
+MyWhoosh does not subscribe to 2AD9 indications and does not see synthetic keyboard presses (GameInput);
+the D500 in simulation mode computes honest physics with a mass of ~75 kg.
 
-Не сделано / не проверено:
-- непрерывный заезд на час (были два заезда по ~30 мин с перезапусками моста между ними);
-- ощущение передач в новом режиме на велосипеде и калибровка (`TrainerGearRatio` 2.6, `CdA` 0.4);
-- автозапуск (сейчас ярлык на рабочем столе);
-- значок приложения (сейчас стандартный).
+Not done / not checked:
+- a continuous one-hour ride (there were two rides of ~30 min with bridge restarts between them);
+- how the gears feel in the new mode on the bike, and calibration (`TrainerGearRatio` 2.6, `CdA` 0.4);
+- autostart (currently a desktop shortcut);
+- the app icon (currently the default one).
 
-## Итерация 2 — сделано (после 0.1.0)
+## Iteration 2 — done (after 0.1.0)
 
-| Что | Как устроено | Проверено |
+| What | How it works | Checked |
 |---|---|---|
-| Передачи `TrainerSim` под D500 | по записи заезда (`logs\ride-*.csv`, строка в секунду) подобрана модель станка: уклон он отрабатывает как ~85 кг, из FTMS cw применяет только ~26 %. Поэтому мост отдаёт всю силу виртуального велосипеда (качение + уклон + воздух) уклоном при текущей скорости маховика, cw = 0.01 | заезд ~30 мин: «приятно работает»; на подъёмах сила совпадает с расчётом (13 %, 1-я передача, 56 об/мин → ~150 Вт) |
-| Окно в свободной езде | показывает измеренную мощность станка, а не расчётную | — |
-| Keep-alive Click | RESET через 50 с после (пере)подключения ручки, не посреди серии нажатий (после RESET она засыпает через 66 с даже при нажатиях) | заезды без засыпаний; батарейка садится быстрее (81 % → 25 % за несколько заездов) |
-| Повороты на развилках | 0x12/0x13 OpenBikeControl MyWhoosh принимает, но ничего не делает; клавиш и команды Link для поворота нет (то же у BikeControl, issue #228). Поэтому Z/A/Y = налево/направо/прямо: мост ищет плитки со стрелками внизу экрана (`JunctionDetector`, настроен по снимкам 1920×1080: синяя выбранная плитка ~110 px, шаг ~235 px) и щёлкает мышью; без плиток Z/A — смещение по дороге (0x18/0x19) | работает: 2026-11-19 на Alula Adventure Loop A выбрала «Old Town»; поиск проверен на снимках, синий баннер «You are diverting» не путается с плиткой |
-| Окно: состояние связи | жёлтая точка, пока Click переподключается после RESET; предупреждение «батарейка Click N %» при ≤ 25 % | — |
-| Перезапуск моста | передача (2 ч) и интенсивность ERG (30 мин, при первом переподключении MyWhoosh) в `state.json` | передача восстановилась |
-| Значки над плитками | кружок цвета кнопки (Z красно-оранжевая, Y бирюзовая, A зелёная) на верхнем краю каждой плитки, у выбранной — тусклый (`JunctionHints`) | на снимках; на езде ещё не видели |
-| Заряд Click | только из сообщений 0x19 (Battery Level всегда 100 %), ступеньками 12,5 % | 37 % → 25 % |
-| Совместная работа | адреса устройств только в `config.json` (`scan` подсказывает), имя ноутбука в `scripts/laptop.host`, README для нового человека, `docs/macos.md` | репозиторий закрытый, участник по приглашению |
-| Интерфейсы платформы | движок и развилки в ядре (`Engine/BridgeEngine.cs`, `JunctionChooser`), ОС — через `Platform/IPlatform.cs`; `WindowsPlatform` — реализация | поведение на ноутбуке прежнее; тесты развилок на подставных экране и мыши |
+| `TrainerSim` gears for the D500 | from a ride recording (`logs\ride-*.csv`, a row per second) a model of the trainer was fitted: it handles grade as for ~85 kg, and of the FTMS cw it applies only ~26 %. So the bridge passes the whole force of the virtual bike (rolling + grade + air) as grade at the current flywheel speed, cw = 0.01 | a ~30 min ride: "works nicely"; on climbs the force matches the calculation (13 %, gear 1, 56 rpm → ~150 W) |
+| Gear window in free ride | shows the trainer's measured power, not the computed one | — |
+| Click keep-alive | RESET 50 s after the Click (re)connects, not in the middle of a series of presses (after a RESET it falls asleep after 66 s even with presses) | rides without falling asleep; the battery drains faster (81 % → 25 % over a few rides) |
+| Turns at junctions | MyWhoosh accepts OpenBikeControl 0x12/0x13 but does nothing; there are no keys or Link command for turning (same in BikeControl, issue #228). So Z/A/Y = left/right/straight: the bridge looks for tiles with arrows at the bottom of the screen (`JunctionDetector`, tuned on 1920×1080 screenshots: the blue selected tile ~110 px, pitch ~235 px) and clicks with the mouse; without tiles Z/A move sideways on the road (0x18/0x19) | works: 2026-11-19 on Alula Adventure Loop A it chose "Old Town"; detection checked on screenshots, the blue "You are diverting" banner is not mistaken for a tile |
+| Gear window: connection status | a yellow dot while the Click reconnects after a RESET; a "Click battery N %" warning at ≤ 25 % | — |
+| Bridge restart | the gear (2 h) and the ERG intensity (30 min, on MyWhoosh's first reconnect) in `state.json` | the gear was restored |
+| Badges above tiles | a circle in the button's color (Z red-orange, Y turquoise, A green) on the top edge of each tile, dimmed on the selected one (`JunctionHints`) | on screenshots; not yet seen while riding |
+| Click charge | only from 0x19 messages (Battery Level is always 100 %), in steps of 12.5 % | 37 % → 25 % |
+| Collaboration | device addresses only in `config.json` (`scan` suggests them), the laptop name in `scripts/laptop.host`, README for a newcomer, `docs/macos.md` | the repository is private, a collaborator by invitation |
+| Platform interfaces | the engine and junctions in the core (`Engine/BridgeEngine.cs`, `JunctionChooser`), the OS through `Platform/IPlatform.cs`; `WindowsPlatform` is the implementation | behavior on the laptop unchanged; junction tests on a fake screen and mouse |
 
-Разбор заезда 2026-11-14 (30 мин педалирования, свободная езда): на уклонах от 4 % почти всё время 1-я передача,
-каденс падает с 78 (4–6 %) до 56 об/мин (12–16 %), мощность 100 → 170 Вт. Покрутить 1–2 зону на крутом не хватает
-нижних передач — это честно для 75 кг: на 13 % при 85 об/мин и ~120 Вт нужна передача ~0.4, а у реальных шоссейных
-и гравийных групп самая лёгкая ~0.73–1.0 (у таблицы Zwift — 0.75).
+Analysis of the 2026-11-14 ride (30 min of pedaling, free ride): on grades from 4 % up it is gear 1 almost all the time,
+cadence drops from 78 (4–6 %) to 56 rpm (12–16 %), power 100 → 170 W. There aren't enough low gears to spin in zone 1–2
+on steep sections — that is honest for 75 kg: at 13 % at 85 rpm and ~120 W you need a gear of ~0.4, while the easiest gear of real road
+and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
 
-## Итерация 2 — план
+## Iteration 2 — plan
 
-1. **Проверить и откалибровать передачи** на езде: щелчок, ощущение равнины и подъёмов, сравнение с `Power`;
-   часовой заезд и разбор лога (`scripts/laptop.ps1 -Summary`). Повороты щелчком проверены; значки — посмотреть на езде.
-2. **Пресеты групп передач** (настройка `Groupset`, по умолчанию `Zwift24` — как сейчас). Передаточные отношения
-   считаются из звёзд и кассеты, у двух звёзд — по порядку без повторов (как синхронное переключение), «+»/«B» —
-   по одному шагу; в окне можно показывать «50×17» вместо номера. Кандидаты (самая лёгкая – самая тяжёлая):
-   - шоссе: Shimano 105/Ultegra 12s 50/34 × 11-34 (1.00–4.55), 52/36 × 11-30 (1.20–4.73);
+1. **Check and calibrate the gears** while riding: the shift, the feel on the flat and on climbs, comparison with `Power`;
+   a one-hour ride and log analysis (`scripts/laptop.ps1 -Summary`). Turns by mouse click are checked; badges — look at them while riding.
+2. **Groupset presets** (setting `Groupset`, default `Zwift24` — as now). Ratios
+   are computed from the chainrings and the cassette, with two chainrings — in order without repeats (like synchronized shifting), "+"/"B" —
+   one step at a time; the gear window could show "50×17" instead of the number. Candidates (easiest – hardest):
+   - road: Shimano 105/Ultegra 12s 50/34 × 11-34 (1.00–4.55), 52/36 × 11-30 (1.20–4.73);
      SRAM Rival/Force AXS 46/33 × 10-36 (0.92–4.6), 48/35 × 10-33 (1.06–4.8);
-   - гравий: SRAM XPLR 1× 40 × 10-44 (0.91–4.0), Shimano GRX 1× 40 × 10-51 (0.78–4.0),
-     GRX 2× 48/31 × 11-36 (0.86–4.36), «маллет» 40 × 10-52 (0.77–4.0);
-   - для крутых подъёмов: МТБ-подобный 32 × 10-52 (0.62–3.2) или своя таблица `GearRatios`.
-   Сами реальные группы ниже 0.73 не опускаются, поэтому для 1–2 зоны на 10 %+ главный рычаг — смягчение уклона:
-   Gradient в MyWhoosh (50 % — вдвое) или `GradeScale` моста; можно дать пресету свой `GradeScale` («сложность»).
-3. **Установка и настройка без компьютера разработчика.** Сейчас мост собирается здесь и ставится по SSH
-   (`scripts/laptop.ps1 -Deploy`), адреса устройств ищет `TrainerBridge.exe scan`, их вписывают в `config.json`,
-   MyWhoosh настраивается по README.
-   План — мастер «Настройка» (окно WinForms, при первом запуске и из меню трея):
-   - проверки: служба Bonjour запущена (`dns-sd.exe`), BikeControl не запущен, профиль сети частный, правило
-     брандмауэра (кнопка, окно UAC подтверждает пользователь);
-   - поиск устройств сканированием BLE: станки FTMS (0x1826), Zwift Click (данные производителя 0x094A, 0x0A правая /
-     0x0B левая — «нажмите кнопку на ручке»), по желанию измеритель (0x1818); выбранные адреса — в `config.json`;
-   - гонщик: масса, число передач, стартовая передача, угол окна;
-   - памятка MyWhoosh с картинками: Virtual Shifting Off, Direct Connect On, станок/скорость/каденс — Trainer Bridge,
-     мощность — измеритель, значок OpenBikeControl → Yes в каждой сессии;
-   - ярлык и автозапуск при входе в Windows.
-   Поставка: zip в GitHub Releases или Velopack-установщик с автообновлением.
-4. **Навигация по меню MyWhoosh с Click** (см. ниже). Решено (2026-11-19): делать по снимкам экрана, как развилки,
-   (щелчок мыши MyWhoosh принимает — подтверждено 2026-11-19, можно начинать). Нужны снимки экранов: пользователь
-   снимает их кнопкой Y (`ScreenshotOnLetterButtons`). Вне езды на экране меню: «+»/«B» — соседний пункт
-   (курсор туда, рамка в окне моста, если MyWhoosh сама не подсвечивает), A — нажать, Z — назад; под конкретные экраны.
-5. **Левая ручка Click v2** (см. ниже).
-6. **Батарейка Click**: RESET раз в минуту заметно сажает ручку. Замерить расход за заезд; попробовать реже
-   (RESET только перед засыпанием, без нажатий) или другой keep-alive.
-7. Мелочи: значок приложения; окно не показывать в меню MyWhoosh, пока не крутят (сейчас заслоняет плитку Free Ride);
-   статус Click/станка в подсказке значка трея.
-8. **macOS** — делает участник с Mac: свой `IPlatform` (CoreBluetooth, `dns-sd`, AppKit, ScreenCaptureKit + CGEvent),
-   подробности — `docs/macos.md`.
-9. По желанию: родные виртуальные передачи станка через его службу Zwift (`00000001-19ca-…`, как Zwift Cog) —
-   если ощущение через FTMS-уклон перестанет устраивать. Протокол разведан (RideOn, bikeSim с передаточным
-   отношением, envSim с уклоном), не реализован.
+   - gravel: SRAM XPLR 1× 40 × 10-44 (0.91–4.0), Shimano GRX 1× 40 × 10-51 (0.78–4.0),
+     GRX 2× 48/31 × 11-36 (0.86–4.36), "mullet" 40 × 10-52 (0.77–4.0);
+   - for steep climbs: MTB-like 32 × 10-52 (0.62–3.2) or a custom `GearRatios` table.
+   Real groupsets themselves don't go below 0.73, so for zone 1–2 at 10 %+ the main lever is softening the grade:
+   Gradient in MyWhoosh (50 % — half) or the bridge's `GradeScale`; a preset could get its own `GradeScale` ("difficulty").
+3. **Installation and setup without the developer's computer.** Currently the bridge is built here and installed over SSH
+   (`scripts/laptop.ps1 -Deploy`), device addresses are found by `TrainerBridge.exe scan` and entered into `config.json`,
+   MyWhoosh is set up following the README.
+   Plan — a "Setup" wizard (a WinForms window, on first launch and from the tray menu):
+   - checks: the Bonjour service is running (`dns-sd.exe`), BikeControl is not running, the network profile is private, the firewall
+     rule (a button; the user confirms the UAC prompt);
+   - device discovery by BLE scan: FTMS trainers (0x1826), Zwift Click (manufacturer data 0x094A, 0x0A right /
+     0x0B left — "press a button on the Click"), optionally a power meter (0x1818); the selected addresses go to `config.json`;
+   - rider: mass, number of gears, starting gear, gear window corner;
+   - a MyWhoosh cheat sheet with pictures: Virtual Shifting Off, Direct Connect On, trainer/speed/cadence — Trainer Bridge,
+     power — the power meter, the OpenBikeControl icon → Yes in every session;
+   - a shortcut and autostart at Windows sign-in.
+   Delivery: a zip in GitHub Releases or a Velopack installer with auto-update.
+4. **Navigating MyWhoosh menus with the Click** (see below). Decided (2026-11-19): do it from screenshots, like the junctions
+   (MyWhoosh accepts mouse clicks — confirmed 2026-11-19, work can start). Screenshots of the screens are needed: the user
+   takes them with the Y button (`ScreenshotOnLetterButtons`). Off the ride, on a menu screen: "+"/"B" — the adjacent item
+   (cursor there, a frame in the bridge's window if MyWhoosh doesn't highlight it itself), A — press, Z — back; tailored to specific screens.
+5. **Left-side Click v2** (see below).
+6. **Click battery**: a RESET once a minute noticeably drains the Click. Measure the drain per ride; try less often
+   (RESET only before it falls asleep, with no presses) or a different keep-alive.
+7. Small things: the app icon; do not show the gear window in MyWhoosh's menu while nobody is pedaling (currently it covers the Free Ride tile);
+   Click/trainer status in the tray icon tooltip.
+8. **macOS** — done by the collaborator with a Mac: their own `IPlatform` (CoreBluetooth, `dns-sd`, AppKit, ScreenCaptureKit + CGEvent),
+   details in `docs/macos.md`.
+9. Optional: the trainer's native virtual gears through its Zwift service (`00000001-19ca-…`, like Zwift Cog) —
+   if the feel through FTMS grade stops being good enough. The protocol is scouted (RideOn, bikeSim with the gear
+   ratio, envSim with the grade), not implemented.
 
-### Подробности к пунктам 4–5
+### Details for items 4–5
 
-1. **Навигация по меню MyWhoosh с Click, когда открыто меню.** Руление уже идёт через OpenBikeControl
-   (`ObcServer`, Z/A → кнопки 0x18/0x19). MyWhoosh 5.7.0 в App Info перечисляет и кнопки меню: 0x10 вверх, 0x11 вниз,
-   0x12/0x13 влево/вправо, 0x14 выбрать, 0x15 назад, 0x16 меню, 0x17 домой, 0x40 камера (в BikeControl помечены
-   «пока плохо поддерживаются MyWhoosh» — проверить вживую). Нужно понять, как узнать, что меню открыто (прямого
-   сигнала нет; кандидаты: MyWhoosh не шлёт SetSimulation/ERG — аватар стоит; или режим «меню» по удержанию кнопки
-   Click), и раскладку для правой ручки (Y, Z, A, B, «+»). Клавиатурные нажатия MyWhoosh не видит.
-   Первая проба (2026-11-13, командой `TrainerBridge.exe obc 0xID`, MyWhoosh 5.7.0): 0x14 «выбрать» работает
-   (на главном экране открыла Events — фокус не подсвечивается, по умолчанию на первой плитке; на экране подключений
-   нажала «Ride»), 0x15 «назад» и 0x17 «домой» реакции не дали, 0x11/0x13 — непонятно (фокус не виден).
-   Пульт OpenBikeControl нужно включать значком → Yes в каждой сессии MyWhoosh; после перезапуска моста MyWhoosh
-   переподключается к нему сама.
+1. **Navigating MyWhoosh menus with the Click when a menu is open.** Steering already goes through OpenBikeControl
+   (`ObcServer`, Z/A → buttons 0x18/0x19). MyWhoosh 5.7.0 lists menu buttons in App Info too: 0x10 up, 0x11 down,
+   0x12/0x13 left/right, 0x14 select, 0x15 back, 0x16 menu, 0x17 home, 0x40 camera (BikeControl marks them
+   "not well supported by MyWhoosh yet" — check live). Need to work out how to tell that a menu is open (there is no direct
+   signal; candidates: MyWhoosh sends no SetSimulation/ERG — the avatar is standing still; or a "menu" mode on holding a
+   Click button), and the layout for the right-side Click (Y, Z, A, B, "+"). MyWhoosh doesn't see keyboard presses.
+   First probe (2026-11-13, with the command `TrainerBridge.exe obc 0xID`, MyWhoosh 5.7.0): 0x14 "select" works
+   (on the home screen it opened Events — the focus isn't highlighted, by default it's on the first tile; on the connections screen
+   it pressed "Ride"), 0x15 "back" and 0x17 "home" got no reaction, 0x11/0x13 — unclear (the focus isn't visible).
+   The OpenBikeControl remote has to be enabled with its icon → Yes in every MyWhoosh session; after the bridge restarts MyWhoosh
+   reconnects to it by itself.
 
-   **Карта меню (2026-11-24, MyWhoosh 6.3, 1920×1080; обход щелчками `TrainerBridge.exe click X Y`, снимки — в
-   `screenshots/menus`, не в git: на них имя и календарь).** Координаты — пиксели экрана.
-   - Кнопки OpenBikeControl: 0x10–0x13 и 0x14 работают, но фокус виден не везде. Карусель миров (Free Ride) —
-     фокусная карточка увеличена, 0x12/0x13 листают, 0x14 открывает мир. Список маршрутов мира — жёлтая рамка,
-     0x10/0x11 листают; 0x13 уводит фокус невидимо на выпадающий Shadow Replay (0x14 его открыл). Сетка тренировок
-     (ALL Workouts) — фокуса не видно. 0x15 «назад» и 0x16 «меню» не работают нигде.
-   - Главный экран: плитки Events (75–684, 285–594), Workout (705–998, 285–594), Live Coach (1021–1314, 285–594),
-     Free Ride (75–369, 615–924), MyBunch, Training Plans, Arcade, Garage; сверху устройства «2» (1586, 69),
-     настройки (1820, 69), календарь (1231, 223). Окно моста закрывает плитку Free Ride.
-   - «Назад» почти везде — стрелка в левом верхнем углу (52, 63); на экране подключения устройств её нет, уход — Ride
-     (1671, 1010); в списке найденных устройств — стрелка внизу слева (88, 1006).
-   - Маршруты мира: карточки слева (щелчок выбирает маршрут и обновляет карту), Ride (1710, 1024).
-   - Заезд: кнопка Menu (93, 1030) → «Paused»: End Ride (1132, 890), Resume Ride (1607, 890), значки сверху
-     (статистика, гараж, устройства, настройки). End Ride → итоги: Discard (1060, 918), Upload (1506, 918),
-     крестик (1839, 162). Discard → «Discard Ride?»: No (1380, 817), Yes (1716, 817) → главный экран.
-     Upload → «Uploading» → окно награды (XP, монеты; «Tap anywhere to close») → главный экран.
-   - Варианты экранов (каждый однажды ломал распознавание; переходы между экранами — в `ScreenGraph.cs`):
-     устройства с источником мощности — 6 плиток и Ride, без него — Power Source + Speed Sensor и Skip;
-     устройства из меню паузы (значок с вилкой, 1635, 180) — в шапке нет кисти и шестерёнки, значки сдвинуты
-     вправо (OpenBikeControl — 1791), Ride возвращает в паузу; итоги с подключённым вторым измерителем мощности —
-     строка под кнопками, кнопки выше на 48 px; в меню паузы цифры строки «Current» меняются — точки только мимо них;
-     плитка Speed Sensor «дышит» (меняет размер).
-   - Workout: Favorite, Smart Workout Selector, Video, Workout Creator, Categories, ALL Workouts (сетка 4×2 карточек,
-     листается вбок).
-   - Календарь (значок на главном): месяц, сегодня выделено; щелчок по карточке тренировки — панель справа:
-     день со стрелками ‹ (1371, 59) › (1805, 59), карточка (у тренировок из Intervals.icu) с Load (1724, 479).
-   - Настройки: вкладки General, Equipment (Gradient — ползунок 1257–1685 по y 249, Gear Step Size, Virtual Shifting,
-     Direct Connect), Sound, Classic Trainer, Graphics, Privacy, Devices; внизу Reset H/W Save Data, Cancel (1389, 1005),
-     Save; сверху Logout и выключение — в навигацию с ручки не включать.
-   - Подключение устройств: плитки Trainer, Secondary Power, Heart Rate, Cadence, скорость/управление, Virtual
-     Steering; щелчок по плитке ищет/отключает устройство → «Available Devices» со строками и Pair.
-   - После запуска MyWhoosh — «Select Profile»: карточка профиля, справа вверху выключение. Кнопка выключения
-     (и здесь, и в настройках) закрывает MyWhoosh сразу, без вопроса.
-   - Сделано (2026-11-24): `Core/Menus` — экраны по цветам в контрольных точках (18 экранов, проверено на снимках),
-     «+»/B — пункты, A — нажать, Y — главная кнопка, Z — назад, долгое Y в заезде — меню паузы, закрытие MyWhoosh
-     по двойному A; рамка и кружки кнопок с легендой внизу (окно подсказок исключено из снимков экрана);
-     окно с передачей в меню прячется. Не сделано: листание сетки тренировок дальше первых шести карточек,
-     ползунок Gradient, переключатели внутри вкладок настроек.
-2. **Левая ручка Click v2.** Сейчас не используется: без разблокировки в приложении Zwift (на 24 ч) она перестаёт
-   слать нажатия примерно через минуту и шлёт кадр `FF 05 00 EA 05`/`FA 05`. BikeControl обходит это закрытым кодом
-   («перезапуск каждую минуту», RESET 0x18). Проверить: адрес левой ручки (реклама Zwift, первый байт данных
-   производителя 0x0B), даёт ли RESET после блокировки снова минуту нажатий, сколько теряется на перезапуске;
-   второе подключение к Click одновременно с правой.
+   **Menu map (2026-11-24, MyWhoosh 6.3, 1920×1080; explored by clicking with `TrainerBridge.exe click X Y`, screenshots in
+   `screenshots/menus`, not in git: they show the name and the calendar).** Coordinates are screen pixels.
+   - OpenBikeControl buttons: 0x10–0x13 and 0x14 work, but the focus isn't visible everywhere. World carousel (Free Ride) —
+     the focused card is enlarged, 0x12/0x13 scroll, 0x14 opens the world. A world's route list — a yellow frame,
+     0x10/0x11 scroll; 0x13 moves the focus invisibly to the Shadow Replay dropdown (0x14 opened it). Workout grid
+     (ALL Workouts) — no visible focus. 0x15 "back" and 0x16 "menu" don't work anywhere.
+   - Home screen: tiles Events (75–684, 285–594), Workout (705–998, 285–594), Live Coach (1021–1314, 285–594),
+     Free Ride (75–369, 615–924), MyBunch, Training Plans, Arcade, Garage; at the top devices "2" (1586, 69),
+     settings (1820, 69), calendar (1231, 223). The bridge's window covers the Free Ride tile.
+   - "Back" is almost everywhere an arrow in the top left corner (52, 63); the device connection screen has none, you leave with Ride
+     (1671, 1010); in the list of found devices — an arrow at the bottom left (88, 1006).
+   - World routes: cards on the left (a click selects the route and updates the map), Ride (1710, 1024).
+   - Ride: the Menu button (93, 1030) → "Paused": End Ride (1132, 890), Resume Ride (1607, 890), icons at the top
+     (stats, garage, devices, settings). End Ride → ride summary: Discard (1060, 918), Upload (1506, 918),
+     close cross (1839, 162). Discard → "Discard Ride?": No (1380, 817), Yes (1716, 817) → home screen.
+     Upload → "Uploading" → reward window (XP, coins; "Tap anywhere to close") → home screen.
+   - Screen variants (each once broke recognition; transitions between screens are in `ScreenGraph.cs`):
+     devices with a power source — 6 tiles and Ride, without one — Power Source + Speed Sensor and Skip;
+     devices from the pause menu (the plug icon, 1635, 180) — no brush and cog in the header, the icons are shifted
+     right (OpenBikeControl — 1791), Ride returns to the pause menu; ride summary with a second power meter connected —
+     a line under the buttons, the buttons 48 px higher; in the pause menu the numbers in the "Current" row change — probe points only away from them;
+     the Speed Sensor tile "breathes" (changes size).
+   - Workout: Favorite, Smart Workout Selector, Video, Workout Creator, Categories, ALL Workouts (a 4×2 grid of cards,
+     scrolls sideways).
+   - Calendar (the icon on the home screen): a month, today highlighted; a click on a workout card opens a panel on the right:
+     the day with arrows ‹ (1371, 59) › (1805, 59), a card (for workouts from Intervals.icu) with Load (1724, 479).
+   - Settings: tabs General, Equipment (Gradient — a slider 1257–1685 at y 249, Gear Step Size, Virtual Shifting,
+     Direct Connect), Sound, Classic Trainer, Graphics, Privacy, Devices; at the bottom Reset H/W Save Data, Cancel (1389, 1005),
+     Save; at the top Logout and the power button — do not include them in navigation from the Click.
+   - Device connection: tiles Trainer, Secondary Power, Heart Rate, Cadence, speed/control, Virtual
+     Steering; a click on a tile searches for/disconnects a device → "Available Devices" with rows and Pair.
+   - After MyWhoosh starts — "Select Profile": a profile card, the power button at the top right. The power button
+     (both here and in the settings) closes MyWhoosh at once, without asking.
+   - Done (2026-11-24): `Core/Menus` — screens by colors at probe points (18 screens, checked on screenshots),
+     "+"/B — items, A — press, Y — the main button, Z — back, hold Y during a ride — pause menu, closing MyWhoosh
+     with a double A; a frame and button circles with a legend at the bottom (the hints window is excluded from screenshots);
+     the gear window hides in menus. Not done: scrolling the workout grid beyond the first six cards,
+     the Gradient slider, the toggles inside the settings tabs.
+2. **Left-side Click v2.** Not used for now: without unlocking in the Zwift app (for 24 h) it stops
+   sending presses after about a minute and sends the frame `FF 05 00 EA 05`/`FA 05`. BikeControl works around this with closed code
+   ("restart every minute", RESET 0x18). Check: the left-side Click's address (Zwift advertising, the first byte of the manufacturer
+   data is 0x0B), whether a RESET after the lock gives another minute of presses, how much is lost on the restart;
+   a second connection to the Click at the same time as the right side.

@@ -98,7 +98,7 @@ sealed class ScreenHints : IDisposable
             var f = R(cur);
             f.Inflate(6, 6);
             frame = f;
-            string? label = m.Pending == cur ? $"Ещё раз + — {Nice(cur.Name)}" : null;
+            string? label = m.Pending == cur ? $"+ again: {Nice(cur.Name)}" : null;
             badges.Add(new HintBadge(f.Left, f.Top, d, "+", ColorOf("+"), false, label));
             // where each arrow button takes the frame
             var marked = new Dictionary<MenuTarget, int>();
@@ -112,21 +112,21 @@ sealed class ScreenHints : IDisposable
                 marked[to] = k + 1;
                 badges.Add(new HintBadge(r.Left + small / 2 + 4 + k * (small + 4), r.Top + small / 2 + 4, small, letter, ColorOf(letter), false));
             }
-            if (anyArrow) legend.Add((Diamond, "Выбор", false));
+            if (anyArrow) legend.Add((Diamond, "Move", false));
             // scroll items, slider steps and buying say what they do; ordinary items just get pressed
             bool special = cur.Obc is not null || cur.Slider is not null || cur.Wheel is not null || cur.Confirm;
-            legend.Add(("+", m.Pending == cur ? "Ещё раз — " + Nice(cur.Name) : special ? Nice(cur.Name) : "Нажать", false));
+            legend.Add(("+", m.Pending == cur ? "Again: " + Nice(cur.Name) : special ? Nice(cur.Name) : "Press", false));
         }
         else if (obc)
         {
             // MyWhoosh shows its own focus here (bigger card / yellow frame): the arrows move it
-            legend.Add((Diamond, "Листать", false));
-            legend.Add(("+", "Выбрать", false));
+            legend.Add((Diamond, "Browse", false));
+            legend.Add(("+", "Select", false));
         }
 
         // held buttons: back ("+") and the shortcuts of this screen (Y: the main button)
         var holds = new List<(string Letter, MenuTarget Target, string Text)>();
-        if (m.Screen.Back is { } back) holds.Add(("+", back, "Назад"));
+        if (m.Screen.Back is { } back) holds.Add(("+", back, "Back"));
         foreach (var (letter, key) in new[] { ("Y", MenuKey.Main), ("Z", MenuKey.HoldZ), ("A", MenuKey.HoldA), ("B", MenuKey.HoldB) })
             if (m.Screen.Hold(key) is { } t) holds.Add((letter, t, Nice(t.Name)));
         foreach (var (letter, t, text) in holds)
@@ -137,7 +137,7 @@ sealed class ScreenHints : IDisposable
         }
         if (holds.Count > 0)
         {
-            legend.Add(("", "Держать:", false));
+            legend.Add(("", "Hold:", false));
             foreach (var (letter, _, text) in holds) legend.Add((letter, text, true));
         }
 
@@ -148,8 +148,8 @@ sealed class ScreenHints : IDisposable
             var hr = R(held);
             badges.Add(new HintBadge(hr.Left - d / 2 - 8, hr.Top + hr.Height / 2, d, letter, ColorOf(letter), false));
             legend.Clear();
-            legend.Add((letter, "Подтвердить: " + Nice(held.Name), false));
-            legend.Add(("", "Другая кнопка — отмена", false));
+            legend.Add((letter, "Confirm: " + Nice(held.Name), false));
+            legend.Add(("", "Any other button cancels", false));
         }
 
         // the legend: one dark panel with the arrows as a diamond (like on the puck), badges and words, in a row or a
@@ -224,23 +224,16 @@ sealed class ScreenHints : IDisposable
         return (frame, panel);
     }
 
-    /// <summary>A target's name for the hints: Russian where it reads better, always starting with a capital letter.</summary>
+    /// <summary>A target's name for the hints: a clearer word where MyWhoosh's is terse, always starting with a capital letter.</summary>
     static string Nice(string name)
     {
         var known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Workout"] = "Тренировки", ["calendar"] = "Календарь", ["settings"] = "Настройки", ["devices"] = "Устройства",
-            ["Events"] = "События", ["Garage"] = "Гараж", ["Done"] = "Готово", ["Participate"] = "Участвовать",
-            ["Load"] = "Загрузить", ["Ride"] = "Поехать", ["Resume Ride"] = "Продолжить", ["Upload"] = "Сохранить заезд",
-            ["Save"] = "Сохранить", ["Cancel"] = "Отмена", ["ALL Workouts"] = "Все тренировки", ["profile"] = "Профиль",
-            ["scroll down"] = "Листать вниз", ["scroll up"] = "Листать вверх", ["scroll >"] = "Листать вправо",
-            ["< scroll"] = "Листать влево", ["Unlock"] = "Купить", ["close MyWhoosh"] = "Закрыть MyWhoosh",
-            ["back"] = "Назад", ["No"] = "Нет", ["Yes"] = "Да", ["Skip"] = "Пропустить", ["Menu"] = "Меню",
-            ["Free Ride"] = "Свободная езда", ["auto setup"] = "Автонастройка", ["Next"] = "Дальше", ["close"] = "Закрыть",
+            ["Workout"] = "Workouts", ["Resume Ride"] = "Resume", ["Upload"] = "Upload ride", ["ALL Workouts"] = "All workouts",
+            ["scroll >"] = "Scroll right", ["< scroll"] = "Scroll left", ["Unlock"] = "Buy",
+            ["close MyWhoosh"] = "Close MyWhoosh", ["Gear Step +10 %"] = "Gear step +10 %", ["Gear Step -10 %"] = "Gear step −10 %",
         };
-        if (known.TryGetValue(name, out var ru)) return ru;
-        if (name.StartsWith("Gradient ")) return "Градиент " + name["Gradient ".Length..];
-        if (name.StartsWith("Gear Step ")) return "Шаг передачи " + name["Gear Step ".Length..];
+        if (known.TryGetValue(name, out var nice)) return nice;
         return name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
     }
 

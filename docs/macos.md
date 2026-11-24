@@ -1,108 +1,108 @@
-# Поддержка macOS — что завязано на Windows
+# macOS support: what is tied to Windows
 
 *English summary: what is Windows-only in Trainer Bridge today and what a macOS port needs (CoreBluetooth
 without MAC addresses, built-in dns-sd, menu-bar app and overlay window, ScreenCaptureKit + CGEvent for junction
 clicks, permissions, tests without System.Drawing).*
 
-Сейчас мост работает только на Windows. Заметка для того, кто будет делать версию для Mac: что уже переносимо,
-что придётся писать заново и на какие грабли уже наступили на Windows.
+Right now the bridge runs only on Windows. A note for whoever makes the Mac version: what is already portable,
+what will have to be written anew, and which pitfalls have already been hit on Windows.
 
-## Как устроено сейчас
+## How it works now
 
-Всё платформенно-независимое — в `src/TrainerBridge.Core` (`net10.0`), включая сам движок. Операционная система
-нужна ему только через интерфейсы из [`Platform/IPlatform.cs`](../src/TrainerBridge.Core/Platform/IPlatform.cs):
+Everything platform-independent is in `src/TrainerBridge.Core` (`net10.0`), including the engine itself. It needs
+the operating system only through the interfaces from [`Platform/IPlatform.cs`](../src/TrainerBridge.Core/Platform/IPlatform.cs):
 
-| Интерфейс | Что делает | Windows-реализация |
+| Interface | What it does | Windows implementation |
 |---|---|---|
-| `IPlatform` | создаёт устройства и mDNS, отдаёт экран, мышь, клавиатуру | `src/TrainerBridge/Platform/WindowsPlatform.cs` |
-| `ITrainerDevice` | станок FTMS: держит связь, `SetDesired(TrainerCommand)` + цикл команд, Indoor Bike Data, `ReleaseAsync` | `Ble/TrainerClient.cs` (WinRT) |
-| `IClickDevice` | правая Click v2: нажатия и отпускания, заряд, keep-alive RESET, пока `KeepAwakeWhen()` | `Ble/ClickClient.cs` (WinRT) |
-| `IPowerMeterDevice` | измеритель мощности: мощность и каденс | `Ble/PowerMeterClient.cs` (WinRT) |
-| `IMdnsAdvertiser` | объявляет DirCon (`_wahoo-fitness-tnp._tcp` со своей записью хоста) и OpenBikeControl | `Net/MdnsAdvertiser.cs` (`dns-sd.exe`) |
-| `IScreen` | размер основного экрана, снимок прямоугольника в BGRA, JPEG всего экрана | `WinScreen` (GDI) |
-| `IPointer` | щелчок в точке с возвратом курсора | `WinPointer` (SetCursorPos + SendInput) |
-| `IKeyboard`, `IForegroundApp` | клавиши; имя процесса на переднем плане | `WinKeyboard`, `WinForeground` |
+| `IPlatform` | creates the devices and mDNS, provides the screen, mouse and keyboard | `src/TrainerBridge/Platform/WindowsPlatform.cs` |
+| `ITrainerDevice` | FTMS trainer: keeps the link, `SetDesired(TrainerCommand)` + command loop, Indoor Bike Data, `ReleaseAsync` | `Ble/TrainerClient.cs` (WinRT) |
+| `IClickDevice` | right Click v2: presses and releases, battery, keep-alive RESET while `KeepAwakeWhen()` | `Ble/ClickClient.cs` (WinRT) |
+| `IPowerMeterDevice` | power meter: power and cadence | `Ble/PowerMeterClient.cs` (WinRT) |
+| `IMdnsAdvertiser` | advertises DirCon (`_wahoo-fitness-tnp._tcp` with its own host record) and OpenBikeControl | `Net/MdnsAdvertiser.cs` (`dns-sd.exe`) |
+| `IScreen` | size of the primary screen, capture of a rectangle in BGRA, JPEG of the whole screen | `WinScreen` (GDI) |
+| `IPointer` | click at a point, then move the cursor back | `WinPointer` (SetCursorPos + SendInput) |
+| `IKeyboard`, `IForegroundApp` | keys; name of the foreground process | `WinKeyboard`, `WinForeground` |
 
-| Файл ядра | Что внутри |
+| Core file | What is inside |
 |---|---|
-| `Engine/BridgeEngine.cs` | движок: виртуальный станок для MyWhoosh, ERG, передачи, Click, повороты, окно (`Overlay()`), `Status()` |
-| `JunctionChooser.cs` + `JunctionDetector.cs` | развилки: найти плитки на снимке, щёлкнуть нужную, проверить, что выбралась |
-| `DirCon/*`, `ObcServer.cs` | сервер Wahoo Direct Connect (виртуальный станок FTMS + Cycling Power) и OpenBikeControl |
-| `Ftms.cs`, `CyclingPower.cs`, `ZwiftClick.cs`, `TrainerCommand.cs` | протоколы FTMS, Cycling Power, Zwift Click v2 |
-| `Gears.cs` | передачи и физика, режим `TrainerSim` |
-| `BridgeConfig.cs`, `BridgeState.cs`, `OverlayState.cs`, `Log.cs` | настройки, состояние, что показывает окно, лог |
+| `Engine/BridgeEngine.cs` | the engine: virtual trainer for MyWhoosh, ERG, gears, Click, turns, the window (`Overlay()`), `Status()` |
+| `JunctionChooser.cs` + `JunctionDetector.cs` | junctions: find the tiles in a screenshot, click the right one, check that it got selected |
+| `DirCon/*`, `ObcServer.cs` | Wahoo Direct Connect server (virtual FTMS trainer + Cycling Power) and OpenBikeControl |
+| `Ftms.cs`, `CyclingPower.cs`, `ZwiftClick.cs`, `TrainerCommand.cs` | FTMS, Cycling Power and Zwift Click v2 protocols |
+| `Gears.cs` | gears and physics, `TrainerSim` mode |
+| `BridgeConfig.cs`, `BridgeState.cs`, `OverlayState.cs`, `Log.cs` | settings, state, what the window shows, log |
 
-Как подключено в Windows-приложении (`BridgeApp.cs`): `new BridgeEngine(cfg, new WindowsPlatform())`, затем
-`engine.Start()`; окно с передачей рисует `engine.Overlay()`, значки над плитками берут `engine.Junctions.Find()`.
-Тесты `JunctionChooserTests` гоняют логику развилок через подставные `IScreen`/`IPointer` — по ним видно,
-как подменять платформу.
+How it is wired up in the Windows app (`BridgeApp.cs`): `new BridgeEngine(cfg, new WindowsPlatform())`, then
+`engine.Start()`; the gear window draws `engine.Overlay()`, the badges above the tiles come from `engine.Junctions.Find()`.
+The `JunctionChooserTests` tests run the junction logic through fake `IScreen`/`IPointer`; they show
+how to substitute the platform.
 
-`ControlServer.cs` / `ControlClient.cs` (команды работающему мосту по TCP на localhost) тоже переносимы, хоть
-и лежат в приложении. Папка данных — `Environment.SpecialFolder.ApplicationData` + `TrainerBridge`; на macOS это,
-скорее всего, `~/.config/TrainerBridge/` (проверить на месте; для Mac-приложения уместнее `~/Library/Application Support`).
+`ControlServer.cs` / `ControlClient.cs` (commands to the running bridge over TCP on localhost) are portable too, even
+though they live in the app. The data folder is `Environment.SpecialFolder.ApplicationData` + `TrainerBridge`; on macOS this is
+most likely `~/.config/TrainerBridge/` (check on the Mac; for a Mac app `~/Library/Application Support` is more fitting).
 
-## Что нужно для Mac
+## What a Mac version needs
 
-Отдельное приложение (например, `src/TrainerBridge.Mac`, `net10.0-macos` или Avalonia) со своим `IPlatform`:
+A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avalonia) with its own `IPlatform`:
 
-| Что | Windows сейчас | На Mac |
+| What | Windows now | On the Mac |
 |---|---|---|
-| Bluetooth LE | `Ble/*` (WinRT), команды `scan`/`*-test` в `Tests.cs` | CoreBluetooth (привязки .NET для macOS или кроссплатформенная библиотека BLE); протокол — из `ZwiftClick.cs`/`Ftms.cs`, поведение — как в `ClickClient`/`TrainerClient` |
-| mDNS | `Net/MdnsAdvertiser.cs`: дочерний `dns-sd.exe`, процесс привязан к job object | `dns-sd` встроен в macOS (`/usr/bin/dns-sd`, те же `-P` и `-R`); вместо job object — убивать дочерний процесс при выходе. Или `NSNetService` / `DNSServiceRegister` |
-| Значок в трее, окно с передачей | `TrayContext` в `BridgeApp.cs`, `Ui/OverlayForm.cs` | значок в строке меню (`NSStatusItem`) и окно без рамки поверх всех, не забирающее фокус и пропускающее клики |
-| Значки над плитками | `Ui/JunctionHints.cs` | такое же окно поверх всех; логика — `engine.Junctions.Find()` раз в ~300 мс |
-| Снимок экрана, щелчок | `WinScreen`, `WinPointer` | ScreenCaptureKit (или `CGWindowListCreateImage`), `CGEventPost` |
-| Клавиатура | `WinKeyboard` (SendInput) | можно пустую: MyWhoosh на Windows программные нажатия всё равно не видит |
-| Консоль у WinExe, установка по SSH | `Program.cs` (`AttachConsole`), `scripts/laptop.ps1` | не нужно |
+| Bluetooth LE | `Ble/*` (WinRT), the `scan`/`*-test` commands in `Tests.cs` | CoreBluetooth (.NET bindings for macOS or a cross-platform BLE library); the protocol from `ZwiftClick.cs`/`Ftms.cs`, the behavior as in `ClickClient`/`TrainerClient` |
+| mDNS | `Net/MdnsAdvertiser.cs`: a child `dns-sd.exe`, the process is tied to a job object | `dns-sd` is built into macOS (`/usr/bin/dns-sd`, the same `-P` and `-R`); instead of a job object, kill the child process on exit. Or `NSNetService` / `DNSServiceRegister` |
+| Tray icon, gear window | `TrayContext` in `BridgeApp.cs`, `Ui/OverlayForm.cs` | a menu bar icon (`NSStatusItem`) and a borderless always-on-top window that does not take focus and lets clicks through |
+| Badges above the tiles | `Ui/JunctionHints.cs` | the same kind of always-on-top window; the logic is `engine.Junctions.Find()` every ~300 ms |
+| Screen capture, click | `WinScreen`, `WinPointer` | ScreenCaptureKit (or `CGWindowListCreateImage`), `CGEventPost` |
+| Keyboard | `WinKeyboard` (SendInput) | can be a stub: MyWhoosh on Windows does not see programmatic key presses anyway |
+| Console for a WinExe, install over SSH | `Program.cs` (`AttachConsole`), `scripts/laptop.ps1` | not needed |
 
-## Грабли, которые важны и на Mac
+## Pitfalls that matter on the Mac too
 
 ### Bluetooth
-- **macOS не показывает Bluetooth-адреса устройств.** CoreBluetooth выдаёт свой идентификатор периферии (UUID,
-  свой на каждом компьютере). `TrainerAddress` / `ClickAddress` там не подойдут: искать станок по сервису FTMS
-  `0x1826` в рекламе, правую Click v2 — по данным производителя Zwift (`0x094A`, первый байт `0x0A`;
-  левая — `0x0B`), и запоминать идентификатор CoreBluetooth в настройках (как сейчас делает `scan`, только
-  с UUID вместо адреса).
-- **Click v2 засыпает через ~66 с без нажатий**, рукопожатие и чтения его не будят. Мост раз в ~50 с после
-  подключения шлёт RESET (опкод `0x18` в sync RX), ручка перезагружается и через 3–5 с снова на связи.
-  На Windows помогает то, что сессия GATT не закрывается на время сна и Windows переподключает ручку сама,
-  а свежее подключение к только что проснувшейся ручке часто не проходит. На CoreBluetooth аналог —
-  не отменять `connect` на периферию: запрос на подключение не истекает и сработает, когда ручка появится.
-  После переподключения нужно заново подписаться на характеристики и повторить рукопожатие.
-- **Заряд Click**: характеристика Battery Level всегда отдаёт 100 %, настоящий заряд — в сообщениях `0x19`
-  (protobuf, поле 2), ступеньками по 12,5 %.
-- **D500 V2 рвёт первое подключение примерно через 2 с** — это поведение станка, короткие обрывы нужно терпеть.
-- Станок держит одного управляющего: MyWhoosh не должна подключаться к нему напрямую, только к мосту.
+- **macOS does not show devices' Bluetooth addresses.** CoreBluetooth gives its own peripheral identifier (a UUID,
+  different on each computer). `TrainerAddress` / `ClickAddress` will not work there: look for the trainer by the FTMS
+  service `0x1826` in the advertisement, for the right Click v2 by Zwift's manufacturer data (`0x094A`, first byte `0x0A`;
+  the left one has `0x0B`), and store the CoreBluetooth identifier in the settings (as `scan` does now, only
+  with a UUID instead of an address).
+- **The Click v2 falls asleep after ~66 s without presses**; the handshake and reads do not wake it. The bridge sends a
+  RESET (opcode `0x18` in sync RX) every ~50 s after connecting; the Click reboots and is back online in 3–5 s.
+  On Windows it helps that the GATT session is not closed while the Click sleeps and Windows reconnects it by itself,
+  whereas a fresh connection to a Click that has just woken up often fails. The CoreBluetooth equivalent is
+  not to cancel `connect` to the peripheral: the connection request does not expire and fires when the Click shows up.
+  After a reconnect you have to subscribe to the characteristics again and repeat the handshake.
+- **Click battery**: the Battery Level characteristic always reports 100 %; the real charge is in the `0x19` messages
+  (protobuf, field 2), in steps of 12.5 %.
+- **The D500 V2 drops the first connection after about 2 s**: that is how the trainer behaves, short drops have to be tolerated.
+- The trainer accepts only one controller: MyWhoosh must not connect to it directly, only to the bridge.
 
-### MyWhoosh и сеть
-- MyWhoosh ищет мост через Bonjour: `_wahoo-fitness-tnp._tcp`, имя хоста в SRV-записи — как имя сервиса
-  с дефисами, только IPv4, TXT `ble-service-uuids=0x1826,0x1818`, `serial-number` только из цифр.
-  Подробности — в `PLAN.md` и `Net/MdnsAdvertiser.cs`.
-- MyWhoosh не включает индикации на `2AD9`: ответ на команду Control Point нужно отдавать в ответе на запись
-  (`ReplyInWriteResponse`).
-- Уклоны (`SetSimulation`) MyWhoosh шлёт, только пока аватар едет, и вообще не шлёт, если Gradient выключен.
-- Руление и кнопки — через OpenBikeControl (`_openbikecontrol._tcp`), в каждой сессии MyWhoosh нужно один раз
-  нажать значок OpenBikeControl → Yes.
+### MyWhoosh and the network
+- MyWhoosh finds the bridge via Bonjour: `_wahoo-fitness-tnp._tcp`, the host name in the SRV record is the service name
+  with hyphens, IPv4 only, TXT `ble-service-uuids=0x1826,0x1818`, `serial-number` digits only.
+  Details are in `PLAN.md` and `Net/MdnsAdvertiser.cs`.
+- MyWhoosh does not enable indications on `2AD9`: the reply to a Control Point command has to be returned in the write
+  response (`ReplyInWriteResponse`).
+- MyWhoosh sends grades (`SetSimulation`) only while the avatar is moving, and not at all if Gradient is off.
+- Steering and buttons go through OpenBikeControl (`_openbikecontrol._tcp`); in every MyWhoosh session you have to
+  press the OpenBikeControl icon → Yes once.
 
-### Развилки
-- Выбрать поворот можно только щелчком мыши по плитке: ни клавиши, ни кнопки OpenBikeControl (0x12/0x13
-  MyWhoosh принимает, но ничего не делает), ни сообщения MyWhoosh Link для этого нет.
-- `JunctionDetector` настроен по снимкам MyWhoosh на Windows при 1920×1080 (размеры — в долях высоты экрана).
-  На Mac с Retina снимок будет в пикселях (×2), а окна и `CGEvent` работают в точках — не перепутать масштаб
-  и начало координат (у `NSWindow` оно внизу слева, у `CGEvent` — вверху слева). Интерфейс MyWhoosh на Mac
-  может отличаться: снять свои развилки (`ScreenshotOnLetterButtons: true` сохраняет снимок при нажатии
-  Z/Y/A) и добавить их в `tests/TrainerBridge.Tests/Data`.
-- После смены направления MyWhoosh показывает над плитками широкий баннер того же синего цвета — поиск это учитывает.
+### Junctions
+- A turn can be chosen only by clicking the tile with the mouse: there is no key, no OpenBikeControl button (MyWhoosh
+  accepts 0x12/0x13 but does nothing), and no MyWhoosh Link message for it.
+- `JunctionDetector` is tuned on MyWhoosh screenshots on Windows at 1920×1080 (sizes are fractions of the screen height).
+  On a Mac with Retina the capture is in pixels (×2), while windows and `CGEvent` work in points: do not mix up the scale
+  and the origin (for `NSWindow` it is at the bottom left, for `CGEvent` at the top left). The MyWhoosh interface on the Mac
+  may differ: capture your own junctions (`ScreenshotOnLetterButtons: true` saves a screenshot when
+  Z/Y/A is pressed) and add them to `tests/TrainerBridge.Tests/Data`.
+- After a direction change MyWhoosh shows a wide banner of the same blue above the tiles; the detection takes it into account.
 
-### Разрешения macOS
-- Bluetooth (`NSBluetoothAlwaysUsageDescription` в Info.plist);
-- «Локальная сеть» (macOS 15+ спрашивает её для Bonjour и TCP-сервера);
-- «Запись экрана» — для снимка плиток;
-- «Универсальный доступ» — для программного щелчка мышью.
+### macOS permissions
+- Bluetooth (`NSBluetoothAlwaysUsageDescription` in Info.plist);
+- "Local Network" (macOS 15+ asks for it for Bonjour and the TCP server);
+- "Screen Recording" — to capture the tiles;
+- "Accessibility" — for programmatic mouse clicks.
 
-## Тесты
+## Tests
 
-Тестовый проект сейчас `net10.0-windows`: снимки развилок в `JunctionTests` читаются через System.Drawing.
-Чтобы тесты шли на Mac: читать картинки кроссплатформенной библиотекой (ImageSharp, SkiaSharp) и вернуть проекту
-`net10.0`, или вынести тесты со снимками в отдельный проект только для Windows. Остальные тесты (физика, FTMS,
-DirCon, OpenBikeControl, Click) от Windows не зависят.
+The test project is currently `net10.0-windows`: the junction screenshots in `JunctionTests` are read via System.Drawing.
+For the tests to run on a Mac: read the images with a cross-platform library (ImageSharp, SkiaSharp) and switch the project
+back to `net10.0`, or move the screenshot tests to a separate Windows-only project. The other tests (physics, FTMS,
+DirCon, OpenBikeControl, Click) do not depend on Windows.

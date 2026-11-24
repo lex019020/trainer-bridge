@@ -134,11 +134,11 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
         catch (System.Net.Sockets.SocketException ex)
         {
-            StartError = $"Порт {_cfg.DirConPort} занят (BikeControl?)";
+            StartError = $"Port {_cfg.DirConPort} is busy (BikeControl?)";
             Log.Error($"dircon: cannot listen on {_cfg.DirConPort}", ex);
             return false;
         }
-        if (!_mdns.Start(_cfg.DeviceName, _dircon.Port, _cfg.SerialNumber)) StartError = "Нет Bonjour (dns-sd)";
+        if (!_mdns.Start(_cfg.DeviceName, _dircon.Port, _cfg.SerialNumber)) StartError = "No Bonjour (dns-sd)";
         if (_cfg.ObcEnabled)
         {
             try
@@ -669,7 +669,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     }
 
     /// <summary>In free ride the overlay shows what the trainer measures (with TrainerSim the trainer sets the load).</summary>
-    string SimWattsText() => _cfg.GearMode == GearMode.TrainerSim || !_lowCadence ? $"{(_cfg.GearMode == GearMode.TrainerSim ? ReportedPower() : _targetW)} W" : "крутите";
+    string SimWattsText() => _cfg.GearMode == GearMode.TrainerSim || !_lowCadence ? $"{(_cfg.GearMode == GearMode.TrainerSim ? ReportedPower() : _targetW)} W" : "pedal";
 
     StreamWriter? _ride;
 
@@ -800,16 +800,16 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             var (mode, detail) = _mode switch
             {
-                AppMode.Erg => ("ERG", _ergIntensity == 100 ? $"цель {_targetW} W" : $"{_ergIntensity} %  цель {_targetW} W"),
+                AppMode.Erg => ("ERG", _ergIntensity == 100 ? $"target {_targetW} W" : $"{_ergIntensity} %  target {_targetW} W"),
                 AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {SimWattsText()}"),
-                AppMode.Resistance => ("RES", $"сопр. {_resistance:0.0}"),
-                _ when _dircon?.ClientCount > 0 => ("SIM", $"ровно  {SimWattsText()}"),
-                _ => ("—", "станок свободен"),
+                AppMode.Resistance => ("RES", $"res. {_resistance:0.0}"),
+                _ when _dircon?.ClientCount > 0 => ("SIM", $"flat  {SimWattsText()}"),
+                _ => ("—", "trainer free"),
             };
             string? warn = StartError
-                ?? (!_trainer.IsReady ? "нет связи со станком"
-                : _dircon?.ClientCount == 0 ? "ждём MyWhoosh"
-                : _click.BatteryPercent is { } pct && pct <= _cfg.ClickBatteryLowPercent ? $"батарейка Click {pct} %" : null);
+                ?? (!_trainer.IsReady ? "no trainer link"
+                : _dircon?.ClientCount == 0 ? "waiting for MyWhoosh"
+                : _click.BatteryPercent is { } pct && pct <= _cfg.ClickBatteryLowPercent ? $"Click battery {pct} %" : null);
             var click = _click.IsConnected ? LinkDot.On : _click.IsAvailable ? LinkDot.Reconnecting : LinkDot.Off;
             var trainer = _trainer.IsReady ? LinkDot.On : LinkDot.Off;
             var app = _dircon?.ClientCount > 0 ? LinkDot.On : LinkDot.Off;

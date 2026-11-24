@@ -98,7 +98,7 @@ sealed class OverlayForm : Form
             g.DrawString(w, small, amber, new RectangleF(100 * s, 56 * s, Width - 104 * s, 30 * s));
         }
 
-        Dot(g, s, 100, "станок", st.Trainer);
+        Dot(g, s, 100, "trainer", st.Trainer);
         Dot(g, s, 160, "click", st.Click);
         Dot(g, s, 200, "app", st.App);
 
