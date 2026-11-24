@@ -172,7 +172,7 @@ dotnet test                                   # юнит-тесты (физик�
 Устройство: `src/TrainerBridge.Core` — чистая логика (FTMS, DirCon, протокол Click, физика передач, поиск плиток
 развилки), `src/TrainerBridge` — BLE (WinRT), DirCon-сервер, mDNS через Bonjour (`dns-sd -P`), окно и трей,
 `tests/TrainerBridge.Tests` — xUnit (снимки развилок MyWhoosh в `Data/`). План, проверенные факты о протоколах
-и устройствах — `PLAN.md`.
+и устройствах — `PLAN.md`. Что завязано на Windows и что нужно для версии под macOS — [docs/macos.md](docs/macos.md).
 
 Протоколы Zwift Click и OpenBikeControl разобраны по открытым исходникам BikeControl и qdomyos-zwift; код
 отсюда свой, их файлы не копировались (у BikeControl некоммерческая лицензия, у qdomyos-zwift — GPL-3.0).
