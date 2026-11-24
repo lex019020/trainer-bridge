@@ -143,10 +143,21 @@ sealed class TrayContext : ApplicationContext
                 if (parts.Length < 2) return "tiles: " + _engine.Junctions.Describe();
                 if (!Enum.TryParse<TurnDirection>(parts[1], ignoreCase: true, out var dir)) return "usage: junction [left|straight|right]";
                 return _engine.Junctions.Choose(dir).Result;
+            case "click":
+                // for mapping MyWhoosh menus remotely: a click in primary-screen pixels, only into MyWhoosh
+                if (parts.Length < 3 || !int.TryParse(parts[1], out var cx) || !int.TryParse(parts[2], out var cy)) return "usage: click X Y";
+                if (!_engine.Junctions.MyWhooshInFront) return $"not clicked: {_platform.Foreground.ProcessName} is in front";
+                _platform.Pointer.Click(cx, cy);
+                Log.Info($"control: click {cx},{cy}");
+                return $"clicked {cx},{cy}";
+            case "probe":
+                if (parts.Length < 3 || !int.TryParse(parts[1], out var px) || !int.TryParse(parts[2], out var py)) return "usage: probe X Y";
+                var pixel = _platform.Screen.Capture(px, py, 1, 1, out _);
+                return $"{px},{py}: #{pixel[2]:X2}{pixel[1]:X2}{pixel[0]:X2}, front {_platform.Foreground.ProcessName}";
             case "shot":
                 try { return _platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
                 catch (Exception ex) { return "screenshot failed: " + ex.Message; }
-            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right]";
+            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y";
         }
     }
 
