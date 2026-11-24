@@ -1,26 +1,26 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
-using TrainerBridge.Ble;
-using TrainerBridge.Core;
 using TrainerBridge.Core.DirCon;
-using TrainerBridge.Net;
-using TrainerBridge.Ui;
+using TrainerBridge.Core.Platform;
 
-namespace TrainerBridge;
+namespace TrainerBridge.Core;
 
 enum AppMode { Idle, Erg, Sim, Resistance }
 
 /// <summary>
 /// The bridge: MyWhoosh talks to a virtual FTMS trainer over DirCon; ERG targets go to the real trainer as they are,
-/// in free ride the bridge turns MyWhoosh's grade, the rider's cadence and its own virtual gear into a power target.
+/// in free ride the bridge turns MyWhoosh's grade, the rider's cadence and its own virtual gear into trainer commands.
+/// Everything platform-specific (Bluetooth, mDNS, screen, mouse, keys) comes through <see cref="IPlatform"/>.
 /// </summary>
-sealed class BridgeEngine : IAsyncDisposable
+public sealed class BridgeEngine : IAsyncDisposable
 {
     readonly BridgeConfig _cfg;
-    readonly TrainerClient _trainer;
-    readonly ClickClient _click;
-    readonly PowerMeterClient? _meter;
-    readonly MdnsAdvertiser _mdns = new();
+    readonly IPlatform _platform;
+    readonly ITrainerDevice _trainer;
+    readonly IClickDevice _click;
+    readonly IPowerMeterDevice? _meter;
+    readonly IMdnsAdvertiser _mdns;
     readonly GearBox _gears;
     readonly GearPowerModel _model;
     readonly CrankSynth _crank = new();
@@ -47,13 +47,16 @@ sealed class BridgeEngine : IAsyncDisposable
     DateTime _lastCpLog;
     readonly DateTime _started = DateTime.UtcNow;
 
-    public BridgeEngine(BridgeConfig cfg)
+    public BridgeEngine(BridgeConfig cfg, IPlatform platform)
     {
         _cfg = cfg;
-        _trainer = new TrainerClient(cfg.TrainerAddress);
-        _click = new ClickClient(cfg.ClickAddress, cfg.ClickKeepAlive, cfg.ClickKeepAliveSeconds, verbose: false);
+        _platform = platform;
+        _trainer = platform.CreateTrainer(cfg.TrainerAddress);
+        _click = platform.CreateClick(cfg.ClickAddress, cfg.ClickKeepAlive, cfg.ClickKeepAliveSeconds);
         if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
-            _meter = new PowerMeterClient(cfg.PowerMeterAddress);
+            _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
+        _mdns = platform.CreateMdns();
+        Junctions = new JunctionChooser(platform.Screen, platform.Pointer, platform.Foreground);
         _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
         // A restart of the bridge keeps the gear (if within 2 h) and the ERG intensity of the workout (if within 30 min).
         if (BridgeState.Load() is { } saved)
@@ -79,6 +82,12 @@ sealed class BridgeEngine : IAsyncDisposable
 
     public string? StartError { get; private set; }
     public bool AppConnected => _dircon?.ClientCount > 0;
+    /// <summary>MyWhoosh junction tiles: find them, click one (also used by the badges and the control port).</summary>
+    public JunctionChooser Junctions { get; }
+
+    /// <summary>Version of the running app (the entry assembly), for the status text.</summary>
+    static string Version =>
+        Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?";
 
     public bool Start()
     {
@@ -258,7 +267,7 @@ sealed class BridgeEngine : IAsyncDisposable
             try
             {
                 if (_cfg.ScreenshotOnLetterButtons) Shot(name);
-                (shown, var result) = JunctionClicker.Choose(dir);
+                (shown, var result) = Junctions.Choose(dir);
                 if (shown)
                 {
                     Log.Info($"click {name} down: junction {result}");
@@ -300,13 +309,13 @@ sealed class BridgeEngine : IAsyncDisposable
             done.Add($"obc 0x{id:X2} {(down ? "pressed" : "released")} -> {_obc?.ClientCount ?? 0} app(s)");
         }
         if (_cfg.ClickKeys.TryGetValue(name, out var key) && !string.IsNullOrWhiteSpace(key))
-            done.Add(down ? KeySender.Down(key) : KeySender.Up(key));
+            done.Add(down ? _platform.Keyboard.Down(key) : _platform.Keyboard.Up(key));
         Log.Info($"click {name} {(down ? "down" : "up")}: {(done.Count > 0 ? string.Join("; ", done) : "nothing assigned")}");
     }
 
-    static void Shot(string tag)
+    void Shot(string tag)
     {
-        try { Log.Info($"screenshot {Path.GetFileName(ScreenShot.Save(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}"); }
+        try { Log.Info($"screenshot {Path.GetFileName(_platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}"); }
         catch (Exception ex) { Log.Warn($"screenshot: {ex.Message}"); }
     }
 
@@ -654,7 +663,7 @@ sealed class BridgeEngine : IAsyncDisposable
         lock (_gate)
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"TrainerBridge {Program.Version}, up {(DateTime.UtcNow - _started):hh\\:mm\\:ss}");
+            sb.AppendLine($"TrainerBridge {Version}, up {(DateTime.UtcNow - _started):hh\\:mm\\:ss}");
             sb.AppendLine($"mode {_mode}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W x {_ergIntensity} %");
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");

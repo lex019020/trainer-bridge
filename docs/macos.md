@@ -7,50 +7,53 @@ clicks, permissions, tests without System.Drawing).*
 Сейчас мост работает только на Windows. Заметка для того, кто будет делать версию для Mac: что уже переносимо,
 что придётся писать заново и на какие грабли уже наступили на Windows.
 
-## Уже переносимо
+## Как устроено сейчас
 
-`src/TrainerBridge.Core` (`net10.0`, без зависимостей от Windows):
+Всё платформенно-независимое — в `src/TrainerBridge.Core` (`net10.0`), включая сам движок. Операционная система
+нужна ему только через интерфейсы из [`Platform/IPlatform.cs`](../src/TrainerBridge.Core/Platform/IPlatform.cs):
 
-| Файл | Что внутри |
+| Интерфейс | Что делает | Windows-реализация |
+|---|---|---|
+| `IPlatform` | создаёт устройства и mDNS, отдаёт экран, мышь, клавиатуру | `src/TrainerBridge/Platform/WindowsPlatform.cs` |
+| `ITrainerDevice` | станок FTMS: держит связь, `SetDesired(TrainerCommand)` + цикл команд, Indoor Bike Data, `ReleaseAsync` | `Ble/TrainerClient.cs` (WinRT) |
+| `IClickDevice` | правая Click v2: нажатия и отпускания, заряд, keep-alive RESET, пока `KeepAwakeWhen()` | `Ble/ClickClient.cs` (WinRT) |
+| `IPowerMeterDevice` | измеритель мощности: мощность и каденс | `Ble/PowerMeterClient.cs` (WinRT) |
+| `IMdnsAdvertiser` | объявляет DirCon (`_wahoo-fitness-tnp._tcp` со своей записью хоста) и OpenBikeControl | `Net/MdnsAdvertiser.cs` (`dns-sd.exe`) |
+| `IScreen` | размер основного экрана, снимок прямоугольника в BGRA, JPEG всего экрана | `WinScreen` (GDI) |
+| `IPointer` | щелчок в точке с возвратом курсора | `WinPointer` (SetCursorPos + SendInput) |
+| `IKeyboard`, `IForegroundApp` | клавиши; имя процесса на переднем плане | `WinKeyboard`, `WinForeground` |
+
+| Файл ядра | Что внутри |
 |---|---|
-| `DirCon/*` | сервер Wahoo Direct Connect: виртуальный станок FTMS + Cycling Power для MyWhoosh |
-| `ObcServer.cs` | сервер OpenBikeControl (руление в MyWhoosh) |
-| `Ftms.cs`, `CyclingPower.cs` | кодирование и разбор FTMS / Cycling Power |
-| `ZwiftClick.cs` | протокол правой Zwift Click v2: рукопожатие, кнопки, батарейка |
+| `Engine/BridgeEngine.cs` | движок: виртуальный станок для MyWhoosh, ERG, передачи, Click, повороты, окно (`Overlay()`), `Status()` |
+| `JunctionChooser.cs` + `JunctionDetector.cs` | развилки: найти плитки на снимке, щёлкнуть нужную, проверить, что выбралась |
+| `DirCon/*`, `ObcServer.cs` | сервер Wahoo Direct Connect (виртуальный станок FTMS + Cycling Power) и OpenBikeControl |
+| `Ftms.cs`, `CyclingPower.cs`, `ZwiftClick.cs`, `TrainerCommand.cs` | протоколы FTMS, Cycling Power, Zwift Click v2 |
 | `Gears.cs` | передачи и физика, режим `TrainerSim` |
-| `JunctionDetector.cs` | поиск плиток развилки на снимке экрана (на входе — буфер BGRA) |
-| `BridgeConfig.cs`, `BridgeState.cs`, `Log.cs` | настройки, состояние, лог |
+| `BridgeConfig.cs`, `BridgeState.cs`, `OverlayState.cs`, `Log.cs` | настройки, состояние, что показывает окно, лог |
+
+Как подключено в Windows-приложении (`BridgeApp.cs`): `new BridgeEngine(cfg, new WindowsPlatform())`, затем
+`engine.Start()`; окно с передачей рисует `engine.Overlay()`, значки над плитками берут `engine.Junctions.Find()`.
+Тесты `JunctionChooserTests` гоняют логику развилок через подставные `IScreen`/`IPointer` — по ним видно,
+как подменять платформу.
 
 `ControlServer.cs` / `ControlClient.cs` (команды работающему мосту по TCP на localhost) тоже переносимы, хоть
-и лежат в приложении. Папка данных — `Environment.SpecialFolder.ApplicationData` + `TrainerBridge`; на macOS это, скорее всего,
-`~/.config/TrainerBridge/` (проверить на месте; для Mac-приложения уместнее `~/Library/Application Support`).
+и лежат в приложении. Папка данных — `Environment.SpecialFolder.ApplicationData` + `TrainerBridge`; на macOS это,
+скорее всего, `~/.config/TrainerBridge/` (проверить на месте; для Mac-приложения уместнее `~/Library/Application Support`).
 
-## Только Windows — придётся заменить
+## Что нужно для Mac
 
-Всё в `src/TrainerBridge` (`net10.0-windows10.0.19041.0`, WinForms):
+Отдельное приложение (например, `src/TrainerBridge.Mac`, `net10.0-macos` или Avalonia) со своим `IPlatform`:
 
-| Что | Где | Чем заменить на Mac |
+| Что | Windows сейчас | На Mac |
 |---|---|---|
-| Bluetooth LE (WinRT) | `Ble/AdvertisementHub.cs`, `BleLink.cs`, `BleUtil.cs`, `TrainerClient.cs`, `ClickClient.cs`, `PowerMeterClient.cs`, команды в `Tests.cs` | CoreBluetooth (привязки .NET для macOS или кроссплатформенная библиотека BLE) |
-| mDNS | `Net/MdnsAdvertiser.cs`: дочерний `dns-sd.exe` из Bonjour, процесс привязан к job object | `dns-sd` встроен в macOS (`/usr/bin/dns-sd`, те же `-P` и `-R`); вместо job object — убивать дочерний процесс при выходе. Или `NSNetService` / `DNSServiceRegister` напрямую |
-| Значок в трее, окно с передачей | `BridgeApp.cs` (`TrayContext`), `Ui/OverlayForm.cs` | значок в строке меню (`NSStatusItem`) и окно без рамки поверх всех, не забирающее фокус и пропускающее клики (AppKit или Avalonia) |
-| Развилки: снимок экрана, щелчок мышью, окно со значками | `Ui/JunctionClicker.cs`, `Ui/JunctionHints.cs`, `Ui/ScreenShot.cs` | ScreenCaptureKit (или `CGWindowListCreateImage`) для снимка, `CGEventPost` для щелчка, окно AppKit для значков |
-| Клавиатура | `Ui/KeySender.cs` (SendInput) | не нужно: MyWhoosh на Windows программные нажатия всё равно не видит |
-| Консоль у WinExe | `Program.cs` (`AttachConsole`) | не нужно |
-| Установка по SSH | `scripts/laptop.ps1` (планировщик заданий Windows) | не нужно |
-
-`BridgeEngine.cs` почти весь платформенно-независимый, но напрямую создаёт BLE-клиенты и зовёт `JunctionClicker`,
-`ScreenShot`, `KeySender`. Удобнее всего сначала выделить интерфейсы и передавать реализации в движок:
-
-- BLE-устройство: подключиться, найти сервис и характеристики, подписаться, записать, событие «связь потеряна»;
-- поиск по рекламе (для `scan` и чтобы не подключаться к спящему Click);
-- объявление в сети (mDNS);
-- экран: снимок прямоугольника в BGRA и размер экрана;
-- мышь: щелчок в точке с возвратом курсора;
-- окно с передачей, окно со значками развилки, меню.
-
-Тогда сборки для Windows и macOS живут рядом (например, `TrainerBridge.Windows` и `TrainerBridge.Mac`
-поверх общего ядра), и одна не ломает другую.
+| Bluetooth LE | `Ble/*` (WinRT), команды `scan`/`*-test` в `Tests.cs` | CoreBluetooth (привязки .NET для macOS или кроссплатформенная библиотека BLE); протокол — из `ZwiftClick.cs`/`Ftms.cs`, поведение — как в `ClickClient`/`TrainerClient` |
+| mDNS | `Net/MdnsAdvertiser.cs`: дочерний `dns-sd.exe`, процесс привязан к job object | `dns-sd` встроен в macOS (`/usr/bin/dns-sd`, те же `-P` и `-R`); вместо job object — убивать дочерний процесс при выходе. Или `NSNetService` / `DNSServiceRegister` |
+| Значок в трее, окно с передачей | `TrayContext` в `BridgeApp.cs`, `Ui/OverlayForm.cs` | значок в строке меню (`NSStatusItem`) и окно без рамки поверх всех, не забирающее фокус и пропускающее клики |
+| Значки над плитками | `Ui/JunctionHints.cs` | такое же окно поверх всех; логика — `engine.Junctions.Find()` раз в ~300 мс |
+| Снимок экрана, щелчок | `WinScreen`, `WinPointer` | ScreenCaptureKit (или `CGWindowListCreateImage`), `CGEventPost` |
+| Клавиатура | `WinKeyboard` (SendInput) | можно пустую: MyWhoosh на Windows программные нажатия всё равно не видит |
+| Консоль у WinExe, установка по SSH | `Program.cs` (`AttachConsole`), `scripts/laptop.ps1` | не нужно |
 
 ## Грабли, которые важны и на Mac
 

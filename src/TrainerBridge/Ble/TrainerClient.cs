@@ -2,30 +2,15 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using TrainerBridge.Core;
+using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Ble;
 
-/// <summary>What the trainer should be doing. The client sends the latest one and re-sends it after a reconnect.</summary>
-abstract record TrainerCommand
-{
-    public sealed record Power(int Watts) : TrainerCommand;
-    public sealed record Simulation(SimParams Sim) : TrainerCommand;
-    public sealed record Resistance(double Level) : TrainerCommand;
-
-    public byte[] Encode() => this switch
-    {
-        Power p => Ftms.SetTargetPower(p.Watts),
-        Simulation s => s.Sim.Encode(),
-        Resistance r => Ftms.SetTargetResistance(r.Level),
-        _ => throw new InvalidOperationException(),
-    };
-}
-
 /// <summary>
-/// FTMS smart trainer: exclusive access, control point with responses, Indoor Bike Data.
+/// FTMS smart trainer over WinRT: exclusive access, control point with responses, Indoor Bike Data.
 /// The command loop takes control when there is a desired command and gives it back (FTMS Reset) when it is cleared.
 /// </summary>
-sealed class TrainerClient : BleLink
+sealed class TrainerClient : BleLink, ITrainerDevice
 {
     readonly SemaphoreSlim _cpLock = new(1, 1);
     readonly SemaphoreSlim _wake = new(0);

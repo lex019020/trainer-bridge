@@ -1,11 +1,12 @@
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using TrainerBridge.Core;
+using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Ble;
 
 /// <summary>Bike power meter over the standard Cycling Power service (read-only, shared access).</summary>
-sealed class PowerMeterClient : BleLink
+sealed class PowerMeterClient : BleLink, IPowerMeterDevice
 {
     readonly CrankCadence _cadence = new();
     GattDeviceService? _svc;

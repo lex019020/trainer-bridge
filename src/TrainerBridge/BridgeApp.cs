@@ -1,4 +1,6 @@
 using TrainerBridge.Core;
+using TrainerBridge.Core.Platform;
+using TrainerBridge.Platform;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge;
@@ -45,10 +47,11 @@ static class BridgeApp
         }
         Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
-        var engine = new BridgeEngine(cfg);
+        var platform = new WindowsPlatform();
+        var engine = new BridgeEngine(cfg, platform);
         engine.Start();
 
-        using var ctx = new TrayContext(engine, cfg);
+        using var ctx = new TrayContext(engine, cfg, platform);
         using var control = new ControlServer(cfg.ControlPort, line => ctx.HandleControl(line));
         try { control.Start(); } catch (Exception ex) { Log.Warn($"control port {cfg.ControlPort}: {ex.Message}"); }
 
@@ -68,12 +71,14 @@ sealed class TrayContext : ApplicationContext
     readonly OverlayForm? _overlay;
     readonly SynchronizationContext _ui;
     readonly BridgeConfig _cfg;
+    readonly IPlatform _platform;
     readonly System.Windows.Forms.Timer _visibility = new() { Interval = 2000 };
 
-    public TrayContext(BridgeEngine engine, BridgeConfig cfg)
+    public TrayContext(BridgeEngine engine, BridgeConfig cfg, IPlatform platform)
     {
         _engine = engine;
         _cfg = cfg;
+        _platform = platform;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         var menu = new ContextMenuStrip();
         menu.Items.Add("Передача +", null, (_, _) => _engine.Shift("up"));
@@ -95,7 +100,7 @@ sealed class TrayContext : ApplicationContext
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
         }
-        if (cfg.JunctionClicks && cfg.JunctionHints) _hints = new JunctionHints(cfg, _ui);
+        if (cfg.JunctionClicks && cfg.JunctionHints) _hints = new JunctionHints(cfg, engine.Junctions, _ui);
         SystemEvents_SessionEnding();
     }
 
@@ -135,11 +140,11 @@ sealed class TrayContext : ApplicationContext
             case "obc": return _engine.ObcTap(parts.Length > 1 ? parts[1] : "", parts.Length > 2 && int.TryParse(parts[2], out var ms) ? ms : 150);
             case "log": return string.Join("\n", Log.Tail(parts.Length > 1 && int.TryParse(parts[1], out var n) ? n : 40));
             case "junction":
-                if (parts.Length < 2) return "tiles: " + Ui.JunctionClicker.Describe();
+                if (parts.Length < 2) return "tiles: " + _engine.Junctions.Describe();
                 if (!Enum.TryParse<TurnDirection>(parts[1], ignoreCase: true, out var dir)) return "usage: junction [left|straight|right]";
-                return Ui.JunctionClicker.Choose(dir).Result;
+                return _engine.Junctions.Choose(dir).Result;
             case "shot":
-                try { return Ui.ScreenShot.Save(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
+                try { return _platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
                 catch (Exception ex) { return "screenshot failed: " + ex.Message; }
             default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right]";
         }

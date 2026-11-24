@@ -169,8 +169,10 @@ dotnet test                                   # юнит-тесты (физик�
 .\scripts\laptop.ps1 -Shortcut                # ярлык на рабочем столе
 ```
 
-Устройство: `src/TrainerBridge.Core` — чистая логика (FTMS, DirCon, протокол Click, физика передач, поиск плиток
-развилки), `src/TrainerBridge` — BLE (WinRT), DirCon-сервер, mDNS через Bonjour (`dns-sd -P`), окно и трей,
+Устройство: `src/TrainerBridge.Core` — всё без привязки к ОС, включая движок (`Engine/BridgeEngine.cs`): FTMS,
+DirCon-сервер, OpenBikeControl, протокол Click, физика передач, развилки; операционная система нужна ему только
+через интерфейсы `Platform/IPlatform.cs`. `src/TrainerBridge` — их реализация для Windows (`Platform/WindowsPlatform.cs`:
+BLE на WinRT, mDNS через Bonjour `dns-sd`, снимок экрана и мышь), окно, трей и команды,
 `tests/TrainerBridge.Tests` — xUnit (снимки развилок MyWhoosh в `Data/`). План, проверенные факты о протоколах
 и устройствах — `PLAN.md`. Что завязано на Windows и что нужно для версии под macOS — [docs/macos.md](docs/macos.md).
 

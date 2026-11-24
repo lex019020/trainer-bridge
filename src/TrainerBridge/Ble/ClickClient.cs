@@ -2,11 +2,12 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using TrainerBridge.Core;
+using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Ble;
 
 /// <summary>Zwift Click v2 right puck: handshake, button press events, reconnect when it wakes up again.</summary>
-sealed class ClickClient : BleLink
+sealed class ClickClient : BleLink, IClickDevice
 {
     readonly ClickKeepAlive _keepAlive;
     readonly TimeSpan _keepAliveEvery;

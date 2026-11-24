@@ -1,0 +1,125 @@
+using System.Net;
+
+namespace TrainerBridge.Core.Platform;
+
+// Everything the bridge needs from the operating system. The engine (BridgeEngine) and the junction logic
+// (JunctionChooser) use only these interfaces; TrainerBridge (Windows: WinRT BLE, WinForms, Bonjour dns-sd.exe)
+// implements them, and a macOS app can implement them too (CoreBluetooth, AppKit, built-in dns-sd), see docs/macos.md.
+
+/// <summary>The operating system side of the bridge: device links, mDNS, screen and input.</summary>
+public interface IPlatform
+{
+    /// <summary>The FTMS trainer. <paramref name="address"/> is what the user put into config.json (may be empty).</summary>
+    ITrainerDevice CreateTrainer(string address);
+    /// <summary>The right Zwift Click v2; empty address = no Click (the link never connects).</summary>
+    IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds);
+    /// <summary>A Cycling Power meter on the bike.</summary>
+    IPowerMeterDevice CreatePowerMeter(string address);
+    /// <summary>Bonjour/mDNS registration of the DirCon and OpenBikeControl services.</summary>
+    IMdnsAdvertiser CreateMdns();
+
+    IScreen Screen { get; }
+    IPointer Pointer { get; }
+    IKeyboard Keyboard { get; }
+    IForegroundApp Foreground { get; }
+}
+
+/// <summary>A Bluetooth LE peripheral that the platform keeps connected (reconnects by itself) while <see cref="RunAsync"/> runs.</summary>
+public interface IDeviceLink : IAsyncDisposable
+{
+    /// <summary>Connected and set up (services found, notifications on).</summary>
+    bool IsReady { get; }
+    event Action<bool>? ReadyChanged;
+    /// <summary>Keeps the device connected until cancelled.</summary>
+    Task RunAsync(CancellationToken ct);
+}
+
+/// <summary>
+/// FTMS smart trainer. The command loop takes control (Request Control + Start) when there is a desired command,
+/// sends the latest one (again after a reconnect) and gives control back (FTMS Reset) when it is cleared.
+/// </summary>
+public interface ITrainerDevice : IDeviceLink
+{
+    IndoorBikeData? LastData { get; }
+    DateTime LastDataUtc { get; }
+    bool HasControl { get; }
+    TrainerCommand? Desired { get; }
+    void SetDesired(TrainerCommand? command);
+    Task CommandLoopAsync(CancellationToken ct);
+    /// <summary>Gives control back to the trainer (FTMS Reset), used on exit.</summary>
+    Task ReleaseAsync();
+}
+
+/// <summary>
+/// Right Zwift Click v2: handshake, button edges, battery (0x19 notifications), keep-alive RESET while
+/// <see cref="KeepAwakeWhen"/> says so (see ZwiftClick and docs/macos.md for the protocol and its quirks).
+/// </summary>
+public interface IClickDevice : IDeviceLink
+{
+    /// <summary>Connected right now (a sleeping Click stays set up but is not connected).</summary>
+    bool IsConnected { get; }
+    /// <summary>Connected, or reconnecting after a planned keep-alive RESET.</summary>
+    bool IsAvailable { get; }
+    int ResetsSent { get; }
+    int ResetsRecovered { get; }
+    int? BatteryPercent { get; }
+    string BatterySource { get; }
+    DateTime BatteryUtc { get; }
+    Func<bool> KeepAwakeWhen { get; set; }
+    /// <summary>Buttons that went down (rising edges only).</summary>
+    event Action<ClickButtons>? Pressed;
+    event Action<ClickButtons>? Released;
+}
+
+/// <summary>Cycling Power meter on the bike (power and crank cadence).</summary>
+public interface IPowerMeterDevice : IDeviceLink
+{
+    int? LastPowerW { get; }
+    double? LastCadence { get; }
+    /// <summary>Delivered data within the last few seconds.</summary>
+    bool IsFresh { get; }
+}
+
+/// <summary>Registers mDNS services; unregisters them when disposed.</summary>
+public interface IMdnsAdvertiser : IDisposable
+{
+    string? HostName { get; }
+    IPAddress? Address { get; }
+    bool IsRunning { get; }
+    /// <summary>The DirCon trainer (_wahoo-fitness-tnp._tcp) with its own host record, as MyWhoosh expects.</summary>
+    bool Start(string instanceName, int port, string serial);
+    /// <summary>Any other service (here _openbikecontrol._tcp) with TXT records "key=value".</summary>
+    bool StartService(string instanceName, string type, int port, params string[] txt);
+}
+
+/// <summary>The primary screen, in the pixels a capture returns (on Retina, physical pixels).</summary>
+public interface IScreen
+{
+    (int Width, int Height) Size { get; }
+    /// <summary>32-bit BGRA pixels of a region of the primary screen; <paramref name="stride"/> = bytes per row.</summary>
+    byte[] Capture(int x, int y, int width, int height, out int stride);
+    /// <summary>Saves a JPEG of the whole screen into <paramref name="dir"/>; returns its path.</summary>
+    string SaveJpeg(string dir, string tag);
+}
+
+/// <summary>The mouse, in <see cref="IScreen"/> coordinates.</summary>
+public interface IPointer
+{
+    /// <summary>Left click at (x, y), then the pointer goes back where it was.</summary>
+    void Click(int x, int y);
+}
+
+/// <summary>Keyboard keys for the app in front (MyWhoosh on Windows ignores them; kept for other apps).</summary>
+public interface IKeyboard
+{
+    /// <summary>Key down; returns what happened, for the log.</summary>
+    string Down(string key);
+    string Up(string key);
+}
+
+/// <summary>Which app is in front (junction clicks only go to MyWhoosh).</summary>
+public interface IForegroundApp
+{
+    /// <summary>Process name of the front window's app, or "?".</summary>
+    string ProcessName { get; }
+}

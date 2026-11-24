@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using TrainerBridge.Core;
+using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Net;
 
@@ -13,7 +14,7 @@ namespace TrainerBridge.Net;
 /// has an IPv4 A record, so the bridge registers a proxy host record of its own ("Trainer-Bridge.local").
 /// dns-sd runs in a job object, so it ends together with the bridge even after a crash.
 /// </summary>
-sealed class MdnsAdvertiser : IDisposable
+sealed class MdnsAdvertiser : IMdnsAdvertiser
 {
     Process? _proc;
     readonly List<Process> _extra = new();

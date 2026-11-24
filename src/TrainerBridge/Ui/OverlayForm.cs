@@ -1,15 +1,8 @@
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using TrainerBridge.Core;
 
 namespace TrainerBridge.Ui;
-
-/// <summary>Link state shown as a coloured dot: green on, amber reconnecting, red off.</summary>
-enum LinkDot { Off, Reconnecting, On }
-
-/// <summary>What the overlay shows; filled by the bridge.</summary>
-sealed record OverlayState(
-    int Gear, int GearCount, string Mode, string Detail,
-    LinkDot Trainer, LinkDot Click, LinkDot App, string? Warning);
 
 /// <summary>Small borderless always-on-top window with the gear number. Never takes focus, clicks pass through.</summary>
 sealed class OverlayForm : Form

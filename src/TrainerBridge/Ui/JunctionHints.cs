@@ -13,12 +13,14 @@ readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Colo
 sealed class JunctionHints : IDisposable
 {
     readonly Dictionary<TurnDirection, (string Letter, Color Color)> _letters = [];
+    readonly JunctionChooser _junctions;
     readonly SynchronizationContext _ui;
     readonly JunctionHintForm _form = new();
     readonly CancellationTokenSource _cts = new();
 
-    public JunctionHints(BridgeConfig cfg, SynchronizationContext ui)
+    public JunctionHints(BridgeConfig cfg, JunctionChooser junctions, SynchronizationContext ui)
     {
+        _junctions = junctions;
         _ui = ui;
         var colors = new Dictionary<string, string>(cfg.ClickButtonColors, StringComparer.OrdinalIgnoreCase);
         foreach (var (letter, dirText) in cfg.ClickJunction)
@@ -43,7 +45,10 @@ sealed class JunctionHints : IDisposable
             try { await Task.Delay(300, ct); } catch (OperationCanceledException) { return; }
             try
             {
-                var tiles = JunctionClicker.MyWhooshInFront() ? JunctionClicker.Find() : [];
+                var tiles = _junctions.MyWhooshInFront ? _junctions.Find() : [];
+                // tiles are in primary-screen pixels; the window wants desktop coordinates
+                var origin = Screen.PrimaryScreen!.Bounds.Location;
+                if (origin != Point.Empty) tiles = tiles.Select(t => t with { X = t.X + origin.X, Y = t.Y + origin.Y }).ToList();
                 if (tiles.Count == 0)
                 {
                     // a rider passing in front of the tiles must not make the badges blink
