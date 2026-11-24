@@ -145,7 +145,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             {
                 if (!s.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
                 // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
-                IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. s.Dynamic(r), .. s.Targets];
+                IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. Steady(s.Name, s.Dynamic(r)), .. s.Targets];
                 if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
                 int i = _index.GetValueOrDefault(s.Name);
                 if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
@@ -157,6 +157,31 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             return state;
         }
     }
+
+    /// <summary>Where each found item was last seen (screen, name), to keep it still while MyWhoosh animates it.</summary>
+    readonly Dictionary<(string, string), Area> _steady = [];
+    const int SteadyPx = 40;
+
+    /// <summary>
+    /// Found items keep their last place while they move only a little (MyWhoosh pulses some tiles: the hints would
+    /// move and flicker with them); a bigger move (scrolling, a new layout) takes the new place.
+    /// </summary>
+    List<MenuTarget> Steady(string screen, IReadOnlyList<MenuTarget> found)
+    {
+        var list = new List<MenuTarget>(found.Count);
+        foreach (var t in found)
+        {
+            var key = (screen, t.Name);
+            if (_steady.TryGetValue(key, out var was) && Near(was, t.Area)) { list.Add(t with { Area = was }); continue; }
+            _steady[key] = t.Area;
+            list.Add(t);
+        }
+        return list;
+    }
+
+    static bool Near(Area a, Area b) =>
+        Math.Abs(a.X - b.X) <= SteadyPx && Math.Abs(a.Y - b.Y) <= SteadyPx
+        && Math.Abs(a.X + a.W - b.X - b.W) <= SteadyPx && Math.Abs(a.Y + a.H - b.Y - b.H) <= SteadyPx;
 
     /// <summary>Does what <paramref name="key"/> means on the current screen; returns what happened, for the log.</summary>
     public string Handle(MenuKey key)

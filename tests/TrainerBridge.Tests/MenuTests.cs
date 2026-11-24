@@ -85,6 +85,22 @@ public class MenuTests
     }
 
     [Fact]
+    public void FoundItemsStayStillWhileMyWhooshPulsesThem()
+    {
+        var screen = new FakeScreen(MenuScreens.Devices);
+        screen.Fill(0, 100, 1920, 850, 0xF3F4F6);
+        screen.Fill(975, 335, 572, 300, 0xDDE3F9);                 // Speed Sensor, full size
+        var (nav, _, _) = Make(screen);
+        var first = nav.Recognize()!.Targets.First(t => t.Name == "speed sensor").Area;
+        screen.Fill(975, 335, 572, 300, 0xF3F4F6);
+        screen.Fill(990, 348, 542, 274, 0xDDE3F9);                 // a little smaller: the same place
+        Assert.Equal(first, nav.Recognize()!.Targets.First(t => t.Name == "speed sensor").Area);
+        screen.Fill(990, 348, 542, 274, 0xF3F4F6);
+        screen.Fill(1200, 335, 572, 300, 0xDDE3F9);                // moved for real (an unknown place): the new place
+        Assert.Equal(1204, nav.Recognize()!.Targets.First(t => t.Name == "device 1").Area.X);
+    }
+
+    [Fact]
     public void EveryMenuScreenHasAPlaceForTheLegend()
     {
         foreach (var s in MenuScreens.All.Where(s => s.IsMenu))
