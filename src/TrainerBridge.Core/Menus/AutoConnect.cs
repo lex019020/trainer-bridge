@@ -4,12 +4,19 @@ namespace TrainerBridge.Core.Menus;
 /// On MyWhoosh's Device Connection screen: turns on OpenBikeControl (icon → Yes) when MyWhoosh is not connected to it,
 /// and pairs sensors whose tiles are still unconnected (blue): tap the tile, then the first "Pair" in the list.
 /// Runs when asked (<see cref="RunNow"/>: holding A on that screen), each thing once per request; when
-/// <paramref name="automatic"/>, also by itself after MyWhoosh had time to reconnect its saved devices (once per session).
+/// <paramref name="automatic"/>, also by itself (once per session). Tiles are only tapped once MyWhoosh has had time to
+/// reconnect its saved devices itself (<paramref name="settle"/> after the screen opened, and a few seconds after the last
+/// change of MyWhoosh's connection to the bridge, <paramref name="bridgeChanged"/>): while it connects a tile is blue,
+/// and a tap then cancels the connection.
 /// </summary>
 public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func<bool> obcConnected, IReadOnlyCollection<string> tiles,
-    TimeSpan? settle = null, bool automatic = true)
+    TimeSpan? settle = null, bool automatic = true, Func<DateTime>? bridgeChanged = null)
 {
-    readonly TimeSpan _settle = settle ?? TimeSpan.FromSeconds(10);
+    readonly TimeSpan _settle = settle ?? TimeSpan.FromSeconds(15);
+    // the device screen opened from the pause menu: MyWhoosh is not reconnecting anything there
+    readonly TimeSpan _settleInRide = TimeSpan.FromTicks(Math.Min((settle ?? TimeSpan.FromSeconds(15)).Ticks, TimeSpan.FromSeconds(3).Ticks));
+    static readonly TimeSpan BridgeQuiet = TimeSpan.FromSeconds(6);
+    bool _waitLogged;
     readonly HashSet<string> _tried = new(StringComparer.OrdinalIgnoreCase);
     readonly object _gate = new();
     bool _obcTried;
@@ -72,10 +79,14 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         }
         if (!st.InMenu || !MenuScreens.IsDevices(st.Menu?.Screen))
         {
-            _devicesSince = DateTime.MaxValue;
-            // a request ends when the device screen is left for good (pairing visits the device list for a while)
+            // the device screen left for good (pairing and the OpenBikeControl question visit other screens for a while):
+            // the request ends and the screen's timer starts again next time
             if (_offDevicesSince == DateTime.MaxValue) _offDevicesSince = DateTime.UtcNow;
-            else if (_requested && DateTime.UtcNow - _offDevicesSince > TimeSpan.FromSeconds(20)) { _requested = false; _fromPause = false; }
+            else if (DateTime.UtcNow - _offDevicesSince > TimeSpan.FromSeconds(20))
+            {
+                _devicesSince = DateTime.MaxValue;
+                if (_requested) { _requested = false; _fromPause = false; }
+            }
             return;
         }
         _offDevicesSince = DateTime.MaxValue;
@@ -94,6 +105,17 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 _quietUntil = _lastAction + AfterObc;
                 return;
             }
+            // tiles only once MyWhoosh is done reconnecting its saved devices (a tap on a connecting tile cancels it)
+            var now = DateTime.UtcNow;
+            var settleHere = st.Menu!.Screen == MenuScreens.DevicesInRide ? _settleInRide : _settle;
+            var quietFor = bridgeChanged is null ? TimeSpan.MaxValue : now - bridgeChanged();
+            if (now - _devicesSince < settleHere || quietFor < BridgeQuiet)
+            {
+                if (!_waitLogged) Log.Info("auto setup: waiting for MyWhoosh to reconnect its saved devices");
+                _waitLogged = true;
+                return;
+            }
+            _waitLogged = false;
             // the tiles as they are now (the layout depends on what is connected)
             var tile = NextTile();
             if (tile is not null)

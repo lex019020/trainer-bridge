@@ -83,11 +83,11 @@ public sealed class BridgeConfig
     /// <summary>
     /// Auto setup on MyWhoosh's device screen: turn on OpenBikeControl (icon → Yes) and pair the tiles listed in
     /// <see cref="AutoConnectTiles"/> that are still unconnected (first device found). Holding A on that screen runs it;
-    /// true: it also runs by itself about 10 s after the screen opens (once per MyWhoosh session). "secondary power" is
-    /// left out by default: the list may offer the bridge itself instead of the bike's power meter.
+    /// true: it also runs by itself (once per MyWhoosh session). Tiles wait until MyWhoosh has reconnected its saved
+    /// devices. The trainer / Power Source tile takes only the bridge (a network device), Secondary Power anything but it.
     /// </summary>
     public bool AutoConnect { get; set; }
-    public string[] AutoConnectTiles { get; set; } = ["trainer", "power source", "heart rate", "cadence", "speed / control"];
+    public string[] AutoConnectTiles { get; set; } = ["trainer", "power source", "secondary power", "heart rate", "cadence", "speed / control"];
     /// <summary>
     /// While MyWhoosh is not running the Click is left to sleep; when it wakes up (a press), offer to start MyWhoosh:
     /// hold Y, then A confirms (any other button cancels).

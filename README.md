@@ -106,11 +106,14 @@ gears will work, but the load may differ from the calculated one; you can adjust
    `screen graph: …`, and `logs\shots` gets a screenshot (a new screen variant is added from it).
    `TrainerBridge.exe menu` — what the bridge sees now, where it came from and what it expects.
 8. **Auto setup.** After profile selection MyWhoosh shows the device connection screen; there **holding A**
-   starts auto setup: if MyWhoosh is not connected to OpenBikeControl, the bridge presses its icon and Yes; it presses
-   each still-blue tile from `AutoConnectTiles` (trainer or Power Source, heart rate, cadence, controls) once (the bridge finds the tiles on the screen: which ones there are depends on what is connected) and selects
-   the device found (Pair), or Skip if there is none. For the trainer and Power Source only a network device will do (LAN is the bridge itself); if several fit, the choice is yours. By default it leaves Secondary Power alone (the list may
-   show the bridge itself instead of the power meter). `AutoConnect: true` — also start it on its own, 10 seconds after
-   the screen opens (in that time MyWhoosh connects the saved devices itself), once per session.
+   starts auto setup. If MyWhoosh is not connected to OpenBikeControl, the bridge presses its icon and Yes at once.
+   Then it waits until MyWhoosh has reconnected its saved devices (15 s after the screen opened and 6 s after the last
+   change of MyWhoosh's connection to the bridge: a tile that is connecting is blue, and a tap would cancel it), and
+   presses each still-blue tile from `AutoConnectTiles` once (trainer or Power Source, Secondary Power, heart rate,
+   cadence, controls; the bridge finds the tiles on the screen, their set depends on what is connected). In the list it
+   pairs the one device that fits: for the trainer and Power Source only a network device (LAN: the bridge itself), for
+   Secondary Power anything but the bridge (the power meter); if several fit, the choice is yours; if none, it goes
+   back. `AutoConnect: true` — also start it on its own, once per session.
 9. After the ride: tray icon → "Exit (release the trainer)". If you just close MyWhoosh, the bridge releases the
    trainer by itself after 5 seconds.
 10. **Starting MyWhoosh from the Click.** While MyWhoosh is not running, the bridge leaves the Click alone (no

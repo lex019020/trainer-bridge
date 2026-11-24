@@ -41,6 +41,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     DateTime _noClientsSince = DateTime.UtcNow;
     int _clients;
     bool _everConnected;
+    DateTime _clientsChangedUtc = DateTime.MinValue;
     bool _lowCadence = true;
     int _targetW;
     int _sentW = -1;
@@ -130,6 +131,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     if (n > 0) _everConnected = true;
                     if (n == 0 && _clients > 0) _noClientsSince = DateTime.UtcNow;
                     _clients = n;
+                    _clientsChangedUtc = DateTime.UtcNow;
                 }
                 if (fresh) _autoConnect?.NewSession();
             };
@@ -164,7 +166,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             // holding A on the device screen runs it; with AutoConnect it also runs by itself
             var auto = _autoConnect = new AutoConnect(Menus, Watcher, () => _obc is null || _obc.ClientCount > 0, _cfg.AutoConnectTiles,
-                automatic: _cfg.AutoConnect);
+                automatic: _cfg.AutoConnect, bridgeChanged: () => { lock (_gate) return _clientsChangedUtc; });
             Menus.CommandRequested += cmd => { if (cmd == MenuScreens.AutoSetup) auto.RunNow(); };
             _tasks.Add(Task.Run(() => auto.RunAsync(ct)));
         }

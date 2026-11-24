@@ -101,6 +101,29 @@ public class AutoConnectTests
         cts.Cancel();
     }
 
+    [Fact]
+    public void TilesWaitUntilMyWhooshIsDoneReconnectingItsSavedDevices()
+    {
+        var screen = DevicesScreen();
+        var pointer = new Pointer();
+        var menus = new MenuNavigator(screen, pointer, new Front());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var bridgeChanged = DateTime.UtcNow;                // MyWhoosh just connected to the bridge
+        var auto = new AutoConnect(menus, watcher, () => true, ["heart rate"], settle: TimeSpan.FromSeconds(3), automatic: false,
+            bridgeChanged: () => bridgeChanged);
+        menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var run = auto.RunAsync(cts.Token);
+
+        watcher.Look();
+        menus.Handle(MenuKey.HoldA);                        // asked for right away
+        Thread.Sleep(3500);
+        Assert.Empty(pointer.Clicks);                       // MyWhoosh may still be connecting its devices: no tile yet
+        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 10000);
+        AssertNear((393, 681), pointer.Clicks[0]);          // then the heart rate tile
+        cts.Cancel();
+    }
+
     static void AssertNear((int X, int Y) expected, (int X, int Y) actual) =>
         Assert.True(Math.Abs(expected.X - actual.X) <= 10 && Math.Abs(expected.Y - actual.Y) <= 10, $"expected about {expected}, got {actual}");
 
