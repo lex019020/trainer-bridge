@@ -63,14 +63,14 @@ public class AutoConnectTests
         var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
         bool obc = false;
         var auto = new AutoConnect(menus, watcher, () => obc, ["trainer", "heart rate", "cadence", "speed / control"], settle: TimeSpan.Zero);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var run = auto.RunAsync(cts.Token);
 
         watcher.Look();
         SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 5000);
         Assert.Equal((1581, 80), pointer.Clicks[0]);       // the OpenBikeControl icon (no question appears here)
         obc = true;
-        SpinWait.SpinUntil(() => pointer.Clicks.Count > 1, 10000);
+        SpinWait.SpinUntil(() => pointer.Clicks.Count > 1, 20000);
         AssertNear((393, 681), pointer.Clicks[1]);         // the heart rate tile (no device found: stays on this screen)
         Thread.Sleep(2500);
         watcher.Look();

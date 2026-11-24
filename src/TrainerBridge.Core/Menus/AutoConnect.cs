@@ -16,6 +16,12 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     DateTime _devicesSince = DateTime.MaxValue, _offDevicesSince = DateTime.MaxValue;
     // asked for by a held button; set without the lock (the request comes from the navigator, which this class calls)
     volatile bool _requested, _restart;
+    // after a pairing MyWhoosh reconnects and the tiles show passing states for a few seconds: nothing is tapped then
+    DateTime _quietUntil = DateTime.MinValue, _lastAction = DateTime.MinValue;
+    static readonly TimeSpan AfterPairing = TimeSpan.FromSeconds(8), AfterObc = TimeSpan.FromSeconds(3);
+
+    /// <summary>Names of the same tile in the two layouts: trying one tries both.</summary>
+    static readonly string[][] SameTile = [["trainer", "power source"]];
 
     /// <summary>Tiles whose device is the bridge itself (on the network): only a "LAN" device is paired there.</summary>
     static readonly HashSet<string> BridgeTiles = new(StringComparer.OrdinalIgnoreCase) { "trainer", "power source" };
@@ -30,9 +36,13 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         Log.Info("auto setup: asked for");
     }
 
-    /// <summary>MyWhoosh (re)connected: everything may be tried again.</summary>
+    /// <summary>
+    /// A new MyWhoosh session: everything may be tried again. Not while a setup is running or just after one (pairing
+    /// makes MyWhoosh reconnect, and tapping a connected tile again would disconnect it).
+    /// </summary>
     public void NewSession()
     {
+        if (_requested || DateTime.UtcNow - _lastAction < TimeSpan.FromSeconds(60)) return;
         lock (_gate) { _tried.Clear(); _obcTried = false; }
     }
 
@@ -60,6 +70,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         _offDevicesSince = DateTime.MaxValue;
         if (_devicesSince == DateTime.MaxValue) _devicesSince = DateTime.UtcNow;
         if (!_requested && (!automatic || DateTime.UtcNow - _devicesSince < _settle)) return;
+        if (DateTime.UtcNow < _quietUntil) return;
 
         lock (_gate)
         {
@@ -68,20 +79,34 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             {
                 _obcTried = true;
                 Log.Info($"auto connect: OpenBikeControl icon: {TurnOnObc(ct)}");
+                _lastAction = DateTime.UtcNow;
+                _quietUntil = _lastAction + AfterObc;
                 return;
             }
             // the tiles as they are now (the layout depends on what is connected)
-            var found = menus.Read(r => menus.Recognize()?.Screen == MenuScreens.Devices ? MenuScreens.FindDeviceTiles(r) : []);
-            foreach (var tile in found)
+            var tile = NextTile();
+            if (tile is not null)
             {
-                if (_tried.Contains(tile.Name) || !tiles.Contains(tile.Name, StringComparer.OrdinalIgnoreCase)) continue;
-                if (tile.State is not (TileState.Unconnected or TileState.Optional)) continue;
-                _tried.Add(tile.Name);
+                // still unconnected a moment later (a tile that is connecting shows blue for a second or two)
+                ct.WaitHandle.WaitOne(1500);
+                if (NextTile()?.Name != tile.Name) return;
+                foreach (var group in SameTile.Where(g => g.Contains(tile.Name, StringComparer.OrdinalIgnoreCase)).DefaultIfEmpty([tile.Name]))
+                    foreach (var name in group) _tried.Add(name);
                 Log.Info($"auto connect: {tile.Name}: {PairTile(tile, ct)}");
+                _lastAction = DateTime.UtcNow;
+                _quietUntil = _lastAction + AfterPairing;
                 return; // one thing per pass: the screen changed
             }
             if (_requested) { _requested = false; Log.Info("auto setup: done"); }
         }
+    }
+
+    /// <summary>The first tile of the list that is unconnected now and not tried yet, or null.</summary>
+    DeviceTile? NextTile()
+    {
+        var found = menus.Read(r => menus.Recognize()?.Screen == MenuScreens.Devices ? MenuScreens.FindDeviceTiles(r) : []);
+        return found.FirstOrDefault(t => !_tried.Contains(t.Name) && tiles.Contains(t.Name, StringComparer.OrdinalIgnoreCase)
+            && t.State is TileState.Unconnected or TileState.Optional);
     }
 
     string TurnOnObc(CancellationToken ct)

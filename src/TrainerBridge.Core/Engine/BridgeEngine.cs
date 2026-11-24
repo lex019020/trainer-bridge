@@ -39,6 +39,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     SimParams _sim = SimParams.Flat;
     double _resistance;
     DateTime _noClientsSince = DateTime.UtcNow;
+    int _clients;
+    bool _everConnected;
     bool _lowCadence = true;
     int _targetW;
     int _sentW = -1;
@@ -114,8 +116,17 @@ public sealed class BridgeEngine : IAsyncDisposable
             _dircon.ClientsChanged += n =>
             {
                 Log.Info($"MyWhoosh connections: {n}");
-                if (n == 0) lock (_gate) _noClientsSince = DateTime.UtcNow;
-                else if (n == 1) _autoConnect?.NewSession(); // MyWhoosh (re)connected: a new session
+                bool fresh;
+                lock (_gate)
+                {
+                    // a new MyWhoosh session: the first connection after none for a while (pairing a tile makes
+                    // MyWhoosh reconnect at once: that is the same session)
+                    fresh = n == 1 && _clients == 0 && (!_everConnected || DateTime.UtcNow - _noClientsSince > TimeSpan.FromSeconds(30));
+                    if (n > 0) _everConnected = true;
+                    if (n == 0 && _clients > 0) _noClientsSince = DateTime.UtcNow;
+                    _clients = n;
+                }
+                if (fresh) _autoConnect?.NewSession();
             };
             _dircon.Start();
         }
