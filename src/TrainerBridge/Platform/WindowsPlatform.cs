@@ -10,7 +10,7 @@ using TrainerBridge.Ui;
 namespace TrainerBridge.Platform;
 
 /// <summary>Windows implementation: WinRT Bluetooth LE, Bonjour dns-sd.exe, GDI screen capture, SendInput.</summary>
-sealed class WindowsPlatform : IPlatform
+sealed class WindowsPlatform(bool parkPointer = false) : IPlatform
 {
     public ITrainerDevice CreateTrainer(string address) => new TrainerClient(address);
     public IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds) =>
@@ -19,7 +19,7 @@ sealed class WindowsPlatform : IPlatform
     public IMdnsAdvertiser CreateMdns() => new MdnsAdvertiser();
 
     public IScreen Screen { get; } = new WinScreen();
-    public IPointer Pointer { get; } = new WinPointer();
+    public IPointer Pointer { get; } = new WinPointer(parkPointer);
     public IKeyboard Keyboard { get; } = new WinKeyboard();
     public IForegroundApp Foreground { get; } = new WinForeground();
 }
@@ -63,16 +63,19 @@ sealed class WinScreen : IScreen
     }
 }
 
-/// <summary>Mouse clicks through SetCursorPos + SendInput (MyWhoosh accepts these), pointer put back afterwards.</summary>
-sealed class WinPointer : IPointer
+/// <summary>
+/// Mouse clicks through SetCursorPos + SendInput (MyWhoosh accepts these). Afterwards the pointer goes back where it
+/// was, or, when parked, to the bottom right corner: the arrow then lies outside the screen and hovers nothing.
+/// </summary>
+sealed class WinPointer(bool park) : IPointer
 {
     // about one frame (60 Hz) for the game to see the pointer before the button, and the button down before up
     public void Click(int x, int y) => WithPointer(() =>
     {
         MoveTo(x, y);
-        Thread.Sleep(17);
+        Thread.Sleep(35);   // two frames: some widgets (garage cards) need the hover before they take a press
         Send(MOUSEEVENTF_LEFTDOWN, 0, 0);
-        Thread.Sleep(25);
+        Thread.Sleep(35);
         Send(MOUSEEVENTF_LEFTUP, 0, 0);
         Thread.Sleep(10);
     });
@@ -107,11 +110,19 @@ sealed class WinPointer : IPointer
     });
 
     /// <summary>Runs <paramref name="act"/> and puts the pointer back where it was.</summary>
-    static void WithPointer(Action act)
+    void WithPointer(Action act)
     {
         GetCursorPos(out var old);
         try { act(); }
-        finally { SetCursorPos(old.X, old.Y); }
+        finally
+        {
+            if (park)
+            {
+                var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+                SetCursorPos(screen.Right - 1, screen.Bottom - 1);
+            }
+            else SetCursorPos(old.X, old.Y);
+        }
     }
 
     /// <summary>SetCursorPos plus an absolute SendInput move, so the game sees the pointer there before a button.</summary>

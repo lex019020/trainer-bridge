@@ -85,6 +85,17 @@ public class MenuTests
     }
 
     [Fact]
+    public void EveryMenuScreenHasAPlaceForTheLegend()
+    {
+        foreach (var s in MenuScreens.All.Where(s => s.IsMenu))
+        {
+            Assert.True(s.Legend is not null, $"{s.Name}: no legend place");
+            Assert.InRange(s.Legend!.X, 0, MenuScreens.Width);
+            Assert.InRange(s.Legend.Y, 0, MenuScreens.Height);
+        }
+    }
+
+    [Fact]
     public void PlusAndBWalkThroughTheItemsAndAPressesTheSelectedOne()
     {
         var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Home));
@@ -108,16 +119,14 @@ public class MenuTests
     {
         var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Home));
         Assert.Equal("Free Ride", nav.Recognize()!.Current!.Name);
-        Assert.Equal("MyBunch", nav.Last!.Neighbor(MenuKey.Right)?.Name);
+        Assert.Equal("Garage", nav.Last!.Neighbor(MenuKey.Right)?.Name); // MyBunch is left out
         Assert.Null(nav.Last!.Neighbor(MenuKey.Left));
         nav.Handle(MenuKey.Up);
         Assert.Equal("Events", nav.Last!.Current!.Name);
         nav.Handle(MenuKey.Right);
         Assert.Equal("Workout", nav.Last!.Current!.Name);
-        nav.Handle(MenuKey.Down);
-        Assert.Equal("Training Plans", nav.Last!.Current!.Name);
-        nav.Handle(MenuKey.Down);
-        Assert.Equal("Arcade", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Down);              // Training Plans / Arcade are left out (not supported): Garage, within 45°
+        Assert.Equal("Garage", nav.Last!.Current!.Name);
         Assert.Contains("nothing down", nav.Handle(MenuKey.Down));
         Assert.Empty(pointer.Clicks);
     }

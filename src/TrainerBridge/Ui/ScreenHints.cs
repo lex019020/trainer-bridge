@@ -56,7 +56,7 @@ sealed class ScreenHints : IDisposable
     {
         var origin = Screen.PrimaryScreen!.Bounds.Location; // state is in primary-screen pixels
         var badges = new List<HintBadge>();
-        Rectangle? frame = null;
+        Rectangle? frame = null, panel = null;
         if (_junctions && st.MyWhooshInFront && st.Tiles.Count > 0)
             foreach (var t in st.Tiles.Where(t => _letters.ContainsKey(t.Direction)))
             {
@@ -64,16 +64,16 @@ sealed class ScreenHints : IDisposable
                 badges.Add(new HintBadge(t.Badge.X + origin.X, t.Badge.Y + origin.Y, t.Badge.Diameter, l, ColorOf(l), t.Selected));
             }
         else if (_menus && st.InMenu && st.Menu is { } m)
-            frame = MenuHints(m, origin, badges);
-        _form.SetHints(badges, frame);
+            (frame, panel) = MenuHints(m, origin, badges);
+        _form.SetHints(badges, frame, panel);
     }
 
     /// <summary>
     /// Menu hints: "+" on the selected item (frame) presses it; Y/Z/A/B on the items above/left/right/below show where
     /// the frame goes; held buttons (an arc around the badge): "+" on the back button, Y on the main button; a legend
-    /// with words along the bottom edge.
+    /// with words where the screen has room for it.
     /// </summary>
-    Rectangle? MenuHints(MenuState m, Point origin, List<HintBadge> badges)
+    (Rectangle? Frame, Rectangle? Panel) MenuHints(MenuState m, Point origin, List<HintBadge> badges)
     {
         int d = Math.Max(32, (int)(44 * m.ScaleY));
         int small = d * 4 / 5;
@@ -82,13 +82,14 @@ sealed class ScreenHints : IDisposable
         var screen = Screen.PrimaryScreen!.Bounds;
         var legend = new List<(string Letter, string Text, bool Hold)>();
         bool obc = m.Screen.Obc is not null;
+        const string Diamond = "◆";
 
         if (!obc && m.Current is { } cur)
         {
             var f = R(cur);
             f.Inflate(6, 6);
             frame = f;
-            string? label = m.Pending == cur ? $"ещё раз + — {cur.Name}" : null;
+            string? label = m.Pending == cur ? $"Ещё раз + — {Nice(cur.Name)}" : null;
             badges.Add(new HintBadge(f.Left, f.Top, d, "+", ColorOf("+"), false, label));
             // where each arrow button takes the frame
             var marked = new Dictionary<MenuTarget, int>();
@@ -102,55 +103,91 @@ sealed class ScreenHints : IDisposable
                 marked[to] = k + 1;
                 badges.Add(new HintBadge(r.Left + small / 2 + 4 + k * (small + 4), r.Top + small / 2 + 4, small, letter, ColorOf(letter), false));
             }
-            if (anyArrow) { legend.Add(("Y", "", false)); legend.Add(("Z", "", false)); legend.Add(("A", "", false)); legend.Add(("B", "выбор", false)); }
-            // scroll items and slider steps say what they do; ordinary items just get pressed
-            legend.Add(("+", m.Pending == cur ? "ещё раз — " + cur.Name : cur.Obc is not null || cur.Slider is not null || cur.Wheel is not null ? cur.Name : "нажать", false));
+            if (anyArrow) legend.Add((Diamond, "Выбор", false));
+            // scroll items, slider steps and buying say what they do; ordinary items just get pressed
+            bool special = cur.Obc is not null || cur.Slider is not null || cur.Wheel is not null || cur.Confirm;
+            legend.Add(("+", m.Pending == cur ? "Ещё раз — " + Nice(cur.Name) : special ? Nice(cur.Name) : "Нажать", false));
         }
         else if (obc)
         {
             // MyWhoosh shows its own focus here (bigger card / yellow frame): the arrows move it
-            legend.Add(("Y", "", false)); legend.Add(("Z", "", false)); legend.Add(("A", "", false)); legend.Add(("B", "листать", false));
-            legend.Add(("+", "выбрать", false));
+            legend.Add((Diamond, "Листать", false));
+            legend.Add(("+", "Выбрать", false));
         }
 
-        if (m.Screen.Back is { } back)
+        // held buttons: back ("+") and the shortcuts of this screen (Y: the main button)
+        var holds = new List<(string Letter, MenuTarget Target, string Text)>();
+        if (m.Screen.Back is { } back) holds.Add(("+", back, "Назад"));
+        foreach (var (letter, key) in new[] { ("Y", MenuKey.Main), ("Z", MenuKey.HoldZ), ("A", MenuKey.HoldA), ("B", MenuKey.HoldB) })
+            if (m.Screen.Hold(key) is { } t) holds.Add((letter, t, Nice(t.Name)));
+        foreach (var (letter, t, text) in holds)
         {
-            var r = R(back);
-            badges.Add(new HintBadge(r.Right, r.Top, d, "+", ColorOf("+"), false, Hold: true));
-            legend.Add(("+", "держать — назад", true));
-        }
-        // held letters: shortcuts on this screen (Y: the main button)
-        var holds = new[] { ("Y", MenuKey.Main), ("Z", MenuKey.HoldZ), ("A", MenuKey.HoldA), ("B", MenuKey.HoldB) }
-            .Where(h => m.Screen.Hold(h.Item2) is not null).ToList();
-        foreach (var (letter, key) in holds)
-        {
-            var t = m.Screen.Hold(key)!;
             var r = R(t);
-            int x = r.Right - (m.Screen.Back == t ? d + 14 : 0);
+            int x = r.Right - holds.TakeWhile(h => h.Target != t || h.Letter != letter).Count(h => h.Target == t) * (d + 14);
             badges.Add(new HintBadge(x, r.Top, d, letter, ColorOf(letter), false, Hold: true));
-            legend.Add((letter, (holds.Count > 1 ? "" : "держать — ") + t.Name, true));
         }
-        if (holds.Count > 1) legend.Insert(legend.Count - holds.Count, ("", "держать:", false));
+        if (holds.Count > 0)
+        {
+            legend.Add(("", "Держать:", false));
+            foreach (var (letter, _, text) in holds) legend.Add((letter, text, true));
+        }
 
-        // the legend: badges with words in a row, centred on the bottom edge
+        // the legend: one dark panel with the arrows as a diamond (like on the puck), badges and words, in a row or a
+        // column at the place chosen for the screen (MenuScreen.Legend)
+        Rectangle? panel = null;
         if (legend.Count > 0)
         {
             int ld = Math.Max(30, d);
+            int ds = Math.Max(24, ld * 7 / 10);                // diamond badge
+            const int Gap = 18, Pad = 14, RowGap = 8;
             using var font = HintForm.LabelFont(ld);
-            var widths = legend.Select(l => ld + (l.Hold ? 10 : 0) + (l.Text.Length == 0 ? 6 : TextRenderer.MeasureText(l.Text, font).Width + 22)).ToList();
-            int x = screen.Left + (screen.Width - widths.Sum()) / 2, y = screen.Bottom - ld / 2 - 12;
+            int TextW(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(t, font).Width + 14;
+            int ItemW((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds + 6 + TextW(l.Text)
+                : l.Letter.Length == 0 ? TextW(l.Text)
+                : ld + (l.Hold ? 10 : 0) + (l.Text.Length == 0 ? 4 : TextW(l.Text));
+            int ItemH((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds : ld;
+
+            // the two layouts: each item's top-left offset inside the panel, and the panel size
+            var row = new List<Point>(); int rx = Pad, rowH = legend.Max(ItemH);
+            foreach (var l in legend) { row.Add(new Point(rx, Pad + (rowH - ItemH(l)) / 2)); rx += ItemW(l) + Gap; }
+            var rowSize = new Size(rx - Gap + Pad, rowH + 2 * Pad);
+            var col = new List<Point>(); int cy = Pad;
+            foreach (var l in legend) { col.Add(new Point(Pad, cy)); cy += ItemH(l) + RowGap; }
+            var colSize = new Size(legend.Max(ItemW) + 2 * Pad, cy - RowGap + Pad);
+
+            // the place chosen for this screen (the bottom edge if it has none), kept inside MyWhoosh and the screen
+            var place = m.Screen.Legend ?? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height);
+            bool column = place.Column;
+            var size = column ? colSize : rowSize;
+            var area = Rectangle.Intersect(screen, new Rectangle(origin.X, origin.Y,
+                (int)(MenuScreens.Width * m.ScaleX), (int)(MenuScreens.Height * m.ScaleY)));
+            area.Inflate(-8, -6);
+            int px = origin.X + (int)Math.Round(place.X * m.ScaleX), py = origin.Y + (int)Math.Round(place.Y * m.ScaleY);
+            var box = new Rectangle(
+                Math.Clamp(px - size.Width / 2, area.Left, Math.Max(area.Left, area.Right - size.Width)),
+                Math.Clamp(py - size.Height / 2, area.Top, Math.Max(area.Top, area.Bottom - size.Height)),
+                size.Width, size.Height);
+            panel = box;
+
+            var offsets = column ? col : row;
             for (int i = 0; i < legend.Count; i++)
             {
                 var (letter, text, hold) = legend[i];
-                if (letter.Length == 0)
+                int x = box.Left + offsets[i].X, top = box.Top + offsets[i].Y;
+                int y = top + ItemH(legend[i]) / 2;
+                if (letter == Diamond)
                 {
-                    // just a word ("держать:"): a label without a badge
-                    badges.Add(new HintBadge(x - ld / 2 - ld / 2 + 2, y, ld, "", Color.Empty, false, text));
-                    x += widths[i];
-                    continue;
+                    int cx = x + 3 * ds / 2;
+                    badges.Add(new HintBadge(cx, y - ds, ds, "Y", ColorOf("Y"), false));
+                    badges.Add(new HintBadge(cx - ds, y, ds, "Z", ColorOf("Z"), false));
+                    badges.Add(new HintBadge(cx + ds, y, ds, "A", ColorOf("A"), false));
+                    badges.Add(new HintBadge(cx, y + ds, ds, "B", ColorOf("B"), false));
+                    if (text.Length > 0) badges.Add(new HintBadge(x + 3 * ds + 6 - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
                 }
-                badges.Add(new HintBadge(x + ld / 2 + (hold ? 5 : 0), y, ld, letter, ColorOf(letter), false, text.Length == 0 ? null : text, hold));
-                x += widths[i];
+                else if (letter.Length == 0)
+                    badges.Add(new HintBadge(x - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
+                else
+                    badges.Add(new HintBadge(x + ld / 2 + (hold ? 5 : 0), y, ld, letter, ColorOf(letter), false, text.Length == 0 ? null : text, hold));
             }
         }
 
@@ -164,7 +201,27 @@ sealed class ScreenHints : IDisposable
                 Y = Math.Clamp(b.Y, screen.Top + b.Diameter / 2 + 2, screen.Bottom - b.Diameter / 2 - 2),
             };
         }
-        return frame;
+        return (frame, panel);
+    }
+
+    /// <summary>A target's name for the hints: Russian where it reads better, always starting with a capital letter.</summary>
+    static string Nice(string name)
+    {
+        var known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Workout"] = "Тренировки", ["calendar"] = "Календарь", ["settings"] = "Настройки", ["devices"] = "Устройства",
+            ["Events"] = "События", ["Garage"] = "Гараж", ["Done"] = "Готово", ["Participate"] = "Участвовать",
+            ["Load"] = "Загрузить", ["Ride"] = "Поехать", ["Resume Ride"] = "Продолжить", ["Upload"] = "Сохранить заезд",
+            ["Save"] = "Сохранить", ["Cancel"] = "Отмена", ["ALL Workouts"] = "Все тренировки", ["profile"] = "Профиль",
+            ["scroll down"] = "Листать вниз", ["scroll up"] = "Листать вверх", ["scroll >"] = "Листать вправо",
+            ["< scroll"] = "Листать влево", ["Unlock"] = "Купить", ["close MyWhoosh"] = "Закрыть MyWhoosh",
+            ["back"] = "Назад", ["No"] = "Нет", ["Yes"] = "Да", ["Skip"] = "Пропустить", ["Menu"] = "Меню",
+            ["Free Ride"] = "Свободная езда",
+        };
+        if (known.TryGetValue(name, out var ru)) return ru;
+        if (name.StartsWith("Gradient ")) return "Градиент " + name["Gradient ".Length..];
+        if (name.StartsWith("Gear Step ")) return "Шаг передачи " + name["Gear Step ".Length..];
+        return name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
     }
 
     public void Dispose() => _form.Dispose();
@@ -174,7 +231,7 @@ sealed class ScreenHints : IDisposable
 sealed class HintForm : Form
 {
     IReadOnlyList<HintBadge> _badges = [];
-    Rectangle? _frame;
+    Rectangle? _frame, _panel;
     const int FrameWidth = 7;
     readonly bool _excludeFromCapture;
     readonly Color FrameColor;
@@ -213,6 +270,18 @@ sealed class HintForm : Form
         if (_excludeFromCapture) SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE);
     }
 
+    static GraphicsPath RoundedRect(Rectangle r, int radius)
+    {
+        var p = new GraphicsPath();
+        int dd = radius * 2;
+        p.AddArc(r.X, r.Y, dd, dd, 180, 90);
+        p.AddArc(r.Right - dd, r.Y, dd, dd, 270, 90);
+        p.AddArc(r.Right - dd, r.Bottom - dd, dd, dd, 0, 90);
+        p.AddArc(r.X, r.Bottom - dd, dd, dd, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
     public static Font LabelFont(int d) => new("Segoe UI Semibold", d * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
 
     static Rectangle LabelRect(HintBadge b)
@@ -223,11 +292,12 @@ sealed class HintForm : Form
         return new Rectangle(b.X + b.Outer + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
     }
 
-    public void SetHints(IReadOnlyList<HintBadge> badges, Rectangle? frame)
+    public void SetHints(IReadOnlyList<HintBadge> badges, Rectangle? frame, Rectangle? panel = null)
     {
-        if (badges.SequenceEqual(_badges) && frame == _frame) return;
+        if (badges.SequenceEqual(_badges) && frame == _frame && panel == _panel) return;
         _badges = badges;
         _frame = frame;
+        _panel = panel;
         if (badges.Count == 0 && frame is null) { Hide(); return; }
 
         var parts = new List<Rectangle>();
@@ -237,11 +307,18 @@ sealed class HintForm : Form
             if (b.Label is not null) parts.Add(LabelRect(b));
         }
         if (frame is { } f) parts.Add(Rectangle.Inflate(f, FrameWidth, FrameWidth));
+        if (panel is { } pn) parts.Add(pn);
         int left = parts.Min(p => p.Left), top = parts.Min(p => p.Top), right = parts.Max(p => p.Right), bottom = parts.Max(p => p.Bottom);
         Bounds = new Rectangle(left, top, right - left, bottom - top);
 
-        // window shape = hollow frame ∪ badge circles ∪ label boxes (in window coordinates)
+        // window shape = hollow frame ∪ legend panel ∪ badge circles ∪ label boxes (in window coordinates)
         var region = new Region(Rectangle.Empty);
+        if (panel is { } lp)
+        {
+            var r = lp; r.Offset(-left, -top);
+            using var rounded = RoundedRect(r, 16);
+            region.Union(rounded);
+        }
         if (frame is { } fr)
         {
             var outer = Rectangle.Inflate(fr, FrameWidth, FrameWidth); outer.Offset(-left, -top);

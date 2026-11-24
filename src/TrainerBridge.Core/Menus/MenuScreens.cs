@@ -29,6 +29,12 @@ public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, Ob
 /// <summary>Screens where MyWhoosh shows its own focus and moves it with OpenBikeControl buttons.</summary>
 public sealed record ObcNav(byte Next, byte Prev, byte Select);
 
+/// <summary>
+/// Where the legend of the Click buttons goes on a screen: its centre in reference pixels, laid out in a row or a
+/// column. A centre past an edge puts the panel against that edge (X = 1920: at the right edge).
+/// </summary>
+public sealed record LegendPlace(int X, int Y, bool Column = false);
+
 /// <summary>A colour that identifies a screen: the 7×7 average around (X, Y) in reference pixels, ± the tolerance.</summary>
 public readonly record struct Probe(int X, int Y, int Rgb);
 
@@ -36,6 +42,8 @@ public readonly record struct Probe(int X, int Y, int Rgb);
 /// A MyWhoosh screen: how to recognise it and what the Click buttons do on it. Targets are in the order "+" walks
 /// through them; <see cref="Back"/> is what Z clicks, <see cref="Main"/> what Y clicks. <see cref="Dynamic"/> finds
 /// targets that move (calendar cards, found devices). <see cref="IsMenu"/> is false for the riding view.
+/// <see cref="Legend"/> is the place chosen for the legend on this screen (from its screenshots: free space near the
+/// buttons, or over pictures and items the bridge does not use).
 /// </summary>
 public sealed record MenuScreen(
     string Name,
@@ -48,7 +56,8 @@ public sealed record MenuScreen(
     bool IsMenu = true,
     MenuTarget? HoldZ = null,
     MenuTarget? HoldA = null,
-    MenuTarget? HoldB = null)
+    MenuTarget? HoldB = null,
+    LegendPlace? Legend = null)
 {
     /// <summary>The target a held letter clicks (holding Y: the main button), or null.</summary>
     public MenuTarget? Hold(MenuKey key) => key switch
@@ -78,43 +87,52 @@ public static class MenuScreens
     static readonly MenuTarget BackArrow = T("back", 0, 0, 120, 120);
     static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
     static readonly MenuTarget SettingsSave = T("Save", 1578, 964, 285, 82);
+    /// <summary>Settings: along the bottom bar, over Reset H/W Save Data (the bridge does not press it).</summary>
+    static readonly LegendPlace SettingsLegend = new(650, 1005);
 
     /// <summary>A question with No / Yes ("Discard Ride?", "OpenBikeControl instance found…"): Z = No, Y is left free.</summary>
     public static readonly MenuScreen Discard = new("yes / no",
         [P(1716, 817, 0xB1B3B6), P(1300, 817, 0xFFFFFF), P(215, 405, 0xEEDA8D), P(40, 300, 0xFFFFFF)],
         [T("No", 1237, 777, 286, 80), T("Yes", 1573, 777, 287, 80)],
-        Back: T("No", 1237, 777, 286, 80));
+        Back: T("No", 1237, 777, 286, 80),
+        Legend: new(830, 817));            // left of No / Yes, past "Are you sure?"
 
     public static readonly MenuScreen Summary = new("ride summary",
         [P(1400, 918, 0x5E5D49), P(960, 918, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
         [T("Upload", 1296, 879, 423, 78), T("Discard", 850, 879, 424, 78)],
-        Main: T("Upload", 1296, 879, 423, 78));
+        Main: T("Upload", 1296, 879, 423, 78),
+        Legend: new(420, 918));            // left of Discard / Upload
 
+    // the yellow Resume Ride, the white End Ride, the dark header and the blue "Current" row of the stats table
+    // (the first probes also matched the turning 3D rider in the garage)
     public static readonly MenuScreen Paused = new("paused",
-        [P(1500, 890, 0x5E5F53), P(1132, 860, 0xF3F4F6), P(40, 150, 0xE1E3EA), P(1800, 150, 0xF2F2F4)],
-        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80),
-         T("devices", 1597, 142, 79, 79), T("settings", 1693, 142, 79, 79)],
+        [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(300, 700, 0x4F6CD3)],
+        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80)],
         Back: T("Resume Ride", 1395, 850, 423, 80),
-        Main: T("Resume Ride", 1395, 850, 423, 80));
+        Main: T("Resume Ride", 1395, 850, 423, 80),
+        Legend: new(960, 1019));           // under End Ride / Resume Ride, at the bottom edge of the panel
 
     public static readonly MenuScreen CalendarPanel = new("calendar day",
         [P(30, 30, 0x3B4254), P(1700, 900, 0xD1E8F0), P(1371, 59, 0xA7ACB1), P(1805, 59, 0xA4A7AB)],
         [T("Load", 1580, 447, 289, 63), T("next day", 1778, 32, 55, 55), T("previous day", 1344, 32, 56, 55)],
         Back: BackArrow,
-        Main: T("Load", 1580, 447, 289, 63));
+        Main: T("Load", 1580, 447, 289, 63),
+        Legend: new(620, 1018));           // over the bottom week of the calendar beside the panel
 
     public static readonly MenuScreen Calendar = new("calendar",
         [P(30, 30, 0x3B4254), P(950, 70, 0x89939E), P(400, 200, 0x3B5AD2), P(1750, 200, 0x7288D9)],
         [T("next month (down arrow)", 715, 42, 56, 56), T("previous month (up arrow)", 1205, 42, 56, 56)],
         Back: BackArrow,
-        Dynamic: CalendarCards);
+        Dynamic: CalendarCards,
+        Legend: new(890, 1018));           // over the week cut by the bottom edge
 
     public static readonly MenuScreen WorkoutDetail = new("workout",
         [P(30, 30, 0x3B4254), P(1600, 1015, 0x45504A), P(760, 1015, 0xC8CDD1), P(300, 1000, 0x1CA7E0)],
         [T("Load", 1485, 975, 399, 80), T("ERG", 1192, 891, 110, 59), T("FTP +", 1002, 891, 59, 59),
-         T("FTP -", 802, 891, 59, 59), T("Schedule", 700, 975, 320, 80)],
+         T("FTP -", 802, 891, 59, 59)],
         Back: BackArrow,
-        Main: T("Load", 1485, 975, 399, 80));
+        Main: T("Load", 1485, 975, 399, 80),
+        Legend: new(1250, 60));            // above the title (Load and FTP / ERG are at the bottom)
 
     /// <summary>
     /// A grid of workout cards (all workouts, a category, favourites) that scrolls sideways. The mouse does not scroll
@@ -126,34 +144,38 @@ public static class MenuScreens
         [new("scroll >", new Area(1856, 305, 60, 648), Obc: new ObcPress(0x13, 3)),
          new("< scroll", new Area(4, 305, 60, 648), Obc: new ObcPress(0x12, 3))],
         Back: BackArrow,
-        Dynamic: WorkoutCards);
+        Dynamic: WorkoutCards,
+        Legend: new(960, 1016));           // under the cards
 
     public static readonly MenuScreen WorkoutCategories = new("workout categories",
         [P(30, 30, 0x3B4254), P(290, 450, 0x8C6DB1), P(735, 450, 0x34C17D), P(1630, 450, 0xF8B30D)],
         [T("Beginner", 70, 290, 439, 294), T("Fast Fitness", 520, 290, 434, 294), T("Anaerobic", 965, 290, 433, 294),
          T("Sprint", 1410, 290, 434, 294), T("Under 35 min", 70, 596, 439, 294), T("Testing", 520, 596, 434, 294),
          T("Endurance", 965, 596, 433, 294), T("Sweet Spot", 1410, 596, 434, 294)],
-        Back: BackArrow);
+        Back: BackArrow,
+        Legend: new(960, 985));            // under the cards
 
     public static readonly MenuScreen Workouts = new("workouts",
         [P(30, 30, 0x3B4254), P(300, 400, 0xFEC91A), P(745, 600, 0xFCFCFB), P(1605, 600, 0x535854)],
-        [T("ALL Workouts", 968, 593, 412, 377), T("Categories", 108, 593, 413, 377), T("Favorite", 108, 198, 413, 378),
-         T("Smart Workout", 538, 198, 413, 772), T("Video", 968, 198, 412, 378), T("Workout Creator", 1398, 198, 413, 772)],
+        [T("ALL Workouts", 968, 593, 412, 377), T("Categories", 108, 593, 413, 377)],
         Back: BackArrow,
-        Main: T("ALL Workouts", 968, 593, 412, 377));
+        Main: T("ALL Workouts", 968, 593, 412, 377),
+        Legend: new(930, 62));             // the free strip above the cards
 
     public static readonly MenuScreen Routes = new("routes",
         [P(30, 30, 0x3B4254), P(650, 150, 0xCCD2E3), P(1600, 1024, 0x827445), P(700, 1000, 0x3554C8)],
         [],
         Back: BackArrow,
         Main: T("Ride", 1530, 990, 360, 70),
-        Obc: new ObcNav(Next: 0x11, Prev: 0x10, Select: 0x14));
+        Obc: new ObcNav(Next: 0x11, Prev: 0x10, Select: 0x14),
+        Legend: new(1320, 62));            // above the route name and the map
 
     public static readonly MenuScreen Worlds = new("worlds",
         [P(30, 30, 0x3B4254), P(1000, 900, 0xA5ACB0), P(1060, 900, 0xECECEC), P(960, 960, 0xF2F3F5)],
         [],
         Back: BackArrow,
-        Obc: new ObcNav(Next: 0x13, Prev: 0x12, Select: 0x14));
+        Obc: new ObcNav(Next: 0x13, Prev: 0x12, Select: 0x14),
+        Legend: new(960, 1012));           // under Manage Worlds
 
     public static readonly MenuScreen SettingsEquipment = new("settings: equipment",
         [P(67, 51, 0xCDD6D9), P(435, 142, 0x806E34), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
@@ -166,17 +188,18 @@ public static class MenuScreens
             new("Gear Step -10 %", new Area(1236, 315, 70, 48), Slider: new SliderMove(339, -10)),
             .. SettingsTargets(),
         ],
-        Back: SettingsCancel, Main: SettingsSave);
+        Back: SettingsCancel, Main: SettingsSave,
+        Legend: SettingsLegend);
 
     public static readonly MenuScreen Settings = new("settings",
         [P(67, 51, 0xCDD6D9), P(174, 142, 0x8F7B38), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
-        SettingsTargets(), Back: SettingsCancel, Main: SettingsSave);
+        SettingsTargets(), Back: SettingsCancel, Main: SettingsSave,
+        Legend: SettingsLegend);
 
     static MenuTarget[] SettingsTargets() =>
     [
-        T("General", 44, 120, 260, 46), T("Equipment", 305, 120, 260, 46), T("Sound", 568, 120, 260, 46),
-        T("Classic Trainer", 830, 120, 260, 46), T("Graphics", 1091, 120, 260, 46), T("Privacy", 1352, 120, 260, 46),
-        T("Devices", 1615, 120, 260, 46), SettingsCancel, SettingsSave,
+        // the other tabs hold switches the bridge does not handle: only General and Equipment
+        T("General", 44, 120, 260, 46), T("Equipment", 305, 120, 260, 46), SettingsCancel, SettingsSave,
         // MyWhoosh closes at once, without asking: the bridge wants a second press
         T("close MyWhoosh", 1584, 19, 63, 64, confirm: true),
     ];
@@ -185,51 +208,61 @@ public static class MenuScreens
         [P(87, 80, 0x89919F), P(1281, 80, 0xF3F4F6), P(88, 1006, 0xA9ADB1), P(1711, 80, 0x395BD5)],
         [],
         Back: T("back", 49, 967, 80, 79),
-        Dynamic: PairButtons);
+        Dynamic: PairButtons,
+        Legend: new(960, 1005));           // the bottom edge (the list grows down from the top)
 
     /// <summary>Events: tabs, the featured carousel, and the list of events (found on the screen, scrolls with the wheel).</summary>
     public static readonly MenuScreen Events = new("events",
         [P(30, 30, 0x3B4254), P(90, 1003, 0x80878E), P(532, 1003, 0x989FA5), P(1440, 95, 0xFDFDFB)],
         [
             T("Upcoming", 460, 37, 248, 65), T("Live", 710, 37, 250, 65), T("Group Workout", 962, 37, 247, 65), T("My Events", 1211, 37, 247, 65),
-            T("date", 52, 159, 519, 69), T("featured", 52, 259, 519, 671), T("featured <", 60, 975, 60, 60), T("featured >", 501, 975, 60, 60),
+            T("featured <", 60, 975, 60, 60), T("featured >", 501, 975, 60, 60),
             new("scroll down", new Area(624, 1012, 1212, 36), Wheel: -6, WheelAt: new Area(624, 600, 1212, 80)),
             new("scroll up", new Area(624, 236, 1212, 16), Wheel: +6, WheelAt: new Area(624, 600, 1212, 80)),
         ],
         Back: BackArrow,
-        Dynamic: EventRows);
+        Dynamic: EventRows,
+        Legend: new(310, 620, Column: true)); // over the featured card (the bridge does not open it)
 
     /// <summary>An event: Participate (the main button) or Watch.</summary>
     public static readonly MenuScreen EventDetail = new("event",
         [P(30, 30, 0x3B4254), P(1703, 1000, 0x374350), P(1368, 1000, 0xFFFFFF), P(650, 150, 0x3A5AD5)],
-        [T("Participate", 1545, 970, 318, 80), T("Watch", 1212, 970, 316, 80)],
+        [T("Participate", 1545, 970, 318, 80)],
         Back: BackArrow,
-        Main: T("Participate", 1545, 970, 318, 80));
+        Main: T("Participate", 1545, 970, 318, 80),
+        Legend: new(1920, 640, Column: true)); // the right edge of the map, under the compass
 
-    /// <summary>Garage: tabs, the item cards (found on the screen, scroll with the wheel), Frame / Wheelset, Done.</summary>
+    /// <summary>
+    /// Garage: tabs Bike / Avatar / Apparel, the item cards (found on the screen, scroll with the wheel; choosing one puts
+    /// it on at once), the parts of the tab along the bottom (they differ per tab), Unlock (buys the item for coins:
+    /// a second press is needed) and Done. The probes do not depend on the tab.
+    /// </summary>
     public static readonly MenuScreen Garage = new("garage",
-        [P(30, 30, 0x3B4254), P(1600, 1010, 0x3B4254), P(900, 45, 0xFFFFFE), P(590, 620, 0xEBEBEB)],
+        [P(30, 30, 0x3B4254), P(1600, 1010, 0x3B4254), P(1657, 70, 0xEEC804), P(1356, 70, 0xB8D90A)],
         [
-            T("Bike", 640, 37, 197, 68), T("Avatar", 838, 37, 200, 68), T("Apparel", 1040, 37, 200, 68), T("filter", 31, 156, 545, 60),
-            T("Frame", 33, 970, 747, 80), T("Wheelset", 781, 970, 749, 80), T("Done", 1567, 970, 320, 80),
+            T("Bike", 640, 37, 197, 68), T("Avatar", 838, 37, 200, 68), T("Apparel", 1040, 37, 200, 68),
+            T("Done", 1567, 970, 320, 80),
             new("scroll down", new Area(37, 922, 528, 16), Wheel: -8, WheelAt: new Area(37, 560, 528, 80)),
             new("scroll up", new Area(37, 226, 528, 12), Wheel: +8, WheelAt: new Area(37, 560, 528, 80)),
         ],
         Back: BackArrow,
         Main: T("Done", 1567, 970, 320, 80),
-        Dynamic: GarageCards);
+        Dynamic: GarageDynamic,
+        Legend: new(1920, 520, Column: true)); // the right side shows only the 3D rider
 
     /// <summary>MyWhoosh's search found nothing: Skip (back to the devices) or Re-Scan.</summary>
     public static readonly MenuScreen NoDeviceFound = new("no device found",
         [P(1620, 960, 0x394351), P(1840, 980, 0x3B4254), P(1275, 365, 0xA4D8EC), P(1566, 688, 0x2AAADF)],
         [T("Skip", 1248, 940, 279, 80), T("Re-Scan", 1582, 940, 278, 80)],
-        Back: T("Skip", 1248, 940, 279, 80));
+        Back: T("Skip", 1248, 940, 279, 80),
+        Legend: new(800, 980));            // left of Skip / Re-Scan
 
     /// <summary>After MyWhoosh starts: the profile card (Y enters it) and the power button.</summary>
     public static readonly MenuScreen SelectProfile = new("select profile",
         [P(82, 65, 0x6A737E), P(1523, 64, 0xBCBEC1), P(660, 612, 0x3B5BD5), P(1732, 64, 0xD1D4D7)],
         [T("profile", 586, 217, 355, 563), T("close MyWhoosh", 1485, 27, 78, 78, confirm: true)],
-        Main: T("profile", 586, 217, 355, 563));
+        Main: T("profile", 586, 217, 355, 563),
+        Legend: new(960, 895));            // between the profile card and "Tap to enter your profile"
 
     public static readonly MenuScreen Devices = new("devices",
         [P(87, 80, 0x89919F), P(1281, 80, 0x546CCC), P(1711, 80, 0x6D7F9B), P(1821, 80, 0xFEFDFA)],
@@ -237,17 +270,19 @@ public static class MenuScreens
          T("cadence", 592, 555, 368, 252), T("speed / control", 970, 555, 368, 252), T("steering", 1348, 555, 366, 252),
          T("Ride", 1473, 970, 397, 80)],
         Back: T("Ride", 1473, 970, 397, 80),
-        Main: T("Ride", 1473, 970, 397, 80));
+        Main: T("Ride", 1473, 970, 397, 80),
+        Legend: new(880, 1010));           // the bottom edge, between the sport icons and Ride
 
     public static readonly MenuScreen Home = new("home",
         [P(1231, 223, 0x7A6210), P(750, 640, 0xFACF35), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)],
+        // only what the bridge can work with (Live Coach, MyBunch, Training Plans, Arcade are left out)
         [T("Free Ride", 75, 615, 294, 309), T("Workout", 705, 285, 293, 309), T("calendar", 1197, 189, 71, 71),
          T("devices", 1520, 37, 133, 65), T("settings", 1785, 35, 69, 69), T("Events", 75, 285, 609, 309),
-         T("Live Coach", 1021, 285, 293, 309), T("MyBunch", 390, 615, 294, 309), T("Training Plans", 705, 615, 293, 143),
-         T("Arcade", 705, 780, 293, 144), T("Garage", 1021, 615, 293, 309)],
+         T("Garage", 1021, 615, 293, 309)],
         Main: T("Free Ride", 75, 615, 294, 309),
         // quick ways out of the home screen: hold Z calendar, A workouts, B settings (Y: Free Ride)
-        HoldZ: T("calendar", 1197, 189, 71, 71), HoldA: T("Workout", 705, 285, 293, 309), HoldB: T("settings", 1785, 35, 69, 69));
+        HoldZ: T("calendar", 1197, 189, 71, 71), HoldA: T("Workout", 705, 285, 293, 309), HoldB: T("settings", 1785, 35, 69, 69),
+        Legend: new(960, 1018));           // the bottom edge, over Missions (the legend is long here: four held buttons)
 
     /// <summary>The riding view: not a menu; long Y opens the pause menu with its Menu button.</summary>
     public static readonly MenuScreen Ride = new("ride",
@@ -345,7 +380,7 @@ public static class MenuScreens
             return min >= 245 || (b - red > 10 && min > 195);
         }
         var cards = new List<MenuTarget>();
-        var cols = new[] { (X: 37, W: 258, Scan: 45), (X: 309, W: 256, Scan: 317) };
+        var cols = new[] { (X: 37, W: 258, Scan: 52), (X: 309, W: 256, Scan: 324) }; // scan inside the yellow frame of the chosen card
         var perCol = cols.Select(c => Runs(Column(r, c.Scan, 232, 930), 232, Card, 110)).ToList(); // partly shown cards count too
         int rowsCount = perCol.Max(p => p.Count);
         for (int row = 0; row < rowsCount; row++)
@@ -353,6 +388,28 @@ public static class MenuScreens
                 if (row < perCol[c].Count)
                     cards.Add(new MenuTarget($"item {cards.Count + 1}", new Area(cols[c].X, perCol[c][row].Top, cols[c].W, perCol[c][row].Height)));
         return cards;
+    }
+
+    /// <summary>Garage: the cards, the parts of the open tab along the bottom, and Unlock when the item can be bought.</summary>
+    static IReadOnlyList<MenuTarget> GarageDynamic(ProbeReader r)
+    {
+        var list = new List<MenuTarget>(GarageCards(r));
+        static bool Dark(int c) => Math.Max((c >> 16) & 0xFF, Math.Max((c >> 8) & 0xFF, c & 0xFF)) < 110;
+        string[] parts = Dark(r.Rgb(855, 70)) ? ["Head", "Hair", "Facial Hair"]
+            : Dark(r.Rgb(1052, 70)) ? ["Jersey", "Head gear", "Shoes", "Socks", "Gloves", "Eyewear"]
+            : ["Frame", "Wheelset"];
+        double w = (1530 - 33) / (double)parts.Length;
+        for (int i = 0; i < parts.Length; i++)
+            list.Add(new MenuTarget(parts[i], new Area((int)Math.Round(33 + i * w), 970, (int)Math.Round(w), 80)));
+        // options of the item (sock length): three buttons in the description when shown
+        var options = new[] { (X: 618, Name: "long"), (X: 765, Name: "medium"), (X: 910, Name: "short") };
+        foreach (var o in options)
+            if (Math.Min((r.Rgb(o.X + 68, 500, 2) >> 16) & 0xFF, r.Rgb(o.X + 68, 500, 2) & 0xFF) < 246)
+                list.Add(new MenuTarget(o.Name, new Area(o.X, 478, 137, 100)));
+        int unlock = r.Rgb(650, 858);
+        if ((unlock & 0xFF) > 190 && ((unlock >> 16) & 0xFF) < 90)
+            list.Add(new MenuTarget("Unlock", new Area(624, 820, 417, 76), Confirm: true));
+        return list;
     }
 
     /// <summary>"Pair" buttons of the devices MyWhoosh found: dark pills at x≈1463, one per row.</summary>

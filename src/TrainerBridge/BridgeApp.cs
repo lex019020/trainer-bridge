@@ -47,7 +47,7 @@ static class BridgeApp
         }
         Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
-        var platform = new WindowsPlatform();
+        var platform = new WindowsPlatform(parkPointer: cfg.HidePointer);
         var engine = new BridgeEngine(cfg, platform);
         engine.Start();
 
