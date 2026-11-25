@@ -18,10 +18,13 @@ public sealed record JunctionTile(int X, int Y, TurnDirection Direction, bool Se
 /// </summary>
 public static class JunctionDetector
 {
-    /// <summary>Part of the screen where the tiles appear (fractions of width and height).</summary>
+    /// <summary>
+    /// Part of the screen where the tiles appear (fractions of width and height). In a free ride the blue fill sits at
+    /// ~750–860 (1080 high); in a workout the power graph pushes the tiles up to ~568–678.
+    /// </summary>
     public static (int X, int Y, int Width, int Height) Band(int screenW, int screenH)
     {
-        int x0 = (int)(screenW * 0.25), x1 = (int)(screenW * 0.75), y0 = (int)(screenH * 0.55), y1 = (int)(screenH * 0.92);
+        int x0 = (int)(screenW * 0.25), x1 = (int)(screenW * 0.75), y0 = (int)(screenH * 0.47), y1 = (int)(screenH * 0.92);
         return (x0, y0, x1 - x0, y1 - y0);
     }
 

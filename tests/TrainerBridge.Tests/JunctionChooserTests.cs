@@ -42,7 +42,8 @@ public class JunctionChooserTests
             var screen = new byte[W * H * 4];
             if (file.Length == 0) return screen;
             using var bmp = new Bitmap(Path.Combine(AppContext.BaseDirectory, "Data", file));
-            var band = JunctionDetector.Band(W, H);
+            // the fixtures are crops at x 480 from y 594 (free rides) or y 486 (the workout one)
+            (int X, int Y) band = (480, file.Contains("workout") ? 486 : 594);
             var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {

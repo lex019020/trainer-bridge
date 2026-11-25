@@ -5,15 +5,15 @@ using TrainerBridge.Core;
 
 namespace TrainerBridge.Tests;
 
-/// <summary>Crops of real MyWhoosh 6.3 screenshots (1920×1080), cut to <see cref="JunctionDetector.Band"/>.</summary>
+/// <summary>Crops of real MyWhoosh 6.3 screenshots (1920×1080): x 480–1440 from y 594 (free rides) or y 486 (the workout one).</summary>
 public class JunctionTests
 {
     static IReadOnlyList<JunctionTile> Detect(string file, bool withBadges = false)
     {
         using var bmp = new Bitmap(Path.Combine(AppContext.BaseDirectory, "Data", file));
-        var band = JunctionDetector.Band(1920, 1080);
-        if (withBadges) DrawBadges(bmp, Detect(file), band.X, band.Y);
-        return Detect(bmp, band.X, band.Y);
+        int ox = 480, oy = file.Contains("workout") ? 486 : 594;
+        if (withBadges) DrawBadges(bmp, Detect(file), ox, oy);
+        return Detect(bmp, ox, oy);
     }
 
     /// <summary>What the bridge draws over the tiles: a disc in the button colour with a white ring and letter on each top edge.</summary>
@@ -79,6 +79,16 @@ public class JunctionTests
 
     [Fact]
     public void NoTilesWithoutAJunction() => Assert.Empty(Detect("no-junction.jpg"));
+
+    /// <summary>In a workout the power graph at the bottom pushes the tiles up (their tops were cut off by the old band).</summary>
+    [Fact]
+    public void TilesSitHigherInAWorkout()
+    {
+        var t = Detect("junction-workout-high.jpg");
+        Assert.Equal([(TurnDirection.Left, false), (TurnDirection.Right, true)], t.Select(x => (x.Direction, x.Selected)));
+        Assert.InRange(t[1].X, 1060, 1110);
+        Assert.InRange(t[1].Y, 600, 645);
+    }
 
     [Fact]
     public void LeftSelectedAndRight()
