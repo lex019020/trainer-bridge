@@ -311,7 +311,8 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
    (on the home screen it opened Events — the focus isn't highlighted, by default it's on the first tile; on the connections screen
    it pressed "Ride"), 0x15 "back" and 0x17 "home" got no reaction, 0x11/0x13 — unclear (the focus isn't visible).
    The OpenBikeControl remote has to be enabled with its icon → Yes in every MyWhoosh session; after the bridge restarts MyWhoosh
-   reconnects to it by itself.
+   reconnected to it by itself in 2026-11 (not seen any more on 2026-11-25: after a restart mid-ride it stayed off; the
+   bridge turns it on by itself the next time a device screen shows, `AutoObc`).
 
    **Menu map (2026-11-24, MyWhoosh 6.3, 1920×1080; explored by clicking with `TrainerBridge.exe click X Y`, screenshots in
    `screenshots/menus`, not in git: they show the name and the calendar).** Coordinates are screen pixels.
