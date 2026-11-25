@@ -145,6 +145,30 @@ public class AutoConnectTests
         cts.Cancel();
     }
 
+    [Fact]
+    public void OpenBikeControlIsTurnedOnWithoutARequestButTheTilesWaitForOne()
+    {
+        // the devices set up by hand: MyWhoosh left the remote off (no steering, no world list)
+        var screen = DevicesScreen();
+        var pointer = new Pointer();
+        var menus = new MenuNavigator(screen, pointer, new Front());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        bool obc = false;
+        var auto = new AutoConnect(menus, watcher, () => obc, ["heart rate"], settle: TimeSpan.Zero, automatic: false);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var run = auto.RunAsync(cts.Token);
+
+        watcher.Look();
+        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 6000);
+        Assert.Equal((1581, 80), pointer.Clicks.Single());  // the icon, by itself
+        obc = true;
+        Thread.Sleep(7000);
+        watcher.Look();
+        Thread.Sleep(2000);
+        Assert.Single(pointer.Clicks);                      // the blue heart rate tile is left alone: no request
+        cts.Cancel();
+    }
+
     static void AssertNear((int X, int Y) expected, (int X, int Y) actual) =>
         Assert.True(Math.Abs(expected.X - actual.X) <= 10 && Math.Abs(expected.Y - actual.Y) <= 10, $"expected about {expected}, got {actual}");
 

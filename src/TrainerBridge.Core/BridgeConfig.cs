@@ -87,6 +87,8 @@ public sealed class BridgeConfig
     /// devices. The trainer / Power Source tile takes only the bridge (a network device), Secondary Power anything but it.
     /// </summary>
     public bool AutoConnect { get; set; }
+    /// <summary>On the device screen, turn OpenBikeControl on by itself whenever MyWhoosh is not connected to it (no hold of A needed).</summary>
+    public bool AutoObc { get; set; } = true;
     public string[] AutoConnectTiles { get; set; } = ["trainer", "power source", "secondary power", "heart rate", "cadence", "speed / control"];
     /// <summary>
     /// While MyWhoosh is not running the Click is left to sleep; when it wakes up (a press), offer to start MyWhoosh:

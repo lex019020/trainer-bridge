@@ -10,12 +10,16 @@ namespace TrainerBridge.Core.Menus;
 /// and a tap then cancels the connection. The trainer / Power Source tile is left alone while MyWhoosh is connected to
 /// the bridge (<paramref name="bridgeInUse"/>) unless it stays blue for long. Sensors that are not found (heart rate,
 /// the power meter) are skipped: the list is closed and the setup goes on. When it is done on the start screen and the
-/// trainer is connected, it presses Ride.
+/// trainer is connected, it presses Ride. OpenBikeControl alone is turned on by itself on every visit of the device screen
+/// (<paramref name="obcAutomatic"/>, no request needed): steering, the world and route lists and the menus depend on it.
 /// </summary>
 public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func<bool> obcConnected, IReadOnlyCollection<string> tiles,
     TimeSpan? settle = null, bool automatic = true, Func<DateTime>? bridgeChanged = null, Func<bool>? bridgeInUse = null,
-    TimeSpan? bridgeTileWait = null)
+    TimeSpan? bridgeTileWait = null, bool obcAutomatic = true)
 {
+    // OpenBikeControl by itself: a moment after the device screen opened, once per visit
+    static readonly TimeSpan ObcDelay = TimeSpan.FromSeconds(2);
+    bool _obcAutoTried;
     readonly TimeSpan _bridgeTileWait = bridgeTileWait ?? TimeSpan.FromSeconds(30);
     bool _bridgeWaitLogged;
     readonly TimeSpan _settle = settle ?? TimeSpan.FromSeconds(15);
@@ -60,7 +64,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     public void NewSession()
     {
         if (_requested || DateTime.UtcNow - _lastAction < TimeSpan.FromSeconds(60)) return;
-        lock (_gate) { _tried.Clear(); _obcTried = false; }
+        lock (_gate) { _tried.Clear(); _obcTried = false; _obcAutoTried = false; }
     }
 
     public async Task RunAsync(CancellationToken ct)
@@ -92,12 +96,26 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             else if (DateTime.UtcNow - _offDevicesSince > TimeSpan.FromSeconds(20))
             {
                 _devicesSince = DateTime.MaxValue;
+                _obcAutoTried = false;
                 if (_requested) { _requested = false; _fromPause = false; }
             }
             return;
         }
         _offDevicesSince = DateTime.MaxValue;
         if (_devicesSince == DateTime.MaxValue) _devicesSince = DateTime.UtcNow;
+        // OpenBikeControl does not wait for a request (the devices set up by hand left it off: no steering, no world list)
+        if (!_requested && obcAutomatic && !_obcAutoTried && DateTime.UtcNow - _devicesSince >= ObcDelay
+            && DateTime.UtcNow >= _quietUntil && !obcConnected())
+        {
+            lock (_gate)
+            {
+                _obcAutoTried = true;
+                Log.Info($"auto connect: OpenBikeControl is off, icon by itself: {TurnOnObc(st.Menu!.Screen, ct)}");
+                _lastAction = DateTime.UtcNow;
+                _quietUntil = _lastAction + AfterObc;
+            }
+            return;
+        }
         if (!_requested && (!automatic || DateTime.UtcNow - _devicesSince < _settle)) return;
         if (DateTime.UtcNow < _quietUntil) return;
 
