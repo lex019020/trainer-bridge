@@ -104,6 +104,8 @@ public static class MenuScreens
     static readonly MenuTarget DevicesNext = T("Next", 1585, 970, 282, 80);
     /// <summary>The command of holding A on the device screen.</summary>
     public const string AutoSetup = "auto setup";
+    /// <summary>The bridge command that ends the ride, uploads it and goes on to the home screen (<see cref="RideFinisher"/>).</summary>
+    public const string SaveAndExit = "save and exit";
     static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
     static readonly MenuTarget SettingsSave = T("Save", 1578, 964, 285, 82);
     /// <summary>Settings: closing MyWhoosh takes two different buttons: hold Z, then A (MyWhoosh closes without asking).</summary>
@@ -128,12 +130,15 @@ public static class MenuScreens
          T("close", 1802, 112, 76, 76)],
         Back: T("close", 1802, 112, 76, 76),
         Main: T("close", 1802, 112, 76, 76),
+        // hold B, then A: end the ride, upload it and go to the home screen
+        HoldB: new("save and exit", new Area(1802, 112, 76, 76), Command: SaveAndExit, ConfirmWith: MenuKey.Right),
         Legend: new(960, 1035));           // under the sheet, over the blurred ride
 
     public static readonly MenuScreen Summary = new("ride summary",
         [P(1400, 918, 0x5E5D49), P(960, 918, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
         [T("Upload", 1296, 879, 423, 78), T("Discard", 850, 879, 424, 78)],
         Main: T("Upload", 1296, 879, 423, 78),
+        HoldB: new("save and exit", new Area(1296, 879, 423, 78), Command: SaveAndExit),
         Legend: new(420, 918));            // left of Discard / Upload
 
     /// <summary>The ride summary with a secondary power source paired: a line about it under the buttons, which sit 48 px higher.</summary>
@@ -141,6 +146,7 @@ public static class MenuScreens
         [P(1600, 845, 0xE9BC07), P(960, 870, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
         [T("Upload", 1296, 831, 423, 78), T("Discard", 850, 831, 424, 78)],
         Main: T("Upload", 1296, 831, 423, 78),
+        HoldB: new("save and exit", new Area(1296, 831, 423, 78), Command: SaveAndExit),
         Legend: new(420, 870));
 
     /// <summary>After an upload: the ride reward (XP, coins) over the home screen; a tap anywhere closes it.</summary>
@@ -171,6 +177,7 @@ public static class MenuScreens
         [P(30, 30, 0x3B4254), P(1700, 985, 0x010101), P(700, 163, 0x191916), P(200, 70, 0x606575)],
         [T("Info", 1655, 950, 190, 70)],
         Back: BackArrow,
+        Main: BackArrow,
         Legend: new(1250, 870));           // between the milestone cards and Streak Repair
 
     public static readonly MenuScreen RideReward = new("ride reward",
@@ -190,6 +197,8 @@ public static class MenuScreens
         Main: T("Resume Ride", 1395, 850, 423, 80),
         // hold A: open the device screen, connect what is unconnected (OpenBikeControl first) and come back here
         HoldA: PausedDevices with { Name = "auto setup", Command = AutoSetup },
+        // hold B, then A: End Ride, Upload and on to the home screen
+        HoldB: new("save and exit", new Area(920, 850, 424, 80), Command: SaveAndExit, ConfirmWith: MenuKey.Right),
         Legend: new(960, 1019));           // under End Ride / Resume Ride, at the bottom edge of the panel
 
     public static readonly MenuScreen CalendarPanel = new("calendar day",

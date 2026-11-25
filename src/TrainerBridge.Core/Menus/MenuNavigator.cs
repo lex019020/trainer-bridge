@@ -366,7 +366,12 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         {
             _pending = null;
             bool valid = _pendingScreen == name && DateTime.UtcNow - _pendingUtc <= ConfirmWindow;
-            if (valid && key == confirmKey) return Click(s, held);
+            if (valid && key == confirmKey)
+            {
+                if (held.Command is not { } confirmed) return Click(s, held);
+                _command = confirmed; _via = confirmed;
+                return $"command {confirmed}";
+            }
             if (valid) return $"{held.Name}: cancelled";
         }
         switch (key)
@@ -410,13 +415,14 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             case MenuKey.HoldZ or MenuKey.HoldA or MenuKey.HoldB:
                 _pending = null;
                 if (s.Screen.Hold(key) is not { } shortcut) return "nothing on that hold here";
-                if (shortcut.Command is { } cmd) { _command = cmd; _via = cmd; return $"command {cmd}"; }
+                // a held button that asks first (closing MyWhoosh, save and exit): its other button confirms
                 if (shortcut.ConfirmWith is { } other)
                 {
                     _pending = shortcut; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
                     string letter = other switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
                     return $"{shortcut.Name}: press {letter} to confirm";
                 }
+                if (shortcut.Command is { } cmd) { _command = cmd; _via = cmd; return $"command {cmd}"; }
                 return Click(s, shortcut);
             default:
                 _pending = null;

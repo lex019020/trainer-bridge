@@ -87,6 +87,10 @@ gears will work, but the load may differ from the calculated one; you can adjust
    - hold "+" (0.6 s) — back (the arrow in the corner, Cancel, No, Resume Ride, Skip);
    - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…);
    - on the home screen also: hold Z — calendar, hold A — workouts, hold B — settings.
+   - at the end of a ride: **hold B, then A** (the pause menu, the workout summary) — save and exit: the bridge presses
+     End Ride, Upload, closes the reward, claims a milestone, closes the streak rules and goes on to the home screen by
+     itself (on the ride summary hold B needs no second button: Upload is its main button anyway). Every screen after
+     a workout also closes with a hold of "+" or Y.
    Where a letter has a hold action, a short press of that letter moves the frame on release.
    On screen: "+" on the selected item, Y / Z / A / B on the items the frame will move to; circles with an arc are
    buttons to hold; the legend in words (the cross laid out as a diamond, as on the Click) sits in a spot chosen for

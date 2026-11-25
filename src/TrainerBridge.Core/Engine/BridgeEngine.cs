@@ -175,6 +175,10 @@ public sealed class BridgeEngine : IAsyncDisposable
                 automatic: _cfg.AutoConnect, bridgeChanged: () => { lock (_gate) return _clientsChangedUtc; },
                 bridgeInUse: () => _dircon?.ClientCount > 0, obcAutomatic: _cfg.AutoObc);
             Menus.CommandRequested += cmd => { if (cmd == MenuScreens.AutoSetup) auto.RunNow(); };
+            // hold B (then A) at the end of a ride: End Ride, Upload, the rewards, on to the home screen
+            var finisher = new RideFinisher(Menus, Watcher);
+            Menus.CommandRequested += cmd => { if (cmd == MenuScreens.SaveAndExit) finisher.RunNow(); };
+            _tasks.Add(Task.Run(() => finisher.RunAsync(ct)));
             _tasks.Add(Task.Run(() => auto.RunAsync(ct)));
         }
         _tasks.Add(Task.Run(() => TickLoopAsync(_tickCts.Token)));

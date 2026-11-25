@@ -109,6 +109,11 @@ public static class ScreenGraph
         new("paused", "Resume Ride", ["ride"]),
         new("paused", "End Ride", Summaries),
         new("paused", "devices|auto setup", ["devices (ride)"]),
+        // save and exit: the bridge presses on by itself from there (RideFinisher)
+        new("paused", "save and exit", ["paused", "ride summary", "ride summary (secondary power)"]),
+        new("workout summary", "save and exit", ["workout summary", "ride", "paused"]),
+        new("ride summary", "save and exit", ["ride summary", "ride reward", "home"], Slow: true),
+        new("ride summary (secondary power)", "save and exit", ["ride summary (secondary power)", "ride reward", "home"], Slow: true),
         new("devices (ride)", "Next", ["paused"]),
         new("devices (ride)", "OpenBikeControl icon", ["yes / no"]),
         new("devices (ride)", "auto setup", ["devices (ride)", "yes / no", "available devices", "no device found", "paused"]),
