@@ -154,8 +154,9 @@ public static class MenuScreens
         Main: T("Load", 1580, 447, 289, 63),
         Legend: new(620, 1018));           // over the bottom week of the calendar beside the panel
 
+    // not on the day headers (today's is blue) nor on the month's name: the month buttons and the line under Week Result
     public static readonly MenuScreen Calendar = new("calendar",
-        [P(30, 30, 0x3B4254), P(950, 70, 0x89939E), P(400, 200, 0x3B5AD2), P(1750, 200, 0x7288D9)],
+        [P(30, 30, 0x3B4254), P(744, 70, 0xA1A6B0), P(1234, 70, 0xA2A7AF), P(1750, 200, 0x7288D9)],
         [T("next month (down arrow)", 715, 42, 56, 56), T("previous month (up arrow)", 1205, 42, 56, 56)],
         Back: BackArrow,
         Dynamic: CalendarCards,
@@ -175,7 +176,7 @@ public static class MenuScreens
     /// The visible cards are found on the screen (<see cref="WorkoutCards"/>).
     /// </summary>
     public static readonly MenuScreen WorkoutList = new("workout list",
-        [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF)],
+        [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF), P(1515, 172, 0x9C9BA5)],
         [new("scroll >", new Area(1856, 305, 60, 648), Obc: new ObcPress(0x13, 3)),
          new("< scroll", new Area(4, 305, 60, 648), Obc: new ObcPress(0x12, 3))],
         Back: BackArrow,
@@ -358,7 +359,7 @@ public static class MenuScreens
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];
 
-    /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell (4 full weeks are visible).</summary>
+    /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell, a blue one on today's (4 full weeks are visible).</summary>
     static IReadOnlyList<MenuTarget> CalendarCards(ProbeReader r)
     {
         int[] colX = [60, 287, 513, 740, 966, 1193, 1419]; // left edges of the day cells
@@ -370,7 +371,10 @@ public static class MenuScreens
                 if (y + 176 > Height) continue;
                 // the card's icon: a dark square (white bars inside) whose top left corner is 34, 86 px into the cell
                 int rgb = r.Rgb(colX[c] + 34, y + 86, 1);
-                if (Math.Max((rgb >> 16) & 0xFF, Math.Max((rgb >> 8) & 0xFF, rgb & 0xFF)) > 110) continue;
+                int red = (rgb >> 16) & 0xFF, green = (rgb >> 8) & 0xFF, blue = rgb & 0xFF;
+                bool dark = Math.Max(red, Math.Max(green, blue)) <= 110;
+                bool todays = red <= 110 && green <= 130 && blue >= 170;
+                if (!dark && !todays) continue;
                 // ...on a white card (just above the icon)
                 int card = r.Rgb(colX[c] + 34, y + 72, 1);
                 if (Math.Min((card >> 16) & 0xFF, Math.Min((card >> 8) & 0xFF, card & 0xFF)) < 200) continue;

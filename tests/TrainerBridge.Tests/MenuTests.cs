@@ -258,15 +258,17 @@ public class MenuTests
     public void CalendarItemsAreThePlannedWorkoutCards()
     {
         var screen = new FakeScreen(MenuScreens.Calendar);
-        foreach (var (x, y) in new[] { (513, 344), (1419, 549) }) // a card on Wednesday of the first full row, Sunday of the next
+        foreach (var (x, y, icon) in new[] { (513, 344, 0x3B465A), (1419, 549, 0x3B465A), (60, 755, 0x3A5DDA) }) // Wednesday of the first full row, Sunday of the next, today (blue icon)
         {
             screen.Fill(x + 19, y + 63, 178, 113, 0xFFFFFF);
-            screen.Fill(x + 30, y + 82, 26, 26, 0x3B465A);
+            screen.Fill(x + 30, y + 82, 26, 26, icon);
         }
-        screen.Fill(60 + 30, 755 + 60, 300, 100, 0x2A2A30); // something dark that is not a card
+        screen.Fill(287 + 19, 755 + 63, 178, 113, 0xFFFFFF);
+        screen.Fill(287 + 30, 755 + 82, 26, 26, 0x78AF68);   // a ride done (green icon): not a card
+        screen.Fill(60 + 30, 960 + 60, 300, 100, 0x2A2A30); // something dark that is not a card
         var (nav, pointer, _) = Make(screen);
         var s = nav.Recognize()!;
-        Assert.Equal(2 + 2, s.Targets.Count); // two cards, then the month arrows
+        Assert.Equal(3 + 2, s.Targets.Count); // three cards, then the month arrows
         nav.Handle(MenuKey.Next);
         nav.Handle(MenuKey.Activate);
         Assert.Equal((1419 + 19 + 89, 549 + 63 + 56), pointer.Clicks.Single());
@@ -320,7 +322,7 @@ public class MenuTests
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
             ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["14-end-ride"] = "ride summary", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
-            ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar",
+            ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
             ["50-select-profile"] = "select profile", ["86-no-device-found"] = "no device found",
@@ -334,7 +336,7 @@ public class MenuTests
             var (nav, _, _) = Make(FakeScreen.FromFile(file));
             var s = nav.Recognize();
             Assert.True(screen == s?.Screen.Name, $"{name}: expected {screen ?? "none"}, got {s?.Screen.Name ?? "none"}");
-            if (name == "22-calendar") Assert.Equal(4 + 2, s!.Targets.Count); // cards on the 25th, 26th, 28th, 29th + month arrows
+            if (name is "22-calendar" or "22b-calendar-wednesday") Assert.Equal(4 + 2, s!.Targets.Count); // cards on the 25th (today's on Wednesday), 26th, 28th, 29th + month arrows
             if (name == "32-cadence-tap") Assert.Single(s!.Targets);    // one device found: one Pair button
             if (name == "18-all-workouts") Assert.Equal(6 + 2, s!.Targets.Count); // 3 x 2 whole cards (the 4th column shows too little) + scroll items
             if (name == "22-calendar") Assert.Contains(s!.Targets, t => t.Name.StartsWith("next month"));
