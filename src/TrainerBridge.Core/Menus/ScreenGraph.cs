@@ -120,7 +120,12 @@ public static class ScreenGraph
         new("ride summary", "Discard", ["yes / no"]),
         new("ride summary (secondary power)", "Upload", ["ride reward", "home"], Slow: true),
         new("ride summary (secondary power)", "Discard", ["yes / no"]),
-        new("ride reward", "close", ["home"]),
+        new("ride reward", "close", ["home", "milestone"]),
+        new("milestone", "Claim Rewards|back", ["home", "milestone", "streak intro", "my streak"]),
+        new("streak intro", "‹ page|page ›", ["streak intro"]),
+        new("streak intro", "close|back", ["my streak", "home"]),
+        new("my streak", "back", ["home"]),
+        new("my streak", "Info", ["streak intro"]),
     ];
 
     /// <summary>The first edge for pressing <paramref name="via"/> on <paramref name="from"/>, or null.</summary>

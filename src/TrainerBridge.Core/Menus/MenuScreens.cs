@@ -144,6 +144,35 @@ public static class MenuScreens
         Legend: new(420, 870));
 
     /// <summary>After an upload: the ride reward (XP, coins) over the home screen; a tap anywhere closes it.</summary>
+    /// <summary>
+    /// "Milestone Reached" (a streak of days and the like) after the ride reward: a badge and the rewards on the dimmed home
+    /// screen, one button. Probes on the fixed title, the button's text and the dark around, not on the badge.
+    /// </summary>
+    public static readonly MenuScreen Milestone = new("milestone",
+        [P(820, 103, 0xFEFEFE), P(960, 103, 0xE9E8E8), P(900, 974, 0x78797B), P(30, 500, 0x353638)],
+        [T("Claim Rewards", 843, 948, 234, 52)],
+        Back: T("Claim Rewards", 843, 948, 234, 52),
+        Main: T("Claim Rewards", 843, 948, 234, 52),
+        Legend: new(960, 1045));           // under the button
+
+    /// <summary>The streak rules after the first streak milestone: a purple card, two pages (‹ ›) and a cross.</summary>
+    public static readonly MenuScreen StreakIntro = new("streak intro",
+        [P(960, 280, 0xF0E8F3), P(1730, 262, 0xF3EDF4), P(1500, 200, 0x702BC4), P(150, 250, 0x330490)],
+        [T("‹ page", 930, 780, 145, 78), T("page ›", 1625, 780, 145, 78), T("close", 1700, 232, 60, 60)],
+        Back: T("close", 1700, 232, 60, 60),
+        Main: T("close", 1700, 232, 60, 60),
+        Legend: new(1350, 960));           // under the card
+
+    /// <summary>
+    /// The streak and its milestones (behind the streak rules). Only back and Info: the "+" of the coins and the energy
+    /// at the top lead to the shop and are left out on purpose.
+    /// </summary>
+    public static readonly MenuScreen MyStreak = new("my streak",
+        [P(30, 30, 0x3B4254), P(1700, 985, 0x010101), P(700, 163, 0x191916), P(200, 70, 0x606575)],
+        [T("Info", 1655, 950, 190, 70)],
+        Back: BackArrow,
+        Legend: new(1250, 870));           // between the milestone cards and Streak Repair
+
     public static readonly MenuScreen RideReward = new("ride reward",
         [P(1200, 357, 0x4863D8), P(720, 350, 0x4863D8), P(400, 600, 0xFFFFFF), P(1500, 760, 0xF3F4F6)],
         [T("close", 760, 980, 400, 60)],   // "Tap anywhere to close"
@@ -373,7 +402,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Discard, WorkoutSummary, Summary, SummarySecondary, RideReward, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
+        Discard, WorkoutSummary, Summary, SummarySecondary, RideReward, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];

@@ -100,10 +100,14 @@ sealed class WinPointer(bool park) : IPointer
     // about one frame (60 Hz) for the game to see the pointer before the button, and the button down before up
     public void Click(int x, int y) => WithPointer(() =>
     {
+        // widgets take a press only once they have seen the hover; over a ride (the workout summary) MyWhoosh draws
+        // fewer frames and lost a click with 35 ms: a nudge gives it a second move, and the press lasts a few frames too
+        MoveTo(x + 1, y);
+        Thread.Sleep(40);
         MoveTo(x, y);
-        Thread.Sleep(35);   // two frames: some widgets (garage cards) need the hover before they take a press
+        Thread.Sleep(50);
         Send(MOUSEEVENTF_LEFTDOWN, 0, 0);
-        Thread.Sleep(35);
+        Thread.Sleep(50);
         Send(MOUSEEVENTF_LEFTUP, 0, 0);
         Thread.Sleep(10);
     });

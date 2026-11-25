@@ -330,6 +330,12 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      (stats, garage, devices, settings). End Ride → ride summary: Discard (1060, 918), Upload (1506, 918),
      close cross (1839, 162). Discard → "Discard Ride?": No (1380, 817), Yes (1716, 817) → home screen.
      Upload → "Uploading" → reward window (XP, coins; "Tap anywhere to close") → home screen.
+   - End of a workout (2026-11-25): the workout summary shows over the ride by itself (the workout's name, distance,
+     power, TSS; tabs Power Distribution, HR & Power Zones, Intervals; a cross at 1840, 150). The cross returns to the
+     ride, which goes on as a free ride with a "Workout Report — View Report" banner at the bottom. Then as after a free
+     ride: pause → End Ride → ride summary (its name "MyWhoosh - <workout>") → Upload → a loading screen of the world →
+     ride reward ("Claimed rewards", on the dark home) → sometimes "Milestone Reached" (Claim Rewards) → the first time
+     the streak rules (two pages, a cross) → My Streak (back arrow; its "+" lead to the shop) → home.
    - Screen variants (each once broke recognition; transitions between screens are in `ScreenGraph.cs`):
      devices with a power source — 6 tiles and Ride, without one — Power Source + Speed Sensor and Skip;
      devices from the pause menu (the plug icon, 1635, 180) — no brush and cog in the header, the icons are shifted
