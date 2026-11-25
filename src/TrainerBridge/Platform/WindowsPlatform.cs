@@ -98,8 +98,17 @@ sealed class WinScreen : IScreen
 sealed class WinPointer(bool park) : IPointer
 {
     // about one frame (60 Hz) for the game to see the pointer before the button, and the button down before up
+    DateTime _lastUse = DateTime.MinValue;
+
     public void Click(int x, int y) => WithPointer(() =>
     {
+        // after a pause MyWhoosh takes the first mouse event to show its pointer again and drops a click with it:
+        // wake it with a move first
+        if (DateTime.UtcNow - _lastUse > TimeSpan.FromSeconds(1.5))
+        {
+            MoveTo(x - 20, y);
+            Thread.Sleep(150);
+        }
         // widgets take a press only once they have seen the hover; over a ride (the workout summary) MyWhoosh draws
         // fewer frames and lost a click with 35 ms: a nudge gives it a second move, and the press lasts a few frames too
         MoveTo(x + 1, y);
@@ -148,6 +157,7 @@ sealed class WinPointer(bool park) : IPointer
         try { act(); }
         finally
         {
+            _lastUse = DateTime.UtcNow;
             if (park)
             {
                 var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;

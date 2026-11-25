@@ -156,8 +156,11 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (_expect is null) break;
                 if (_expect.Edge.To.Contains(m.Name)) { chosen = m; break; }
             }
+            if (MyWhooshInFront) Track(chosen?.Name);
             if (chosen is { } s)
             {
+                if (s.MainShown is { } shown && s.Main is { } main && !r.Matches(shown, MenuScreens.Tolerance))
+                    s = s with { Main = null, Targets = [.. s.Targets.Where(t => t.Name != main.Name)] };
                 // MyWhoosh's own focus needs OpenBikeControl: while that is off, the screen's items are clicked instead
                 if (s.Obc is not null && s.WithoutObc is { } mouse && !ObcOn) s = s with { Obc = null, Dynamic = mouse };
                 // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
@@ -169,7 +172,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             }
             Last = state;
             _lastUtc = DateTime.UtcNow;
-            if (MyWhooshInFront) Track(state?.Screen.Name);
             return state;
         }
     }
@@ -298,6 +300,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             Log.Info($"screen: {prev ?? "-"} -> {shown}{(via is null ? "" : $" (after {via})")}");
             _unknownSince = name is null ? now : DateTime.MaxValue;
             _unknownShot = false;
+            // entered anew (not come back to with back / close): the frame starts on the first item, not where it was
+            // the last time (two lists share a screen name, a tab is another screen)
+            if (name is not null && via is not ("back" or "close")) { _index.Remove(name); _selected.Remove(name); }
         }
         if (_expect is { } e)
         {
@@ -305,6 +310,14 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             {
                 if (!e.Edge.To.Contains(name)) Unexpected($"{e.Via} on {e.From} led to {name}, expected {string.Join(" / ", e.Edge.To)}", "unexpected");
                 _expect = null;
+            }
+            else if (name == e.From && !_retried && !e.Edge.Slow && !e.Edge.To.Contains(e.From) && now - e.Utc > LostPress
+                     && _lastPress is { } lp && lp.Screen == e.From && !NoRetry.Contains(e.From) && MyWhooshInFront)
+            {
+                // MyWhoosh drops a click now and then (right after a screen change, or the first one after a pause)
+                _retried = true;
+                pointer.Click(lp.X, lp.Y);
+                Log.Info($"screen graph: {e.Via} on {e.From} seems lost: pressed again");
             }
             else if (now - e.Utc > (e.Edge.Slow ? SlowWait : Wait))
             {
@@ -491,10 +504,21 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
 
     int _clicks;
 
+    /// <summary>The last click into MyWhoosh (screen pixels), to press it again when it seems lost.</summary>
+    (string Screen, int X, int Y)? _lastPress;
+    bool _retried;
+    static readonly TimeSpan LostPress = TimeSpan.FromSeconds(2.5);
+    /// <summary>Screens where a second press could undo or confirm something: never pressed again by itself.</summary>
+    static readonly HashSet<string> NoRetry = ["devices", "devices (ride)", "available devices", "no device found", "yes / no",
+        "settings", "settings: equipment", "select profile"];
+
+    void Pressed(string screen, Area a) { _lastPress = (screen, a.Cx, a.Cy); _retried = false; }
+
     string Click(MenuState s, MenuTarget t)
     {
         var a = s.OnScreen(t);
         pointer.Click(a.Cx, a.Cy);
+        Pressed(s.Screen.Name, a);
         _clicks++;
         _via = t.Name;
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
@@ -518,6 +542,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             var r = new ProbeReader(screen);
             var a = area.Scale(r.ScaleX, r.ScaleY);
             pointer.Click(a.Cx, a.Cy);
+            if (_history.Count > 0) Pressed(_history[^1].Screen, a);
             Log.Info($"menu: clicked {what} at {a.Cx},{a.Cy}");
             Expect(_history.Count > 0 ? _history[^1].Screen : null, what);
         }

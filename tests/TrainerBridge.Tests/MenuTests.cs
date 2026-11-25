@@ -281,10 +281,10 @@ public class MenuTests
         foreach (var (x, y, icon) in new[] { (513, 344, 0x3B465A), (1419, 549, 0x3B465A), (60, 755, 0x3A5DDA) }) // Wednesday of the first full row, Sunday of the next, today (blue icon)
         {
             screen.Fill(x + 19, y + 63, 178, 113, 0xFFFFFF);
-            screen.Fill(x + 30, y + 82, 26, 26, icon);
+            screen.Fill(x + 30, y + 84, 26, 26, icon);
         }
         screen.Fill(287 + 19, 755 + 63, 178, 113, 0xFFFFFF);
-        screen.Fill(287 + 30, 755 + 82, 26, 26, 0x78AF68);   // a ride done (green icon): not a card
+        screen.Fill(287 + 30, 755 + 84, 26, 26, 0x78AF68);   // a ride done (green icon): not a card
         screen.Fill(60 + 30, 960 + 60, 300, 100, 0x2A2A30); // something dark that is not a card
         var (nav, pointer, _) = Make(screen);
         var s = nav.Recognize()!;
@@ -321,7 +321,7 @@ public class MenuTests
         nav.Handle(MenuKey.Prev);
         nav.Handle(MenuKey.Activate);
         Assert.Empty(obc);
-        Assert.Equal(["wheel 960,630 3"], pointer.Other);
+        Assert.Equal(["wheel 960,460 -3"], pointer.Other);
     }
 
     [Fact]

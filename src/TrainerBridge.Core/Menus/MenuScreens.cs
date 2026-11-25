@@ -67,8 +67,11 @@ public sealed record MenuScreen(
     MenuTarget? HoldA = null,
     MenuTarget? HoldB = null,
     LegendPlace? Legend = null,
-    Func<ProbeReader, IReadOnlyList<MenuTarget>>? WithoutObc = null)
+    Func<ProbeReader, IReadOnlyList<MenuTarget>>? WithoutObc = null,
+    Probe? MainShown = null)
 {
+    // MainShown: the main button is on the screen only when this probe matches (Load on a calendar day with a workout);
+    // otherwise the main button and its item are left out
     // WithoutObc: on a screen with OpenBikeControl focus (Obc), the items to click instead while MyWhoosh has not
     // turned the OpenBikeControl remote on (that is done on the device screen, once per session)
 
@@ -203,10 +206,11 @@ public static class MenuScreens
 
     public static readonly MenuScreen CalendarPanel = new("calendar day",
         [P(30, 30, 0x3B4254), P(1700, 900, 0xD1E8F0), P(1371, 59, 0xA7ACB1), P(1805, 59, 0xA4A7AB)],
-        [T("Load", 1580, 447, 289, 63), T("next day", 1778, 32, 55, 55), T("previous day", 1344, 32, 56, 55)],
+        [T("next day", 1778, 32, 55, 55), T("previous day", 1344, 32, 56, 55), T("Load", 1580, 447, 289, 63) with { Confirm = true }],
         Back: BackArrow,
         Main: T("Load", 1580, 447, 289, 63),
-        Legend: new(620, 1018));           // over the bottom week of the calendar beside the panel
+        Legend: new(620, 1018),            // over the bottom week of the calendar beside the panel
+        MainShown: P(1700, 460, 0xDB6B2F)); // orange Load: not on an empty day (dashed "+") nor a past one (faded)
 
     // not on the day headers (today's is blue) nor on the month's name: the month buttons and the line under Week Result
     public static readonly MenuScreen Calendar = new("calendar",
@@ -217,9 +221,11 @@ public static class MenuScreens
         Legend: new(890, 1018));           // over the week cut by the bottom edge
 
     public static readonly MenuScreen WorkoutDetail = new("workout",
-        [P(30, 30, 0x3B4254), P(1600, 1015, 0x45504A), P(760, 1015, 0xC8CDD1), P(300, 1000, 0x1CA7E0)],
-        [T("Load", 1485, 975, 399, 80), T("ERG", 1192, 891, 110, 59), T("FTP +", 1002, 891, 59, 59),
-         T("FTP -", 802, 891, 59, 59)],
+        // the "ERG" label, not the interval list (a short list left the old spot on the blue background)
+        [P(30, 30, 0x3B4254), P(1600, 1015, 0x45504A), P(760, 1015, 0xC8CDD1), P(1142, 920, 0x576075)],
+        // the frame starts on ERG; Load (it starts the workout) asks for a second press, hold Y loads at once
+        [T("ERG", 1192, 891, 110, 59), T("FTP +", 1002, 891, 59, 59), T("FTP -", 802, 891, 59, 59),
+         T("Load", 1485, 975, 399, 80) with { Confirm = true }],
         Back: BackArrow,
         Main: T("Load", 1485, 975, 399, 80),
         Legend: new(1250, 60));            // above the title (Load and FTP / ERG are at the bottom)
@@ -232,8 +238,8 @@ public static class MenuScreens
     public static readonly MenuScreen WorkoutList = new("workout list",
         [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF), P(1515, 172, 0x9C9BA5)],
         // the wheel only while OpenBikeControl is off
-        [new("scroll >", new Area(1856, 305, 60, 648), Obc: new ObcPress(0x13, 3), Wheel: +3, WheelAt: new Area(860, 600, 200, 60)),
-         new("< scroll", new Area(4, 305, 60, 648), Obc: new ObcPress(0x12, 3), Wheel: -3, WheelAt: new Area(860, 600, 200, 60))],
+        [new("scroll >", new Area(1856, 305, 60, 648), Obc: new ObcPress(0x13, 3), Wheel: -3, WheelAt: new Area(860, 430, 200, 60)),
+         new("< scroll", new Area(4, 305, 60, 648), Obc: new ObcPress(0x12, 3), Wheel: +3, WheelAt: new Area(860, 430, 200, 60))],
         Back: BackArrow,
         Dynamic: WorkoutCards,
         Legend: new(960, 1016));           // under the cards
@@ -319,7 +325,7 @@ public static class MenuScreens
     /// <summary>An event: Participate (the main button) or Watch.</summary>
     public static readonly MenuScreen EventDetail = new("event",
         [P(30, 30, 0x3B4254), P(1703, 1000, 0x374350), P(1368, 1000, 0xFFFFFF), P(650, 150, 0x3A5AD5)],
-        [T("Participate", 1545, 970, 318, 80)],
+        [T("Participate", 1545, 970, 318, 80) with { Confirm = true }],   // it joins the event: a second press
         Back: BackArrow,
         Main: T("Participate", 1545, 970, 318, 80),
         Legend: new(1920, 640, Column: true)); // the right edge of the map, under the compass
@@ -420,24 +426,42 @@ public static class MenuScreens
     static IReadOnlyList<MenuTarget> CalendarCards(ProbeReader r)
     {
         int[] colX = [60, 287, 513, 740, 966, 1193, 1419]; // left edges of the day cells
-        int[] rowY = [344, 549, 755, 960];                   // top edges of the full-week rows
-        var cards = new List<MenuTarget>();
-        foreach (int y in rowY)
-            for (int c = 0; c < colX.Length; c++)
+        var cards = new List<(int Row, int Col, Area Area)>();
+        for (int c = 0; c < colX.Length; c++)
+        {
+            // down the column of the card icons: the top edge of a dark (today: blue) icon with white card just above it;
+            // the rows move with the month arrows, so they are found, not assumed
+            int x = colX[c] + 34;
+            for (int y = 220; y < Height - 24; y += 2)
             {
-                if (y + 176 > Height) continue;
-                // the card's icon: a dark square (white bars inside) whose top left corner is 34, 86 px into the cell
-                int rgb = r.Rgb(colX[c] + 34, y + 86, 1);
-                int red = (rgb >> 16) & 0xFF, green = (rgb >> 8) & 0xFF, blue = rgb & 0xFF;
-                bool dark = Math.Max(red, Math.Max(green, blue)) <= 110;
-                bool todays = red <= 110 && green <= 130 && blue >= 170;
-                if (!dark && !todays) continue;
-                // ...on a white card (just above the icon)
-                int card = r.Rgb(colX[c] + 34, y + 72, 1);
-                if (Math.Min((card >> 16) & 0xFF, Math.Min((card >> 8) & 0xFF, card & 0xFF)) < 200) continue;
-                cards.Add(new MenuTarget($"day {c + 1} of row {Array.IndexOf(rowY, y) + 1}", new Area(colX[c] + 19, y + 63, 178, 113)));
+                if (!Icon(r.Rgb(x, y, 1))) continue;
+                // the card is pure white above it (the day cell around is ~245: a dark day number there is no card)
+                if (!White(r.Rgb(x, y - 14, 1), 250)) continue;
+                // a ~26 px square on the card: white left of it, its solid left margin goes down, white under it (not
+                // the top edge of today's blue cell, nor the blue strip under today's card)
+                if (!White(r.Rgb(x - 8, y + 12, 1), 240) || !Icon(r.Rgb(x - 2, y + 20, 0))) continue;
+                if (y + 34 < Height && !White(r.Rgb(x, y + 32, 1), 240)) continue;
+                int top = y;
+                while (top > y - 3 && Icon(r.Rgb(x, top - 1, 0))) top--;          // the exact top edge
+                // the icon's top is 84 px into the cell, the card's 63; a card cut off by the bottom edge is pressed in
+                // the part that shows (this week sits there after the month arrows)
+                int cardTop = top - 21;
+                cards.Add((top, c, new Area(colX[c] + 19, cardTop, 178, Math.Min(113, Height - 4 - cardTop))));
+                y += 150;   // the next card is at least a row further down
             }
-        return cards;
+        }
+        static bool White(int rgb, int min) => Math.Min((rgb >> 16) & 0xFF, Math.Min((rgb >> 8) & 0xFF, rgb & 0xFF)) >= min;
+        static bool Icon(int rgb)
+        {
+            int red = (rgb >> 16) & 0xFF, green = (rgb >> 8) & 0xFF, blue = rgb & 0xFF;
+            return Math.Max(red, Math.Max(green, blue)) <= 110 || (red <= 110 && green <= 130 && blue >= 170);   // dark, or today's blue
+        }
+        // named by row (top to bottom) and day of the week
+        var rows = cards.Select(k => k.Row).Distinct().OrderBy(y => y).ToList();
+        var merged = new List<int>();
+        foreach (int y in rows) if (merged.Count == 0 || y - merged[^1] > 60) merged.Add(y);
+        int RowOf(int y) => merged.FindLastIndex(m => m <= y + 60) + 1;
+        return [.. cards.OrderBy(k => k.Row).ThenBy(k => k.Col).Select(k => new MenuTarget($"day {k.Col + 1} of row {RowOf(k.Row)}", k.Area))];
     }
 
     /// <summary>Visible workout cards: white boxes in the two rows of the grid (partly hidden ones count when at least 200 px show).</summary>
@@ -483,8 +507,9 @@ public static class MenuScreens
             if (x - start >= 200) list.Add(new MenuTarget($"world {list.Count + 1}", new Area(start, 200, x - start, 600)));
             start = -1;
         }
-        list.Add(new MenuTarget("scroll >", new Area(1860, 200, 56, 600), Wheel: +3, WheelAt: new Area(860, 420, 200, 60)));
-        list.Add(new MenuTarget("< scroll", new Area(4, 200, 56, 600), Wheel: -3, WheelAt: new Area(860, 420, 200, 60)));
+        // wheel down moves the carousel on to the right (seen live)
+        list.Add(new MenuTarget("scroll >", new Area(1860, 200, 56, 600), Wheel: -3, WheelAt: new Area(860, 420, 200, 60)));
+        list.Add(new MenuTarget("< scroll", new Area(4, 200, 56, 600), Wheel: +3, WheelAt: new Area(860, 420, 200, 60)));
         return list;
     }
 
