@@ -225,6 +225,63 @@ public class MenuTests
     }
 
     [Fact]
+    public void ProfileCardsAreFoundWhereverTheyAre()
+    {
+        // two profiles and the "+" card, centred as a group (the places are made up: only one profile was seen)
+        var screen = new FakeScreen(MenuScreens.SelectProfile);
+        screen.Fill(423, 592, 250, 40, 0x3C5CD7);       // Level bars
+        screen.Fill(600, 600, 40, 20, 0xFFFFFF);        // "13" on the first bar
+        screen.Fill(835, 592, 250, 40, 0x3C5CD7);
+        screen.Fill(1250, 466, 84, 84, 0x3B4350);       // the "+" circle
+        var (nav, pointer, _) = Make(screen);
+        var s = nav.Recognize()!;
+        Assert.Equal(["profile 1", "profile 2", "add profile", "close MyWhoosh"], s.Targets.Select(t => t.Name));
+        Assert.Equal(547, s.Targets[0].Area.Cx);
+        nav.Handle(MenuKey.Main);                       // Y enters the first profile, where it was found
+        Assert.Equal((547, 498), pointer.Clicks.Single());
+        nav.Handle(MenuKey.Right);
+        nav.Handle(MenuKey.Right);
+        Assert.Equal("add profile", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal((1291, 498), pointer.Clicks[^1]);
+        // nothing found: the one-profile layout
+        var (plain, _, _) = Make(new FakeScreen(MenuScreens.SelectProfile));
+        Assert.Equal(763, plain.Recognize()!.Targets.First(t => t.Name == "profile 1").Area.Cx);
+    }
+
+    [Fact]
+    public void TheRideHudMeansTheRidingView()
+    {
+        // the world behind the HUD looked like a milestone (its probes matched): the Menu button says it is the ride
+        var screen = new FakeScreen(MenuScreens.Milestone);
+        foreach (var p in MenuScreens.Ride.Probes) screen.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
+        var (nav, pointer, _) = Make(screen);
+        Assert.Equal("ride", nav.Recognize()?.Screen.Name);
+        nav.Handle(MenuKey.Back);
+        Assert.Empty(pointer.Clicks);                   // not Claim Rewards in the middle of the ride
+    }
+
+    [Fact]
+    public void LoginFieldsAreOnlyClicked()
+    {
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Login));
+        var s = nav.Recognize()!;
+        Assert.Equal("Email", s.Current!.Name);
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("Password", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Right);
+        Assert.Equal("show password", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Left);
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("Remember Me", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("Login", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal((551, 598), pointer.Clicks.Single());
+        Assert.Contains(ScreenGraph.Edges, e => e.Matches("select profile", "add profile") && e.To.Contains("login"));
+    }
+
+    [Fact]
     public void ScreensWithMyWhooshFocusUseOpenBikeControlButtons()
     {
         var (nav, pointer, obc) = Make(new FakeScreen(MenuScreens.Worlds));
@@ -446,7 +503,9 @@ public class MenuTests
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
-            ["50-select-profile"] = "select profile", ["86-no-device-found"] = "no device found",
+            ["50-select-profile"] = "select profile", ["51-login"] = "login", ["86-no-device-found"] = "no device found",
+            // dark night frames where the old milestone probes matched three of four (the white stats bar)
+            ["ride-night-1"] = "ride", ["ride-night-2"] = "ride", ["ride-night-3"] = "ride", ["ride-night-4"] = "ride",
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
             ["93-events"] = "events", ["96-events-scrolled"] = "events", ["94-event-detail"] = "event", ["98-garage"] = "garage",
         };
@@ -466,6 +525,14 @@ public class MenuTests
             Assert.True(screen == s?.Screen.Name, $"{name}: expected {screen ?? "none"}, got {s?.Screen.Name ?? "none"}");
             if (name is "22-calendar" or "22b-calendar-wednesday") Assert.Equal(4 + 2, s!.Targets.Count); // cards on the 25th (today's on Wednesday), 26th, 28th, 29th + month arrows
             if (name == "32-cadence-tap") Assert.Single(s!.Targets);    // one device found: one Pair button
+            if (name == "50-select-profile")
+            {
+                Assert.Equal(["profile 1", "add profile", "close MyWhoosh"], s!.Targets.Select(t => t.Name));
+                Assert.InRange(s.Targets[0].Area.Cx, 755, 771);        // the card at 586..941
+                Assert.InRange(s.Targets[1].Area.Cx, 1160, 1176);      // the "+" at 1168
+            }
+            if (name.StartsWith("ride-night"))                       // the milestone probes alone tell it apart too
+                Assert.False(MenuScreens.Milestone.Probes.All(p => new ProbeReader(FakeScreen.FromFile(file)).Matches(p, MenuScreens.Tolerance)), name);
             if (name == "18-all-workouts") Assert.Equal(6 + 2, s!.Targets.Count); // 3 x 2 whole cards (the 4th column shows too little) + scroll items
             if (name == "22-calendar") Assert.Contains(s!.Targets, t => t.Name.StartsWith("next month"));
             if (name == "93-events") Assert.Equal(4, s!.Targets.Count(t => t.Name.StartsWith("event ")));

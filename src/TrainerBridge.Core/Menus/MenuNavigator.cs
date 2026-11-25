@@ -148,7 +148,11 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             var r = new ProbeReader(screen);
             MenuState? state = null;
             MenuScreen? chosen = null;
-            foreach (var m in MenuScreens.All)
+            // the riding view's HUD (the Menu button and the icons next to it) shows on no menu: whatever else seems to
+            // match then is the world behind the HUD (a milestone "seen" there drew frames over it). The ride itself goes
+            // on behind the pause menu and the other menus of a ride too; those hide the Menu button and are not affected
+            IReadOnlyList<MenuScreen> all = MenuScreens.Ride.Probes.All(p => r.Matches(p, MenuScreens.Tolerance)) ? [MenuScreens.Ride] : MenuScreens.All;
+            foreach (var m in all)
             {
                 if (!m.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
                 chosen ??= m;
@@ -165,6 +169,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (s.Obc is not null && s.WithoutObc is { } mouse && !ObcOn) s = s with { Obc = null, Dynamic = mouse };
                 // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
                 IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. Steady(s.Name, s.Dynamic(r)), .. s.Targets];
+                // a main button among the found items (the first profile card) is pressed where it was found
+                if (s.Main is { } fixedMain && targets.FirstOrDefault(t => t.Name == fixedMain.Name) is { } found && found != fixedMain)
+                    s = s with { Main = found };
                 if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
                 int i = _index.GetValueOrDefault(s.Name);
                 if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
@@ -556,7 +563,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     static readonly TimeSpan LostPress = TimeSpan.FromSeconds(2.5);
     /// <summary>Screens where a second press could undo or confirm something: never pressed again by itself.</summary>
     static readonly HashSet<string> NoRetry = ["devices", "devices (ride)", "available devices", "no device found", "yes / no",
-        "settings", "settings: equipment", "select profile"];
+        "settings", "settings: equipment", "select profile", "login"];
 
     void Pressed(string screen, Area a) { _lastPress = (screen, a.Cx, a.Cy); _retried = false; }
 

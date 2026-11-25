@@ -35,8 +35,12 @@ public static class ScreenGraph
     public static readonly IReadOnlyList<ScreenEdge> Edges =
     [
         // start: profile, devices
-        new("select profile", "profile", ["devices", "home"]),
+        new("select profile", "profile *", ["devices", "home", "login"]),
+        new("select profile", "add profile", ["login"]),
         new("select profile", "close MyWhoosh", [Closed]),
+        new("login", "Email|Password|show password|Remember Me", ["login"]),
+        new("login", "Login", ["devices", "home", "login"], Slow: true),   // a wrong password stays here
+        new("login", "back", ["select profile"]),
         new("devices", "Next", ["home"]),
         new("devices", "OpenBikeControl icon", ["yes / no"]),
         new("devices", "auto setup", ["devices", "yes / no", "available devices", "no device found"]),

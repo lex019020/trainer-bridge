@@ -355,7 +355,15 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
    - Device connection: tiles Trainer, Secondary Power, Heart Rate, Cadence, speed/control, Virtual
      Steering; a click on a tile searches for/disconnects a device → "Available Devices" with rows and Pair.
    - After MyWhoosh starts — "Select Profile": a profile card, the power button at the top right. The power button
-     (both here and in the settings) closes MyWhoosh at once, without asking.
+     (both here and in the settings) closes MyWhoosh at once, without asking. The dashed card with a "+" beside the
+     profile opens "Login" (2026-11-25: someone else signed in with their account): Email, Password with an eye,
+     Remember Me, Forgot password?, Login (grey until the fields are filled), Create an account, the back arrow. The
+     cards are centred as a group, so with more profiles they move: found by the Level bar and the "+" circle.
+   - 2026-11-25, a night ride: "Milestone" was recognised in the ride 36 times in 7 minutes (frames and the gear window
+     flickering): two of its probes sat on the title, white like the ride's stats bar, the others on dark road. Now
+     two more probes on the dimmed background beside the title, and the riding view's Menu button wins over any menu.
+     The ride itself (MyWhoosh sending grade or power) also goes on behind the pause menu: "ride" as a screen is only
+     the riding view.
    - Done (2026-11-24): `Core/Menus` — screens by colors at probe points (18 screens, checked on screenshots),
      "+"/B — items, A — press, Y — the main button, Z — back, hold Y during a ride — pause menu, closing MyWhoosh
      with a double A; a frame and button circles with a legend at the bottom (the hints window is excluded from screenshots);

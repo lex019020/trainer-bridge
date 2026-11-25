@@ -76,7 +76,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
    (`junction [straight] right: clicked Right … -> chosen`). Tile detection is tuned for a 1920×1080 screen.
    With no tiles, Z and A, while held, move the rider sideways on the road (OpenBikeControl buttons 0x18/0x19). To
    enable this, once: MyWhoosh's connection screen → the OpenBikeControl icon at the top right → Yes.
-7. **MyWhoosh menus from the Click.** When a MyWhoosh menu is on screen (profile selection, devices, the home screen,
+7. **MyWhoosh menus from the Click.** When a MyWhoosh menu is on screen (profile selection and login, devices, the home screen,
    worlds and routes, workouts, categories and the workout card, the calendar and a day in it, events and an event,
    the garage, settings, pause, the ride summary, "yes / no" questions), the Click buttons control it:
    - Y / Z / A / B — the frame up / left / right / down, to the nearest item in that direction (the letters on the
@@ -107,6 +107,11 @@ gears will work, but the load may differ from the calculated one; you can adjust
    are not connected yet, and returns to the pause menu. After a ride is uploaded, "+" closes the reward window.
    Closing MyWhoosh from settings takes **two different buttons**: hold Z, then A (any other button or 4 s cancels);
    on the profile selection screen, "+" twice. MyWhoosh closes immediately, without asking, so the bridge asks itself.
+   The profile selection screen has every profile card and the dashed "+" card (another account), found wherever they
+   are; "+" on it opens MyWhoosh's login, where the frame moves over Email, Password, the eye, Remember Me, Login and
+   the rest: "+" on a field only clicks into it, the keyboard types the text (the bridge never types anything there).
+   While the riding view's HUD shows (the Menu button at the bottom left), the screen is the ride whatever else seems
+   to match, so the world behind the HUD is never taken for a menu.
    Logout and Reset H/W are left out of the navigation. Screens are recognized by colors at check points (captured at
    1920×1080, MyWhoosh 6.3); if a screen is not recognized (MyBunch, Arcade, etc.), the buttons work as in a ride.
    **The screen graph** (`ScreenGraph.cs`): the bridge knows where each item leads, remembers where it has been, and

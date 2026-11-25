@@ -160,8 +160,11 @@ public static class MenuScreens
     /// "Milestone Reached" (a streak of days and the like) after the ride reward: a badge and the rewards on the dimmed home
     /// screen, one button. Probes on the fixed title, the button's text and the dark around, not on the badge.
     /// </summary>
+    // the title is white where the ride's white stats bar is: the dark (dimmed) background either side of the title
+    // tells them apart (in the ride those two points are on the bar)
     public static readonly MenuScreen Milestone = new("milestone",
-        [P(820, 103, 0xFEFEFE), P(960, 103, 0xE9E8E8), P(900, 974, 0x78797B), P(30, 500, 0x353638)],
+        [P(820, 103, 0xFEFEFE), P(960, 103, 0xE9E8E8), P(720, 112, 0x353638), P(1200, 112, 0x353638), P(900, 974, 0x78797B),
+         P(30, 500, 0x353638)],
         [T("Claim Rewards", 843, 948, 234, 52)],
         Back: T("Claim Rewards", 843, 948, 234, 52),
         Main: T("Claim Rewards", 843, 948, 234, 52),
@@ -365,12 +368,31 @@ public static class MenuScreens
         Back: T("Skip", 1248, 940, 279, 80),
         Legend: new(800, 980));            // left of Skip / Re-Scan
 
-    /// <summary>After MyWhoosh starts: the profile card (Y enters it) and the power button.</summary>
+    /// <summary>
+    /// After MyWhoosh starts: the profile cards (Y enters the first), the dashed card with a "+" (another account: the
+    /// login screen) and the power button. The cards are found on the screen (<see cref="ProfileCards"/>): their number
+    /// and place change with the profiles, so the probes are the header and the background only.
+    /// </summary>
     public static readonly MenuScreen SelectProfile = new("select profile",
-        [P(82, 65, 0x6A737E), P(1523, 64, 0xBCBEC1), P(660, 612, 0x3B5BD5), P(1732, 64, 0xD1D4D7)],
-        [T("profile", 586, 217, 355, 563), T("close MyWhoosh", 1485, 27, 78, 78, confirm: true)],
-        Main: T("profile", 586, 217, 355, 563),
+        [P(82, 65, 0x6A737E), P(1523, 64, 0xBCBEC1), P(300, 500, 0xF3F4F6), P(1732, 64, 0xD1D4D7)],
+        [T("close MyWhoosh", 1485, 27, 78, 78, confirm: true)],
+        Main: T("profile 1", 586, 217, 355, 563),
+        Dynamic: ProfileCards,
         Legend: new(960, 895));            // between the profile card and "Tap to enter your profile"
+
+    /// <summary>
+    /// MyWhoosh's login (the "+" card on the profile screen, or a profile whose sign-in ran out): the fields are only
+    /// clicked, so the keyboard types into them; Login is the main button. Nothing on it is pressed twice by itself.
+    /// The probes avoid the Login button (it turns blue once the fields are filled) and the fields' text.
+    /// </summary>
+    public static readonly MenuScreen Login = new("login",
+        [P(30, 30, 0x1D2530), P(100, 400, 0xF6F6F6), P(880, 806, 0x3C5CD7), P(1000, 150, 0xF6F6F6), P(880, 248, 0xFFFFFF)],
+        [T("Email", 200, 214, 700, 70), T("Password", 200, 306, 610, 70), T("show password", 810, 306, 90, 70),
+         T("Remember Me", 196, 495, 220, 40), T("Forgot password?", 690, 497, 215, 36), T("Login", 201, 558, 700, 80),
+         T("Create an account", 201, 766, 700, 80)],
+        Back: BackArrow,
+        Main: T("Login", 201, 558, 700, 80),
+        Legend: new(550, 950));            // under Create an account
 
     /// <summary>
     /// Device Connection. The tiles depend on what is connected (with a power source: trainer, secondary power, heart
@@ -429,7 +451,7 @@ public static class MenuScreens
     [
         Discard, WorkoutSummary, Summary, SummarySecondary, RideReward, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
-        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, DevicesInRide, Home, Ride,
+        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];
 
     /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell, a blue one on today's (4 full weeks are visible).</summary>
@@ -498,6 +520,49 @@ public static class MenuScreens
     /// The world carousel without OpenBikeControl: the cards (columns with white in the band of the name and the route
     /// count, under the picture), at least 200 px of them on screen, then the wheel to scroll it.
     /// </summary>
+    /// <summary>
+    /// The profile screen's cards, left to right: each profile card by its blue Level bar (y 592–631; the row crosses
+    /// "Level" and the number, so short gaps are bridged), the "+" card by its dark circle (y 466–550). The cards are
+    /// centred as a group, so their places depend on how many there are. Nothing found: the one-profile layout.
+    /// </summary>
+    static IReadOnlyList<MenuTarget> ProfileCards(ProbeReader r)
+    {
+        static bool Blue(int c) => Math.Abs(((c >> 16) & 0xFF) - 0x3C) <= 40 && Math.Abs(((c >> 8) & 0xFF) - 0x5C) <= 40
+                                   && Math.Abs((c & 0xFF) - 0xD7) <= 40;
+        static bool Dark(int c) => Math.Max((c >> 16) & 0xFF, Math.Max((c >> 8) & 0xFF, c & 0xFF)) <= 0x60;
+        var cards = new List<(int Cx, bool Add)>();
+        foreach (var (cx, w) in Runs(r.Row(612, 0, Width), Blue, gap: 70)) if (w >= 200) cards.Add((cx, false));
+        foreach (var (cx, w) in Runs(r.Row(490, 0, Width), Dark, gap: 12)) if (w is >= 50 and <= 100) cards.Add((cx, true));
+        if (!cards.Any(c => !c.Add)) cards.Add((763, false));
+        var list = new List<MenuTarget>();
+        int n = 0;
+        foreach (var (cx, add) in cards.OrderBy(c => c.Cx))
+            list.Add(add ? new MenuTarget("add profile", new Area(cx - 170, 217, 340, 563))
+                         : new MenuTarget($"profile {++n}", new Area(cx - 177, 217, 355, 563)));
+        return list;
+    }
+
+    /// <summary>Runs of pixels along a row that pass <paramref name="test"/>, gaps up to <paramref name="gap"/> bridged: (centre, width).</summary>
+    static IEnumerable<(int Cx, int W)> Runs(int[] row, Func<int, bool> test, int gap)
+    {
+        int start = -1, last = -1;
+        for (int x = 0; x <= row.Length; x++)
+        {
+            bool hit = x < row.Length && test(row[x]);
+            if (hit)
+            {
+                if (start < 0) start = x;
+                last = x;
+                continue;
+            }
+            if (start >= 0 && (x == row.Length || x - last > gap))
+            {
+                yield return ((start + last) / 2, last - start + 1);
+                start = -1;
+            }
+        }
+    }
+
     static IReadOnlyList<MenuTarget> WorldCards(ProbeReader r)
     {
         var white = new bool[Width];
