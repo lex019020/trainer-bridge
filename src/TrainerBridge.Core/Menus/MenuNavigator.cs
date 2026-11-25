@@ -397,6 +397,20 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (ScrollItem(s, key) is { } scroll && s.Current is { } edge && !IsScroll(edge) && (next is null || next == scroll))
                 {
                     _pending = null;
+                    // the last press scrolled the same way and the list did not move: it is at its end, go on past the
+                    // scroll strip (the tabs above the event list and the garage)
+                    string look = ListLook(s);
+                    if (_lastScroll is { } ls && ls.Screen == name && ls.Item == scroll.Name && DateTime.UtcNow - ls.Utc < TimeSpan.FromSeconds(4)
+                        && ls.Look == look)
+                    {
+                        _lastScroll = null;
+                        var beyond = (s with { Index = s.Targets.ToList().IndexOf(scroll) }).Neighbor(key);
+                        if (beyond is null || IsScroll(beyond)) return $"{scroll.Name}: the list is at its end";
+                        _index[name] = s.Targets.ToList().IndexOf(beyond);
+                        _selected[name] = beyond.Name;
+                        return $"-> {beyond.Name} (the list is at its end)";
+                    }
+                    _lastScroll = (name, scroll.Name, DateTime.UtcNow, look);
                     _via = scroll.Name;
                     return $"{Act(s, scroll)} (frame stays on {edge.Name})";
                 }
@@ -458,6 +472,22 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             return $"{t.Name}: wheel {notches}";
         }
         return Click(s, t);
+    }
+
+    (string Screen, string Item, DateTime Utc, string Look)? _lastScroll;
+
+    /// <summary>A few colours over the list (the area of its items): unchanged after a scroll = the list is at its end.</summary>
+    string ListLook(MenuState s)
+    {
+        var items = s.Targets.Where(t => !IsScroll(t) && s.Screen.Back != t).Select(t => t.Area).ToList();
+        if (items.Count == 0) return "";
+        int x0 = items.Min(a => a.X), y0 = items.Min(a => a.Y), x1 = items.Max(a => a.X + a.W), y1 = items.Max(a => a.Y + a.H);
+        var r = new ProbeReader(screen);
+        var sb = new System.Text.StringBuilder();
+        for (int i = 1; i <= 5; i++)
+            for (int j = 1; j <= 5; j++)
+                sb.Append((r.Rgb(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * j / 6, 2) >> 4) & 0x0F0F0F).Append(',');   // coarse: a little noise is the same
+        return sb.ToString();
     }
 
     /// <summary>The screen's scroll item for a direction ("scroll &gt;", "&lt; scroll", "scroll down", "scroll up"), or null.</summary>

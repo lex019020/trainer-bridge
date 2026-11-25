@@ -235,6 +235,13 @@ public static class MenuScreens
     /// it; MyWhoosh scrolls it to follow its own (invisible) focus, so the scroll items press OpenBikeControl left/right.
     /// The visible cards are found on the screen (<see cref="WorkoutCards"/>).
     /// </summary>
+    /// <summary>Favorite Workouts with none marked: the list header without search and "No Workouts Added Here".</summary>
+    public static readonly MenuScreen FavoritesEmpty = new("favorites (empty)",
+        [P(30, 30, 0x3B4254), P(700, 600, 0x3B4254), P(1100, 630, 0xBCC5CB), P(90, 180, 0xBABCC0)],
+        [],
+        Back: BackArrow,
+        Legend: new(960, 1050));
+
     public static readonly MenuScreen WorkoutList = new("workout list",
         [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF), P(1515, 172, 0x9C9BA5)],
         // the wheel only while OpenBikeControl is off
@@ -254,7 +261,7 @@ public static class MenuScreens
 
     public static readonly MenuScreen Workouts = new("workouts",
         [P(30, 30, 0x3B4254), P(300, 400, 0xFEC91A), P(745, 600, 0xFCFCFB), P(1605, 600, 0x535854)],
-        [T("ALL Workouts", 968, 593, 412, 377), T("Categories", 108, 593, 413, 377)],
+        [T("ALL Workouts", 968, 593, 412, 377), T("Categories", 108, 593, 413, 377), T("Favorite Workouts", 108, 198, 413, 378)],
         Back: BackArrow,
         Main: T("ALL Workouts", 968, 593, 412, 377),
         Legend: new(930, 62));             // the free strip above the cards
@@ -417,7 +424,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Discard, WorkoutSummary, Summary, SummarySecondary, RideReward, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
+        Discard, WorkoutSummary, Summary, SummarySecondary, RideReward, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];

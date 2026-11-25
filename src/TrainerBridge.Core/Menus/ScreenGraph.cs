@@ -68,6 +68,8 @@ public static class ScreenGraph
         new("workouts", "back", ["home"]),
         new("workouts", "ALL Workouts", ["workout list"]),
         new("workouts", "Categories", ["workout categories"]),
+        new("workouts", "Favorite Workouts", ["favorites (empty)", "workout list"]),
+        new("favorites (empty)", "back", ["workouts"]),
         new("workout categories", "back", ["workouts"]),
         new("workout categories", "*", ["workout list"]),
         new("workout list", "back", ["workouts", "workout categories"]),

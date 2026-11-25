@@ -336,13 +336,16 @@ public class MenuTests
         Assert.Equal("card 3", nav.Last!.Current!.Name);
         Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));   // the last card: A scrolls on
         Assert.Equal(new byte[] { 0x13, 0x13, 0x13 }, obc);
+        screen.Fill(1137, 400, 500, 100, 0xF0A000);                           // MyWhoosh scrolled: other cards
         nav.Handle(MenuKey.Right);                                            // and again
+        Assert.Equal(6, obc.Count);
+        Assert.Contains("at its end", nav.Handle(MenuKey.Right));             // nothing moved: the end of the list
         Assert.Equal(6, obc.Count);
         Assert.Equal("card 3", nav.Recognize()!.Current!.Name);
         nav.Handle(MenuKey.Left);
         Assert.Equal("card 2", nav.Last!.Current!.Name);                      // inside the list the frame moves as before
         nav.Handle(MenuKey.Left);
-        Assert.Contains("frame stays on card 1", nav.Handle(MenuKey.Left));   // the first card: Z scrolls back
+        Assert.Contains("frame stays on card 1", nav.Handle(MenuKey.Left));   // the first card: Z scrolls back (a new direction)
         Assert.Equal(0x12, obc[^1]);
         Assert.Empty(pointer.Clicks);
 
@@ -360,6 +363,16 @@ public class MenuTests
         nav.Handle(MenuKey.Up);
         Assert.Contains("frame stays on route 1", nav.Handle(MenuKey.Up));
         Assert.Equal("wheel 374,630 4", pointer.Other[^1]);
+
+        // the event list: at its top, a second press up goes on past the scroll strip to the tabs above
+        var events = new FakeScreen(MenuScreens.Events);
+        (nav, pointer, _) = Make(events);
+        var tabs = nav.Recognize()!.Targets;
+        if (tabs.Any(x => x.Name == "scroll up") && tabs.Any(x => x.Name.StartsWith("event ")))
+        {
+            Assert.Contains("frame stays on", nav.Handle(MenuKey.Up));
+            Assert.StartsWith("-> ", nav.Handle(MenuKey.Up));
+        }
     }
 
     [Fact]
@@ -428,7 +441,7 @@ public class MenuTests
         var expected = new Dictionary<string, string?>
         {
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
-            ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["16c-milestone"] = "milestone", ["16e-streak-intro-1"] = "streak intro", ["16f-streak-intro-2"] = "streak intro", ["16g-my-streak"] = "my streak", ["16d-ride-reward-claimed"] = "ride reward", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
+            ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["18b-favorites-empty"] = "favorites (empty)", ["16c-milestone"] = "milestone", ["16e-streak-intro-1"] = "streak intro", ["16f-streak-intro-2"] = "streak intro", ["16g-my-streak"] = "my streak", ["16d-ride-reward-claimed"] = "ride reward", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
