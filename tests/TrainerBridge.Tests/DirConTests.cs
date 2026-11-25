@@ -42,6 +42,7 @@ public class DirConTests
                 new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate)
                 {
                     OnWrite = d => { written = d; return new WriteResult(DirConRc.Success, Ftms.Response(d[0], FtmsResult.Success)); },
+                    NotifyAlways = true,
                 }),
         };
         await using var server = new DirConServer(services, 0, IPAddress.Loopback);
@@ -76,10 +77,17 @@ public class DirConTests
         Assert.Equal(DirConMsg.Notification, first.Id);
         Assert.Equal(Uuids.IndoorBikeData, DirConPacket.Uuid(first.Payload));
 
-        // Control point write before enabling indications: write response only
+        // Control point write without enabling indications (MyWhoosh): the write response, then the reply indicated anyway
         var w1 = await Ask(DirConMsg.Write, 5, DirConPacket.Concat(DirConPacket.Uuid(Uuids.FtmsControlPoint), Ftms.RequestControl()));
         Assert.Equal(DirConRc.Success, w1.Rc);
         Assert.Equal(16, w1.Payload.Length);
+        var granted = await reader.NextAsync();
+        Assert.Equal(DirConMsg.Notification, granted.Id);
+        Assert.Equal(Uuids.FtmsControlPoint, DirConPacket.Uuid(granted.Payload));
+        Assert.Equal(new byte[] { 0x80, 0x00, 0x01 }, granted.Payload[16..]);
+        // ...and the engine's repeat of the last reply reaches it too
+        server.Notify(Uuids.FtmsControlPoint, [0x80, 0x00, 0x01]);
+        Assert.Equal(new byte[] { 0x80, 0x00, 0x01 }, (await reader.NextAsync()).Payload[16..]);
 
         await Ask(DirConMsg.EnableNotifications, 6, DirConPacket.Concat(DirConPacket.Uuid(Uuids.FtmsControlPoint), [1]));
         var w2 = await Ask(DirConMsg.Write, 7, DirConPacket.Concat(DirConPacket.Uuid(Uuids.FtmsControlPoint), Ftms.SetTargetPower(180)));

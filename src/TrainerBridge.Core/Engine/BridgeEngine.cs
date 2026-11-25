@@ -49,6 +49,12 @@ public sealed class BridgeEngine : IAsyncDisposable
     double _cadence;
     byte[]? _lastCpWrite;
     DateTime _lastCpLog;
+    /// <summary>The last Control Point reply, repeated each second as an indication.</summary>
+    byte[]? _lastCpReply;
+    /// <summary>The last ERG target from MyWhoosh (it repeats it every 5 s while ERG is on).</summary>
+    DateTime _lastErgUtc;
+    /// <summary>No ERG target for this long: MyWhoosh switched ERG off (it says nothing else with Gradient off), back to gears.</summary>
+    static readonly TimeSpan ErgStale = TimeSpan.FromSeconds(20);
     readonly DateTime _started = DateTime.UtcNow;
 
     public BridgeEngine(BridgeConfig cfg, IPlatform platform)
@@ -188,7 +194,10 @@ public sealed class BridgeEngine : IAsyncDisposable
             new VirtualCharacteristic(Uuids.TrainingStatus, DirConProps.Read) { OnRead = () => [0x00, 0x01] },
             new VirtualCharacteristic(Uuids.SupportedResistanceRange, DirConProps.Read) { OnRead = () => Ftms.Range(0, 100, 1) },
             new VirtualCharacteristic(Uuids.SupportedPowerRange, DirConProps.Read) { OnRead = () => Ftms.Range(0, (short)_cfg.MaxPowerW, 1) },
-            new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate) { OnWrite = OnControlPoint },
+            // the reply also as an indication, to every client and again each second (MyWhoosh does not subscribe, yet
+            // sends ERG targets only once it has seen control granted; qdomyos-zwift does the same)
+            new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate)
+                { OnWrite = OnControlPoint, NotifyAlways = true, Quiet = true },
             new VirtualCharacteristic(Uuids.FitnessMachineStatus, DirConProps.Notify) { Quiet = true });
         var power = new VirtualService(Uuids.CyclingPowerService,
             new VirtualCharacteristic(Uuids.CyclingPowerMeasurement, DirConProps.Notify) { Quiet = true, OnSubscribed = PowerFrame },
@@ -229,6 +238,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     break;
                 case FtmsOp.SetTargetPower when data.Length >= 3:
                     _ergTarget = BitConverter.ToInt16(data, 1);
+                    _lastErgUtc = DateTime.UtcNow;
                     SetMode(AppMode.Erg);
                     status = Ftms.StatusTargetPower(_ergTarget);
                     break;
@@ -252,7 +262,9 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
         if (status is { } st && _dircon is { } dc)
             _ = Task.Delay(50).ContinueWith(_ => dc.Notify(Uuids.FitnessMachineStatus, st), TaskScheduler.Default);
-        return new WriteResult(DirConRc.Success, Ftms.Response(data[0], result));
+        var reply = Ftms.Response(data[0], result);
+        _lastCpReply = reply;
+        return new WriteResult(DirConRc.Success, reply);
     }
 
     void LogAppCommand(byte[] data)
@@ -578,7 +590,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         var sw = Stopwatch.StartNew();
-        double last = 0, dataAcc = 0, rideAcc = 0;
+        double last = 0, dataAcc = 0, rideAcc = 0, replyAcc = 0;
         while (await SafeWait(timer, ct))
         {
             double now = sw.Elapsed.TotalSeconds, dt = now - last;
@@ -589,6 +601,8 @@ public sealed class BridgeEngine : IAsyncDisposable
                 Tick(dt);
                 rideAcc += dt;
                 if (rideAcc >= 1) { rideAcc = 0; WriteRideLine(); }
+                replyAcc += dt;
+                if (replyAcc >= 1) { replyAcc = 0; if (_lastCpReply is { } reply) _dircon?.Notify(Uuids.FtmsControlPoint, reply); }
                 dataAcc += dt;
                 if (dataAcc >= 1.0 / Math.Clamp(_cfg.DataRateHz, 0.5, 4)) { dataAcc = 0; SendData(); }
             }
@@ -644,6 +658,11 @@ public sealed class BridgeEngine : IAsyncDisposable
         TrainerCommand? desired;
         {
 
+            if (_mode == AppMode.Erg && DateTime.UtcNow - _lastErgUtc > ErgStale)
+            {
+                Log.Info($"ERG: no target from MyWhoosh for {ErgStale.TotalSeconds:0} s (ERG off or paused): back to gears");
+                SetMode(AppMode.Idle);
+            }
             if (_dircon?.ClientCount == 0 && _mode != AppMode.Idle && (DateTime.UtcNow - _noClientsSince).TotalSeconds > _cfg.AppGoneSeconds)
             {
                 Log.Warn("MyWhoosh is gone: releasing the trainer");

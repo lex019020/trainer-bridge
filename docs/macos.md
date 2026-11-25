@@ -79,8 +79,10 @@ A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avaloni
 - MyWhoosh finds the bridge via Bonjour: `_wahoo-fitness-tnp._tcp`, the host name in the SRV record is the service name
   with hyphens, IPv4 only, TXT `ble-service-uuids=0x1826,0x1818`, `serial-number` digits only.
   Details are in `PLAN.md` and `Net/MdnsAdvertiser.cs`.
-- MyWhoosh does not enable indications on `2AD9`: the reply to a Control Point command has to be returned in the write
-  response (`ReplyInWriteResponse`).
+- MyWhoosh does not enable indications on `2AD9`, yet it needs the reply to a Control Point command both in the write
+  response (`ReplyInWriteResponse`) and as a `2AD9` notification, sent anyway (`NotifyAlways`; the engine repeats the
+  last reply every second, as qdomyos-zwift does). Without the notification it never takes control: no ERG targets
+  at all (and after RequestControl nothing else), only a rare reconnect of its own sometimes got it going.
 - MyWhoosh sends grades (`SetSimulation`) only while the avatar is moving, and not at all if Gradient is off.
 - Steering and buttons go through OpenBikeControl (`_openbikecontrol._tcp`); in every MyWhoosh session you have to
   press the OpenBikeControl icon → Yes once.

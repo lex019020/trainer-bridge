@@ -6,7 +6,7 @@ namespace TrainerBridge.Core.DirCon;
 
 /// <summary>
 /// DirCon TCP server for the virtual device. Several clients may connect; each one gets notifications only for the
-/// characteristics it enabled (MyWhoosh needs that).
+/// characteristics it enabled, except those marked <see cref="VirtualCharacteristic.NotifyAlways"/> (the Control Point).
 /// </summary>
 public sealed class DirConServer : IAsyncDisposable
 {
@@ -64,11 +64,12 @@ public sealed class DirConServer : IAsyncDisposable
         }
     }
 
-    /// <summary>Sends a notification to every client that enabled it.</summary>
+    /// <summary>Sends a notification to every client that enabled it (to every client for a NotifyAlways one).</summary>
     public void Notify(Guid uuid, byte[] value)
     {
+        bool always = _chars.GetValueOrDefault(uuid)?.NotifyAlways == true;
         foreach (var s in _sessions.Values)
-            if (s.IsSubscribed(uuid)) s.SendNotification(uuid, value);
+            if (always || s.IsSubscribed(uuid)) s.SendNotification(uuid, value);
     }
 
     public bool AnySubscribed(Guid uuid) => _sessions.Values.Any(s => s.IsSubscribed(uuid));
@@ -174,7 +175,7 @@ public sealed class DirConServer : IAsyncDisposable
                     var payload = _srv.ReplyInWriteResponse && r.Indication is { } ind
                         ? DirConPacket.Concat(DirConPacket.Uuid(cu), ind) : DirConPacket.Uuid(cu);
                     await Reply(p, r.Rc, payload);
-                    if (r.Indication is { } indication && IsSubscribed(cu)) await SendNotificationAsync(cu, indication);
+                    if (r.Indication is { } indication && (IsSubscribed(cu) || c.NotifyAlways)) await SendNotificationAsync(cu, indication);
                     _srv.Activity?.Invoke();
                     break;
                 }

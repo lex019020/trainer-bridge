@@ -226,7 +226,9 @@ Works on the laptop by the TV, checked live (details for the user — `README.md
 
 Found along the way (important for changes): the D500 drops the first connection after ~2 s; a fresh connection to a Click that
 has just woken up often fails (advertising with RSSI −127), while an open Windows session reconnects at once;
-MyWhoosh does not subscribe to 2AD9 indications and does not see synthetic keyboard presses (GameInput);
+MyWhoosh does not subscribe to 2AD9 indications, yet sends ERG targets only after the RequestControl reply arrives as a
+2AD9 notification (sent to it anyway and repeated every second; found 2026-11-25: with the reply only in the write
+response, ERG stayed silent); it does not see synthetic keyboard presses (GameInput);
 the D500 in simulation mode computes honest physics with a mass of ~75 kg.
 
 Not done / not checked:

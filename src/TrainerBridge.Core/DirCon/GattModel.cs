@@ -18,6 +18,11 @@ public sealed class VirtualCharacteristic
     public Func<byte[]?>? OnSubscribed { get; init; }
     /// <summary>Do not log each notification (periodic data).</summary>
     public bool Quiet { get; init; }
+    /// <summary>
+    /// Notifications go to every client, subscribed or not: the Control Point. MyWhoosh never enables its indications
+    /// but in ERG waits for the reply that grants control (qdomyos-zwift sends it to everyone too).
+    /// </summary>
+    public bool NotifyAlways { get; init; }
 
     public bool CanNotify => (Props & (DirConProps.Notify | DirConProps.Indicate)) != 0;
 }
