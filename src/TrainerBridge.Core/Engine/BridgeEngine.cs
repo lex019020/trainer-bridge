@@ -61,7 +61,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
         _mdns = platform.CreateMdns();
         Junctions = new JunctionChooser(platform.Screen, platform.Pointer, platform.Foreground);
-        Menus = new MenuNavigator(platform.Screen, platform.Pointer, platform.Foreground, TapObc);
+        Menus = new MenuNavigator(platform.Screen, platform.Pointer, platform.Foreground, TapObc, () => _obc?.ClientCount > 0);
         // a press led somewhere the screen graph did not expect, or to an unknown screen: keep a screenshot of it
         Menus.Snapshot = tag => Log.Info($"screenshot {Path.GetFileName(platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}");
         Watcher = new ScreenWatcher(Menus, Junctions);

@@ -109,8 +109,12 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
 /// keeps the selected item per screen, and clicks targets with the mouse (or uses MyWhoosh's own focus through
 /// OpenBikeControl buttons on the screens that show it).
 /// </summary>
-public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundApp foreground, Action<byte>? obcTap = null)
+public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundApp foreground, Action<byte>? obcTap = null,
+    Func<bool>? obcConnected = null)
 {
+    /// <summary>MyWhoosh listens to the OpenBikeControl remote (off until it is turned on on the device screen).</summary>
+    bool ObcOn => obcTap is not null && (obcConnected?.Invoke() ?? true);
+
     readonly object _gate = new();
     readonly Dictionary<string, int> _index = [];
     /// <summary>The selected item's name per screen: it keeps the frame when the items around it change (scrolling).</summary>
@@ -152,6 +156,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             }
             if (chosen is { } s)
             {
+                // MyWhoosh's own focus needs OpenBikeControl: while that is off, the screen's items are clicked instead
+                if (s.Obc is not null && s.WithoutObc is { } mouse && !ObcOn) s = s with { Obc = null, Dynamic = mouse };
                 // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
                 IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. Steady(s.Name, s.Dynamic(r)), .. s.Targets];
                 if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
@@ -386,7 +392,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 }
                 _pending = null;
                 _via = cur.Name;
-                if (cur.Obc is { } press) return Tap(press);
+                if (cur.Obc is { } press && (ObcOn || cur.Wheel is null)) return Tap(press);
                 if (cur.Slider is { } slider) return MoveSlider(s, cur, slider);
                 if (cur.Wheel is { } notches)
                 {

@@ -335,8 +335,11 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      the Speed Sensor tile "breathes" (changes size).
    - Workout: Favorite, Smart Workout Selector, Video, Workout Creator, Categories, ALL Workouts (a 4×2 grid of cards,
      scrolls sideways).
-   - Calendar (the icon on the home screen): a month, today highlighted; a click on a workout card opens a panel on the right:
-     the day with arrows ‹ (1371, 59) › (1805, 59), a card (for workouts from Intervals.icu) with Load (1724, 479).
+   - Calendar (the icon on the home screen): a month, today highlighted (its column header and cell turn blue, its
+     card's icon too: probe points only away from the day headers and the month's name); a click on a workout card opens
+     a panel on the right: the day with arrows ‹ (1371, 59) › (1805, 59), a card (for workouts from Intervals.icu) with
+     Load (1724, 479). Load leads to the world carousel (the title is the workout's name), then routes and Ride. ERG is
+     toggled in the ride's bottom menu (the ☰ button beside the emoji one).
    - Settings: tabs General, Equipment (Gradient — a slider 1257–1685 at y 249, Gear Step Size, Virtual Shifting,
      Direct Connect), Sound, Classic Trainer, Graphics, Privacy, Devices; at the bottom Reset H/W Save Data, Cancel (1389, 1005),
      Save; at the top Logout and the power button — do not include them in navigation from the Click.

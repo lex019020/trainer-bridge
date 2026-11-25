@@ -66,11 +66,11 @@ public class MenuTests
 
     sealed class Front(string name) : IForegroundApp { public string ProcessName { get; set; } = name; }
 
-    static (MenuNavigator Nav, FakePointer Pointer, List<byte> Obc) Make(FakeScreen screen, string front = "MyWhoosh")
+    static (MenuNavigator Nav, FakePointer Pointer, List<byte> Obc) Make(FakeScreen screen, string front = "MyWhoosh", Func<bool>? obcOn = null)
     {
         var pointer = new FakePointer();
         var obc = new List<byte>();
-        return (new MenuNavigator(screen, pointer, new Front(front), obc.Add), pointer, obc);
+        return (new MenuNavigator(screen, pointer, new Front(front), obc.Add, obcOn), pointer, obc);
     }
 
     [Fact]
@@ -291,6 +291,56 @@ public class MenuTests
         // after scrolling more cards show: the frame stays on "scroll >" (to press it again)
         screen.Fill(1600, 305, 250, 310, 0xFFFFFF);
         Assert.Equal("scroll >", nav.Recognize()!.Current!.Name);
+
+        // OpenBikeControl not turned on in MyWhoosh: the mouse wheel instead
+        bool on = true;
+        (nav, pointer, obc) = Make(screen, obcOn: () => on);
+        on = false;
+        nav.Recognize();
+        nav.Handle(MenuKey.Prev);
+        nav.Handle(MenuKey.Prev);
+        nav.Handle(MenuKey.Activate);
+        Assert.Empty(obc);
+        Assert.Equal(["wheel 960,630 3"], pointer.Other);
+    }
+
+    [Fact]
+    public void WithoutOpenBikeControlTheWorldsAndRoutesAreClicked()
+    {
+        // MyWhoosh moves its own focus there with OpenBikeControl buttons; it has not turned the remote on (devices
+        // set up by hand): the bridge frames the cards and clicks them
+        bool on = false;
+        var worlds = new FakeScreen(MenuScreens.Worlds);
+        foreach (var (x, w) in new[] { (99, 398), (512, 387), (919, 386), (1327, 386), (1733, 187) }) worlds.Fill(x, 686, w, 114, 0xFFFFFF);
+        var (nav, pointer, obc) = Make(worlds, obcOn: () => on);
+        var s = nav.Recognize()!;
+        Assert.Null(s.Screen.Obc);
+        Assert.Equal(["world 1", "world 2", "world 3", "world 4", "scroll >", "< scroll"], s.Targets.Select(t => t.Name)); // the cut 5th card: too little of it
+        nav.Handle(MenuKey.Right);
+        Assert.Equal("world 2", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal((512 + 387 / 2, 500), pointer.Clicks.Single());
+        Assert.Empty(obc);
+        Assert.Equal("routes", nav.Expecting?.Split(' ')[0]);
+
+        var routes = new FakeScreen(MenuScreens.Routes);
+        routes.Fill(79, 215, 590, 865, 0x3A5AD4);               // the list's blue
+        routes.Fill(79, 231, 590, 255, 0x806040);               // two route cards
+        routes.Fill(50, 501, 647, 281, 0x608040);
+        (nav, pointer, obc) = Make(routes, obcOn: () => on);
+        s = nav.Recognize()!;
+        Assert.Equal(["route 1", "route 2", "scroll down", "scroll up"], s.Targets.Select(t => t.Name));
+        nav.Handle(MenuKey.Down);
+        nav.Handle(MenuKey.Activate);                           // selects the route (its map shows)
+        Assert.Equal((79 + 295, 501 + 140), pointer.Clicks.Single());
+        nav.Handle(MenuKey.Main);                               // hold Y: Ride
+        Assert.Equal((1710, 1025), pointer.Clicks[1]);
+
+        on = true;                                              // turned on: MyWhoosh's focus again
+        s = nav.Recognize()!;
+        Assert.NotNull(s.Screen.Obc);
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal(new byte[] { 0x14 }, obc);
     }
 
     [Fact]
@@ -322,7 +372,7 @@ public class MenuTests
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
             ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["14-end-ride"] = "ride summary", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
-            ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar",
+            ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
             ["50-select-profile"] = "select profile", ["86-no-device-found"] = "no device found",
@@ -333,6 +383,13 @@ public class MenuTests
         {
             var file = Directory.GetFiles(dir, name + ".*").FirstOrDefault();
             if (file is null) continue;
+            if (name is "01-freeride" or "01b-worlds-workout" or "07-routes-select")
+            {
+                // without OpenBikeControl: the cards are found (the bridge's window covers part of the old screenshots)
+                var (mouse, _, _) = Make(FakeScreen.FromFile(file), obcOn: () => false);
+                var found = mouse.Recognize()!.Targets.Where(t => !t.Name.Contains("scroll")).ToList();
+                Assert.True(found.Count == (name == "07-routes-select" ? 3 : 4), $"{name}: {string.Join(", ", found.Select(t => $"{t.Name} {t.Area}"))}");
+            }
             var (nav, _, _) = Make(FakeScreen.FromFile(file));
             var s = nav.Recognize();
             Assert.True(screen == s?.Screen.Name, $"{name}: expected {screen ?? "none"}, got {s?.Screen.Name ?? "none"}");

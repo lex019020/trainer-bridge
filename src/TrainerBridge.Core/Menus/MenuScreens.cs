@@ -66,8 +66,12 @@ public sealed record MenuScreen(
     MenuTarget? HoldZ = null,
     MenuTarget? HoldA = null,
     MenuTarget? HoldB = null,
-    LegendPlace? Legend = null)
+    LegendPlace? Legend = null,
+    Func<ProbeReader, IReadOnlyList<MenuTarget>>? WithoutObc = null)
 {
+    // WithoutObc: on a screen with OpenBikeControl focus (Obc), the items to click instead while MyWhoosh has not
+    // turned the OpenBikeControl remote on (that is done on the device screen, once per session)
+
     /// <summary>The target a held letter clicks (holding Y: the main button), or null.</summary>
     public MenuTarget? Hold(MenuKey key) => key switch
     {
@@ -177,8 +181,9 @@ public static class MenuScreens
     /// </summary>
     public static readonly MenuScreen WorkoutList = new("workout list",
         [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF), P(1515, 172, 0x9C9BA5)],
-        [new("scroll >", new Area(1856, 305, 60, 648), Obc: new ObcPress(0x13, 3)),
-         new("< scroll", new Area(4, 305, 60, 648), Obc: new ObcPress(0x12, 3))],
+        // the wheel only while OpenBikeControl is off
+        [new("scroll >", new Area(1856, 305, 60, 648), Obc: new ObcPress(0x13, 3), Wheel: +3, WheelAt: new Area(860, 600, 200, 60)),
+         new("< scroll", new Area(4, 305, 60, 648), Obc: new ObcPress(0x12, 3), Wheel: -3, WheelAt: new Area(860, 600, 200, 60))],
         Back: BackArrow,
         Dynamic: WorkoutCards,
         Legend: new(960, 1016));           // under the cards
@@ -204,14 +209,16 @@ public static class MenuScreens
         Back: BackArrow,
         Main: T("Ride", 1530, 990, 360, 70),
         Obc: new ObcNav(Next: 0x11, Prev: 0x10, Select: 0x14),
-        Legend: new(1320, 62));            // above the route name and the map
+        Legend: new(1320, 62),             // above the route name and the map
+        WithoutObc: RouteCards);
 
     public static readonly MenuScreen Worlds = new("worlds",
         [P(30, 30, 0x3B4254), P(1000, 900, 0xA5ACB0), P(1060, 900, 0xECECEC), P(960, 960, 0xF2F3F5)],
         [],
         Back: BackArrow,
         Obc: new ObcNav(Next: 0x13, Prev: 0x12, Select: 0x14),
-        Legend: new(960, 1012));           // under Manage Worlds
+        Legend: new(960, 1012),            // under Manage Worlds
+        WithoutObc: WorldCards);
 
     public static readonly MenuScreen SettingsEquipment = new("settings: equipment",
         [P(67, 51, 0xCDD6D9), P(435, 142, 0x806E34), P(800, 1005, 0x585B48), P(1720, 1005, 0xAE993A)],
@@ -401,6 +408,61 @@ public static class MenuScreens
             }
         }
         return cards;
+    }
+
+    /// <summary>
+    /// The world carousel without OpenBikeControl: the cards (columns with white in the band of the name and the route
+    /// count, under the picture), at least 200 px of them on screen, then the wheel to scroll it.
+    /// </summary>
+    static IReadOnlyList<MenuTarget> WorldCards(ProbeReader r)
+    {
+        var white = new bool[Width];
+        for (int y = 686; y < 800; y += 3)
+        {
+            var row = r.Row(y, 0, Width);
+            for (int x = 0; x < Width; x++)
+                if (Math.Min((row[x] >> 16) & 0xFF, Math.Min((row[x] >> 8) & 0xFF, row[x] & 0xFF)) >= 249) white[x] = true;
+        }
+        var list = new List<MenuTarget>();
+        int start = -1;
+        for (int x = 0; x <= Width; x++)
+        {
+            bool w = x < Width && white[x];
+            if (w && start < 0) start = x;
+            if (w || start < 0) continue;
+            if (x - start >= 200) list.Add(new MenuTarget($"world {list.Count + 1}", new Area(start, 200, x - start, 600)));
+            start = -1;
+        }
+        list.Add(new MenuTarget("scroll >", new Area(1860, 200, 56, 600), Wheel: +3, WheelAt: new Area(860, 420, 200, 60)));
+        list.Add(new MenuTarget("< scroll", new Area(4, 200, 56, 600), Wheel: -3, WheelAt: new Area(860, 420, 200, 60)));
+        return list;
+    }
+
+    /// <summary>
+    /// A world's route list without OpenBikeControl: the cards (rows that are not the list's blue across the column;
+    /// a click selects the route and shows its map), the wheel to scroll; Ride is the main button.
+    /// </summary>
+    static IReadOnlyList<MenuTarget> RouteCards(ProbeReader r)
+    {
+        static bool Blue(int c)
+        {
+            int red = (c >> 16) & 0xFF, green = (c >> 8) & 0xFF, blue = c & 0xFF;
+            return red <= 72 && green is >= 60 and <= 100 && blue >= 165 && blue - red >= 110;
+        }
+        int[][] cols = [.. new[] { 110, 250, 374, 500, 640 }.Select(x => Column(r, x, 215, Height))];
+        var list = new List<MenuTarget>();
+        int start = -1;
+        for (int i = 0; i <= Height - 215; i++)
+        {
+            bool card = i < Height - 215 && !cols.All(c => Blue(c[i]));
+            if (card && start < 0) start = i;
+            if (card || start < 0) continue;
+            if (i - start >= 150) list.Add(new MenuTarget($"route {list.Count + 1}", new Area(79, 215 + start, 590, i - start)));
+            start = -1;
+        }
+        list.Add(new MenuTarget("scroll down", new Area(79, 1062, 590, 14), Wheel: -4, WheelAt: new Area(274, 600, 200, 60)));
+        list.Add(new MenuTarget("scroll up", new Area(79, 206, 590, 8), Wheel: +4, WheelAt: new Area(274, 600, 200, 60)));
+        return list;
     }
 
     /// <summary>Runs of "card" pixels down a column (min length), as (top, height).</summary>

@@ -58,10 +58,11 @@ public static class ScreenGraph
 
         // free ride
         new("worlds", "back", ["home"]),
-        new("worlds", "select", ["routes"]),
+        new("worlds", "select|world *", ["routes"]),
+        new("worlds", "scroll >|< scroll", ["worlds"]),
         new("routes", "back", ["worlds"]),
         new("routes", "Ride", ["ride"], Slow: true),
-        new("routes", "select", ["routes"]),
+        new("routes", "select|route *|scroll down|scroll up", ["routes"]),
 
         // workouts
         new("workouts", "back", ["home"]),
@@ -82,7 +83,7 @@ public static class ScreenGraph
         new("calendar", "*", ["calendar day"]),
         new("calendar day", "back", ["calendar"]),
         new("calendar day", "next day|previous day", ["calendar day"]),
-        new("calendar day", "Load", ["ride"], Slow: true),
+        new("calendar day", "Load", ["worlds", "ride"], Slow: true), // a planned workout: its world first
 
         // settings
         new("settings", "Equipment", ["settings: equipment"]),
