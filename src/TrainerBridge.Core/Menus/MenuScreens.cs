@@ -118,6 +118,18 @@ public static class MenuScreens
         Back: T("No", 1237, 777, 286, 80),
         Legend: new(830, 817));            // left of No / Yes, past "Are you sure?"
 
+    /// <summary>
+    /// A workout's result, over the ride when the workout ends: the workout's name, distance, power, TSS, three tabs and a
+    /// close cross. Probes away from the name and the active tab: the sheet icon, the cross, white between the rows.
+    /// </summary>
+    public static readonly MenuScreen WorkoutSummary = new("workout summary",
+        [P(72, 150, 0x414954), P(50, 150, 0xCED5D8), P(1840, 150, 0x494D58), P(960, 300, 0xFFFFFF)],
+        [T("Power Distribution", 120, 325, 560, 60), T("HR & Power Zones", 680, 325, 560, 60), T("Intervals", 1240, 325, 560, 60),
+         T("close", 1802, 112, 76, 76)],
+        Back: T("close", 1802, 112, 76, 76),
+        Main: T("close", 1802, 112, 76, 76),
+        Legend: new(960, 1035));           // under the sheet, over the blurred ride
+
     public static readonly MenuScreen Summary = new("ride summary",
         [P(1400, 918, 0x5E5D49), P(960, 918, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
         [T("Upload", 1296, 879, 423, 78), T("Discard", 850, 879, 424, 78)],
@@ -361,7 +373,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Discard, Summary, SummarySecondary, RideReward, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
+        Discard, WorkoutSummary, Summary, SummarySecondary, RideReward, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];

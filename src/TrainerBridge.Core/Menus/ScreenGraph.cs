@@ -113,6 +113,9 @@ public static class ScreenGraph
         new("devices (ride)", "OpenBikeControl icon", ["yes / no"]),
         new("devices (ride)", "auto setup", ["devices (ride)", "yes / no", "available devices", "no device found", "paused"]),
         new("devices (ride)", Tiles, ["available devices", "no device found", "devices (ride)"]),
+        // a workout's result shows over the ride by itself when the workout ends
+        new("workout summary", "close|back", ["ride", "ride summary", "ride summary (secondary power)"]),
+        new("workout summary", "Power Distribution|HR & Power Zones|Intervals", ["workout summary"]),
         new("ride summary", "Upload", ["ride reward", "home"], Slow: true),
         new("ride summary", "Discard", ["yes / no"]),
         new("ride summary (secondary power)", "Upload", ["ride reward", "home"], Slow: true),

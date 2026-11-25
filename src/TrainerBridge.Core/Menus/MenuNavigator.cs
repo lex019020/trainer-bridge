@@ -97,7 +97,9 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
             double secondary = Math.Abs(horizontal ? t.Area.Cy - cur.Area.Cy : t.Area.Cx - cur.Area.Cx);
             // not in the same row/column: only within 45° of the direction (no jumping diagonally across the screen)
             if (!overlap && secondary > primary) continue;
-            double score = primary + (overlap ? 0 : 1000 + 2 * secondary);
+            // in the same row/column the one most in line wins: the tiles of two rows overlap a little at their edges
+            // (up from Speed / Control is Secondary Power right above it, not the Trainer it touches by 6 px)
+            double score = primary + (overlap ? 0.5 * secondary : 1000 + 2 * secondary);
             if (score < bestScore) { bestScore = score; best = t; }
         }
         return best;

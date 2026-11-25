@@ -254,6 +254,26 @@ public class MenuTests
         Assert.False(Make(new FakeScreen(MenuScreens.Home)).Nav.OpenRideMenu());
     }
 
+    /// <summary>The device tiles as found on a real screen: the two rows overlap a few pixels at their edges.</summary>
+    [Fact]
+    public void TheFrameMovesToTheTileMostInLine()
+    {
+        MenuTarget T(string n, int x, int y, int w, int h) => new(n, new Area(x, y, w, h));
+        MenuTarget[] tiles =
+        [
+            T("trainer", 406, 244, 570, 300), T("secondary power", 1006, 244, 516, 300),
+            T("heart rate", 214, 556, 372, 252), T("cadence", 592, 556, 372, 258),
+            T("speed / control", 970, 556, 372, 258), T("steering", 1348, 556, 372, 252), T("Next", 1585, 970, 282, 80),
+        ];
+        string Go(string from, MenuKey k) =>
+            new MenuState(MenuScreens.Devices, tiles, Array.FindIndex(tiles, t => t.Name == from), null, 1, 1).Neighbor(k)?.Name ?? "-";
+        Assert.Equal("secondary power", Go("trainer", MenuKey.Right));
+        Assert.Equal("secondary power", Go("speed / control", MenuKey.Up));   // right above it, not the trainer it touches
+        Assert.Equal("speed / control", Go("secondary power", MenuKey.Down));
+        Assert.Equal("cadence", Go("trainer", MenuKey.Down));
+        Assert.Equal("trainer", Go("cadence", MenuKey.Up));
+    }
+
     [Fact]
     public void CalendarItemsAreThePlannedWorkoutCards()
     {
@@ -370,7 +390,7 @@ public class MenuTests
         var expected = new Dictionary<string, string?>
         {
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
-            ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["14-end-ride"] = "ride summary", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
+            ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
