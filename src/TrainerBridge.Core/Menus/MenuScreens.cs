@@ -26,7 +26,8 @@ public readonly record struct SliderMove(int Y, int Step, int? To = null);
 /// <see cref="ConfirmWith"/>: a held button that asks first; this other button confirms, any other cancels.
 /// </summary>
 public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null,
-    int? Wheel = null, Area? WheelAt = null, string? Command = null, MenuKey? ConfirmWith = null);
+    int? Wheel = null, Area? WheelAt = null, string? Command = null, MenuKey? ConfirmWith = null, bool Twice = false);
+// Twice: clicked twice in a row (a tab: MyWhoosh drops the first click on a tab bar, and choosing a tab again does nothing)
 
 /// <summary>What a device tile's colour says: blue = not connected, light = not connected (an optional sensor),
 /// green = connected, purple = on (Virtual Steering).</summary>
@@ -97,6 +98,8 @@ public static class MenuScreens
 
     static Probe P(int x, int y, int rgb) => new(x, y, rgb);
     static MenuTarget T(string name, int x, int y, int w, int h, bool confirm = false) => new(name, new Area(x, y, w, h), confirm);
+    /// <summary>A tab: clicked twice (MyWhoosh drops the first click on a tab bar; a tab chosen again stays as it is).</summary>
+    static MenuTarget Tab(string name, int x, int y, int w, int h) => new(name, new Area(x, y, w, h), Twice: true);
 
     // Shared targets first: static fields are initialised in the order they are written.
     /// <summary>The round back arrow in the top left corner (most screens).</summary>
@@ -129,7 +132,7 @@ public static class MenuScreens
     /// </summary>
     public static readonly MenuScreen WorkoutSummary = new("workout summary",
         [P(72, 150, 0x414954), P(50, 150, 0xCED5D8), P(1840, 150, 0x494D58), P(960, 300, 0xFFFFFF)],
-        [T("Power Distribution", 120, 325, 560, 60), T("HR & Power Zones", 680, 325, 560, 60), T("Intervals", 1240, 325, 560, 60),
+        [Tab("Power Distribution", 120, 325, 560, 60), Tab("HR & Power Zones", 680, 325, 560, 60), Tab("Intervals", 1240, 325, 560, 60),
          T("close", 1802, 112, 76, 76)],
         Back: T("close", 1802, 112, 76, 76),
         Main: T("close", 1802, 112, 76, 76),
@@ -305,7 +308,7 @@ public static class MenuScreens
     static MenuTarget[] SettingsTargets() =>
     [
         // the other tabs hold switches the bridge does not handle: only General and Equipment
-        T("General", 44, 120, 260, 46), T("Equipment", 305, 120, 260, 46), SettingsCancel, SettingsSave,
+        Tab("General", 44, 120, 260, 46), Tab("Equipment", 305, 120, 260, 46), SettingsCancel, SettingsSave,
         // the power button is not an item: MyWhoosh closes at once, so it takes hold Z + A (CloseNow)
     ];
 
@@ -320,7 +323,7 @@ public static class MenuScreens
     public static readonly MenuScreen Events = new("events",
         [P(30, 30, 0x3B4254), P(90, 1003, 0x80878E), P(532, 1003, 0x989FA5), P(1440, 95, 0xFDFDFB)],
         [
-            T("Upcoming", 460, 37, 248, 65), T("Live", 710, 37, 250, 65), T("Group Workout", 962, 37, 247, 65), T("My Events", 1211, 37, 247, 65),
+            Tab("Upcoming", 460, 37, 248, 65), Tab("Live", 710, 37, 250, 65), Tab("Group Workout", 962, 37, 247, 65), Tab("My Events", 1211, 37, 247, 65),
             T("featured <", 60, 975, 60, 60), T("featured >", 501, 975, 60, 60),
             new("scroll down", new Area(624, 1012, 1212, 36), Wheel: -6, WheelAt: new Area(624, 600, 1212, 80)),
             new("scroll up", new Area(624, 236, 1212, 16), Wheel: +6, WheelAt: new Area(624, 600, 1212, 80)),
@@ -345,7 +348,7 @@ public static class MenuScreens
     public static readonly MenuScreen Garage = new("garage",
         [P(30, 30, 0x3B4254), P(1600, 1010, 0x3B4254), P(1657, 70, 0xEEC804), P(1356, 70, 0xB8D90A)],
         [
-            T("Bike", 640, 37, 197, 68), T("Avatar", 838, 37, 200, 68), T("Apparel", 1040, 37, 200, 68),
+            Tab("Bike", 640, 37, 197, 68), Tab("Avatar", 838, 37, 200, 68), Tab("Apparel", 1040, 37, 200, 68),
             T("Done", 1567, 970, 320, 80),
             new("scroll down", new Area(37, 922, 528, 16), Wheel: -8, WheelAt: new Area(37, 560, 528, 80)),
             new("scroll up", new Area(37, 226, 528, 12), Wheel: +8, WheelAt: new Area(37, 560, 528, 80)),
@@ -608,7 +611,7 @@ public static class MenuScreens
             : ["Frame", "Wheelset"];
         double w = (1530 - 33) / (double)parts.Length;
         for (int i = 0; i < parts.Length; i++)
-            list.Add(new MenuTarget(parts[i], new Area((int)Math.Round(33 + i * w), 970, (int)Math.Round(w), 80)));
+            list.Add(new MenuTarget(parts[i], new Area((int)Math.Round(33 + i * w), 970, (int)Math.Round(w), 80), Twice: true));
         // options of the item (sock length): three buttons in the description when shown
         var options = new[] { (X: 618, Name: "long"), (X: 765, Name: "medium"), (X: 910, Name: "short") };
         foreach (var o in options)

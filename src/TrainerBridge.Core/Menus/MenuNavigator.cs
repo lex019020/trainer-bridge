@@ -399,9 +399,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     _pending = null;
                     // the last press scrolled the same way and the list did not move: it is at its end, go on past the
                     // scroll strip (the tabs above the event list and the garage)
-                    string look = ListLook(s);
+                    string look = ListLook(s, scroll);
                     if (_lastScroll is { } ls && ls.Screen == name && ls.Item == scroll.Name && DateTime.UtcNow - ls.Utc < TimeSpan.FromSeconds(4)
-                        && ls.Look == look)
+                        && SameLook(ls.Look, look))
                     {
                         _lastScroll = null;
                         var beyond = (s with { Index = s.Targets.ToList().IndexOf(scroll) }).Neighbor(key);
@@ -476,18 +476,34 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
 
     (string Screen, string Item, DateTime Utc, string Look)? _lastScroll;
 
-    /// <summary>A few colours over the list (the area of its items): unchanged after a scroll = the list is at its end.</summary>
-    string ListLook(MenuState s)
+    /// <summary>
+    /// Colours along one line through the list (a column for a list that scrolls up and down, a row for one that scrolls
+    /// sideways), away from what moves by itself (the events' "Starts in" timers, the featured carousel): the same after
+    /// a scroll = the list is at its end.
+    /// </summary>
+    string ListLook(MenuState s, MenuTarget scroll)
     {
         var items = s.Targets.Where(t => !IsScroll(t) && s.Screen.Back != t).Select(t => t.Area).ToList();
         if (items.Count == 0) return "";
-        int x0 = items.Min(a => a.X), y0 = items.Min(a => a.Y), x1 = items.Max(a => a.X + a.W), y1 = items.Max(a => a.Y + a.H);
+        var band = scroll.WheelAt ?? scroll.Area;
+        bool vertical = scroll.Name is "scroll down" or "scroll up";
+        int y0 = items.Min(a => a.Y), y1 = items.Max(a => a.Y + a.H), x0 = items.Min(a => a.X), x1 = items.Max(a => a.X + a.W);
         var r = new ProbeReader(screen);
         var sb = new System.Text.StringBuilder();
-        for (int i = 1; i <= 5; i++)
-            for (int j = 1; j <= 5; j++)
-                sb.Append((r.Rgb(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * j / 6, 2) >> 4) & 0x0F0F0F).Append(',');   // coarse: a little noise is the same
+        for (int i = 1; i <= 24; i++)
+        {
+            int x = vertical ? band.X + band.W / 4 : x0 + (x1 - x0) * i / 25;
+            int y = vertical ? y0 + (y1 - y0) * i / 25 : band.Cy;
+            sb.Append((r.Rgb(x, y, 2) >> 4) & 0x0F0F0F).Append(',');   // coarse: a little noise is the same
+        }
         return sb.ToString();
+    }
+
+    /// <summary>At most two of the samples differ (our own pointer leaves a hover glow where the wheel turned).</summary>
+    static bool SameLook(string a, string b)
+    {
+        var x = a.Split(','); var y = b.Split(',');
+        return x.Length == y.Length && x.Zip(y).Count(p => p.First != p.Second) <= 2;
     }
 
     /// <summary>The screen's scroll item for a direction ("scroll &gt;", "&lt; scroll", "scroll down", "scroll up"), or null.</summary>
@@ -548,6 +564,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     {
         var a = s.OnScreen(t);
         pointer.Click(a.Cx, a.Cy);
+        if (t.Twice) { Thread.Sleep(120); pointer.Click(a.Cx, a.Cy); }
         Pressed(s.Screen.Name, a);
         _clicks++;
         _via = t.Name;
