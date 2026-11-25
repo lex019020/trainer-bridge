@@ -98,7 +98,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    as a column on the right). The gear window hides in menus.
    Scrolling: the workout grid has "‹ scroll" / "scroll ›" items at its edges (MyWhoosh scrolls it only with its own
    focus, so the bridge presses OpenBikeControl left/right; the mouse wheel while OpenBikeControl is off); the event list and the garage have "scroll up" /
-   "scroll down" items at the top and bottom (mouse wheel). The calendar has month arrows. In settings, on the
+   "scroll down" items at the top and bottom (mouse wheel). Scrolling is continuous: on the last card in a direction, pressing
+   on in that direction scrolls the list and the frame stays at the edge, so holding the course through a list is just
+   pressing the same letter again. The calendar has month arrows. In settings, on the
    Equipment tab: Gradient has presets 0 / 50 / 100 %, Gear Step ±10 % (the bridge drags the slider), hold Y — Save.
    In a ride, a long press of Y (0.8 s) opens the pause menu (the Y badge with an arc sits on the Menu button). The
    pause menu has "Devices", and **holding A** opens the device screen, connects OpenBikeControl and the sensors that

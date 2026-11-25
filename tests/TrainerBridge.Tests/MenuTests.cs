@@ -325,6 +325,44 @@ public class MenuTests
     }
 
     [Fact]
+    public void PressingOnPastTheLastCardScrollsAndTheFrameStaysThere()
+    {
+        var screen = new FakeScreen(MenuScreens.WorkoutList);
+        foreach (int x in new[] { 69, 605, 1137 }) screen.Fill(x, 305, 500, 310, 0xFFFFFF); // three cards in the first row
+        var (nav, pointer, obc) = Make(screen);
+        nav.Recognize();
+        nav.Handle(MenuKey.Right);
+        nav.Handle(MenuKey.Right);
+        Assert.Equal("card 3", nav.Last!.Current!.Name);
+        Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));   // the last card: A scrolls on
+        Assert.Equal(new byte[] { 0x13, 0x13, 0x13 }, obc);
+        nav.Handle(MenuKey.Right);                                            // and again
+        Assert.Equal(6, obc.Count);
+        Assert.Equal("card 3", nav.Recognize()!.Current!.Name);
+        nav.Handle(MenuKey.Left);
+        Assert.Equal("card 2", nav.Last!.Current!.Name);                      // inside the list the frame moves as before
+        nav.Handle(MenuKey.Left);
+        Assert.Contains("frame stays on card 1", nav.Handle(MenuKey.Left));   // the first card: Z scrolls back
+        Assert.Equal(0x12, obc[^1]);
+        Assert.Empty(pointer.Clicks);
+
+        // a vertical list scrolls with the wheel: a world's routes without OpenBikeControl
+        var routes = new FakeScreen(MenuScreens.Routes);
+        routes.Fill(79, 215, 590, 865, 0x3A5AD4);
+        routes.Fill(79, 231, 590, 255, 0x806040);
+        routes.Fill(79, 501, 590, 281, 0x608040);
+        (nav, pointer, _) = Make(routes, obcOn: () => false);
+        nav.Recognize();
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("route 2", nav.Last!.Current!.Name);
+        Assert.Contains("frame stays on route 2", nav.Handle(MenuKey.Down));
+        Assert.Equal(["wheel 374,630 -4"], pointer.Other);
+        nav.Handle(MenuKey.Up);
+        Assert.Contains("frame stays on route 1", nav.Handle(MenuKey.Up));
+        Assert.Equal("wheel 374,630 4", pointer.Other[^1]);
+    }
+
+    [Fact]
     public void WithoutOpenBikeControlTheWorldsAndRoutesAreClicked()
     {
         // MyWhoosh moves its own focus there with OpenBikeControl buttons; it has not turned the remote on (devices

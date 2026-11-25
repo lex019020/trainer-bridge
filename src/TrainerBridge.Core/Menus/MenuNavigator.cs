@@ -377,12 +377,23 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         switch (key)
         {
             case MenuKey.Up or MenuKey.Down or MenuKey.Left or MenuKey.Right:
-                if (s.Neighbor(key) is not { } to) return $"nothing {key.ToString().ToLowerInvariant()} of {s.Current?.Name ?? "-"}";
+            {
+                var next = s.Neighbor(key);
+                // at the edge of a list, pressing on scrolls it and the frame stays at the edge (on the card that comes
+                // into view there): no stop on the scroll item, keep pressing to keep scrolling
+                if (ScrollItem(s, key) is { } scroll && s.Current is { } edge && !IsScroll(edge) && (next is null || next == scroll))
+                {
+                    _pending = null;
+                    _via = scroll.Name;
+                    return $"{Act(s, scroll)} (frame stays on {edge.Name})";
+                }
+                if (next is not { } to) return $"nothing {key.ToString().ToLowerInvariant()} of {s.Current?.Name ?? "-"}";
                 int ti = s.Targets.ToList().IndexOf(to);
                 _index[name] = ti;
                 _selected[name] = to.Name;
                 _pending = null;
                 return $"-> {to.Name}";
+            }
             case MenuKey.Next or MenuKey.Prev:
                 if (s.Targets.Count == 0) return "no items here";
                 int i = (s.Index + (key == MenuKey.Next ? 1 : -1) + s.Targets.Count) % s.Targets.Count;
@@ -399,16 +410,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 }
                 _pending = null;
                 _via = cur.Name;
-                if (cur.Obc is { } press && (ObcOn || cur.Wheel is null)) return Tap(press);
-                if (cur.Slider is { } slider) return MoveSlider(s, cur, slider);
-                if (cur.Wheel is { } notches)
-                {
-                    var at = (cur.WheelAt ?? cur.Area).Scale(s.ScaleX, s.ScaleY);
-                    pointer.Wheel(at.Cx, at.Cy, notches);
-                    _clicks++;
-                    return $"{cur.Name}: wheel {notches}";
-                }
-                return Click(s, cur);
+                return Act(s, cur);
             case MenuKey.Back:
                 _pending = null;
                 return s.Screen.Back is { } back ? Click(s, back) : "no back here";
@@ -429,6 +431,30 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
         }
     }
+
+    /// <summary>Does what pressing <paramref name="t"/> means: an OpenBikeControl press, a slider drag, the wheel or a click.</summary>
+    string Act(MenuState s, MenuTarget t)
+    {
+        if (t.Obc is { } press && (ObcOn || t.Wheel is null)) return Tap(press);
+        if (t.Slider is { } slider) return MoveSlider(s, t, slider);
+        if (t.Wheel is { } notches)
+        {
+            var at = (t.WheelAt ?? t.Area).Scale(s.ScaleX, s.ScaleY);
+            pointer.Wheel(at.Cx, at.Cy, notches);
+            _clicks++;
+            return $"{t.Name}: wheel {notches}";
+        }
+        return Click(s, t);
+    }
+
+    /// <summary>The screen's scroll item for a direction ("scroll &gt;", "&lt; scroll", "scroll down", "scroll up"), or null.</summary>
+    static MenuTarget? ScrollItem(MenuState s, MenuKey key)
+    {
+        string name = key switch { MenuKey.Right => "scroll >", MenuKey.Left => "< scroll", MenuKey.Down => "scroll down", _ => "scroll up" };
+        return s.Targets.FirstOrDefault(t => t.Name == name);
+    }
+
+    static bool IsScroll(MenuTarget t) => t.Name is "scroll >" or "< scroll" or "scroll down" or "scroll up";
 
     string Tap(ObcPress press)
     {
