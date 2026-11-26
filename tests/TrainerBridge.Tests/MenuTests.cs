@@ -518,7 +518,8 @@ public class MenuTests
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
-            ["50-select-profile"] = "select profile", ["51-login"] = "login", ["86-no-device-found"] = "no device found",
+            ["50-select-profile"] = "select profile", ["50b-select-profile-two"] = "select profile", ["51-login"] = "login",
+            ["25b-settings-ride"] = "settings", ["26b-settings-equipment-ride"] = "settings: equipment",   // opened from the pause menu ["86-no-device-found"] = "no device found",
             // dark night frames where the old milestone probes matched three of four (the white stats bar)
             ["ride-night-1"] = "ride", ["ride-night-2"] = "ride", ["ride-night-3"] = "ride", ["ride-night-4"] = "ride",
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
@@ -545,6 +546,13 @@ public class MenuTests
                 Assert.Equal(["profile 1", "add profile", "close MyWhoosh"], s!.Targets.Select(t => t.Name));
                 Assert.InRange(s.Targets[0].Area.Cx, 755, 771);        // the card at 586..941
                 Assert.InRange(s.Targets[1].Area.Cx, 1160, 1176);      // the "+" at 1168
+            }
+            if (name == "50b-select-profile-two")                    // a second account signed in: the group moved left
+            {
+                Assert.Equal(["profile 1", "profile 2", "add profile", "close MyWhoosh"], s!.Targets.Select(t => t.Name));
+                Assert.InRange(s.Targets[0].Area.Cx, 560, 580);        // cards at 393..745, 782..1135, the "+" card 1193..1532
+                Assert.InRange(s.Targets[1].Area.Cx, 950, 970);
+                Assert.InRange(s.Targets[2].Area.Cx, 1352, 1372);
             }
             if (name.StartsWith("ride-night"))                       // the milestone probes alone tell it apart too
                 Assert.False(MenuScreens.Milestone.Probes.All(p => new ProbeReader(FakeScreen.FromFile(file)).Matches(p, MenuScreens.Tolerance)), name);

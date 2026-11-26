@@ -94,11 +94,11 @@ public static class ScreenGraph
         // settings
         new("settings", "Equipment", ["settings: equipment"]),
         new("settings", "General", ["settings"]),
-        new("settings", "Save|Cancel", ["home", "paused"]),
+        new("settings", "Save|Cancel", ["home", "paused", "ride"]),   // opened from the pause menu: back to the ride itself (seen 2026-11-26)
         new("settings", "close MyWhoosh", [Closed]),
         new("settings: equipment", "General", ["settings"]),
         new("settings: equipment", "Equipment|Gradient*|Gear Step*", ["settings: equipment"]),
-        new("settings: equipment", "Save|Cancel", ["home", "paused"]),
+        new("settings: equipment", "Save|Cancel", ["home", "paused", "ride"]),
         new("settings: equipment", "close MyWhoosh", [Closed]),
 
         // events, garage

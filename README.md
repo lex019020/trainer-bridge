@@ -105,7 +105,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
    In a ride, a long press of Y (0.8 s) opens the pause menu (the Y badge with an arc sits on the Menu button). The
    pause menu has "Devices", and **holding A** opens the device screen, connects OpenBikeControl and the sensors that
    are not connected yet, and returns to the pause menu. Its settings icon (the cog) opens the settings during the ride:
-   Equipment, Gradient 0 / 50 / 100 %, Save or Cancel back to the pause menu. After a ride is uploaded, "+" closes the reward window.
+   Equipment, Gradient 0 / 50 / 100 %; Save or Cancel goes straight back to the ride (not to the pause menu). After a ride is uploaded, "+" closes the reward window.
    Closing MyWhoosh from settings takes **two different buttons**: hold Z, then A (any other button or 4 s cancels);
    on the profile selection screen, "+" twice. MyWhoosh closes immediately, without asking, so the bridge asks itself.
    The profile selection screen has every profile card and the dashed "+" card (another account), found wherever they
