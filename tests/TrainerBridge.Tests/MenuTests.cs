@@ -262,6 +262,21 @@ public class MenuTests
     }
 
     [Fact]
+    public void SettingsOpenFromThePauseMenu()
+    {
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Paused));
+        Assert.Equal("Resume Ride", nav.Recognize()!.Current!.Name);
+        nav.Handle(MenuKey.Up);
+        Assert.Equal("devices", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Right);
+        Assert.Equal("settings", nav.Last!.Current!.Name);
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal((1732, 180), pointer.Clicks.Single());
+        Assert.Contains(ScreenGraph.Edges, e => e.Matches("paused", "settings") && e.To.Contains("settings: equipment"));
+        Assert.Contains(ScreenGraph.Edges, e => e.Matches("settings: equipment", "Save") && e.To.Contains("paused"));
+    }
+
+    [Fact]
     public void LoginFieldsAreOnlyClicked()
     {
         var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Login));

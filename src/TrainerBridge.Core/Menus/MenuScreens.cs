@@ -106,6 +106,8 @@ public static class MenuScreens
     static readonly MenuTarget BackArrow = T("back", 0, 0, 120, 120);
     /// <summary>The devices icon among the pause menu's icons (statistics, garage, devices, settings, link).</summary>
     static readonly MenuTarget PausedDevices = T("devices", 1600, 145, 70, 70);
+    /// <summary>The settings icon among the pause menu's icons (Gradient can be changed during a ride).</summary>
+    static readonly MenuTarget PausedSettings = T("settings", 1697, 145, 70, 70);
     /// <summary>Ride (with a power source) or Skip (without): both lie under this part of the corner.</summary>
     static readonly MenuTarget DevicesNext = T("Next", 1585, 970, 282, 80);
     /// <summary>The command of holding A on the device screen.</summary>
@@ -201,7 +203,7 @@ public static class MenuScreens
     // one on the distance value failed once the ride had covered some distance)
     public static readonly MenuScreen Paused = new("paused",
         [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(1100, 700, 0x3C5CD7)],
-        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80), PausedDevices],
+        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80), PausedDevices, PausedSettings],
         Back: T("Resume Ride", 1395, 850, 423, 80),
         Main: T("Resume Ride", 1395, 850, 423, 80),
         // hold A: open the device screen, connect what is unconnected (OpenBikeControl first) and come back here

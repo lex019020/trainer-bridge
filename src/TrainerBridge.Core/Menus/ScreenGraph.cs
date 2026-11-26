@@ -115,6 +115,7 @@ public static class ScreenGraph
         new("paused", "Resume Ride", ["ride"]),
         new("paused", "End Ride", Summaries),
         new("paused", "devices|auto setup", ["devices (ride)"]),
+        new("paused", "settings", ["settings", "settings: equipment"]),
         // save and exit: the bridge presses on by itself from there (RideFinisher)
         new("paused", "save and exit", ["paused", "ride summary", "ride summary (secondary power)"]),
         new("workout summary", "save and exit", ["workout summary", "ride", "paused"]),
