@@ -23,6 +23,8 @@ sealed class WindowsPlatform(bool parkPointer = false, string myWhooshLaunch = "
     public IKeyboard Keyboard { get; } = new WinKeyboard();
     public IForegroundApp Foreground { get; } = new WinForeground();
     public IAppLauncher MyWhoosh { get; } = new WinApp("MyWhoosh", myWhooshLaunch);
+    ITextReader? _text;
+    public ITextReader? Text => _text ??= new WinOcr(Screen);
 }
 
 /// <summary>

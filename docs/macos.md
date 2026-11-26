@@ -23,6 +23,7 @@ the operating system only through the interfaces from [`Platform/IPlatform.cs`](
 | `IPointer` | click, wheel and drag at a point, then move the cursor back (or park it out of sight) | `WinPointer` (SetCursorPos + SendInput) |
 | `IKeyboard`, `IForegroundApp` | keys; name of the foreground process | `WinKeyboard`, `WinForeground` |
 | `IAppLauncher` (`MyWhoosh`) | is MyWhoosh running; start it (the offer on a woken Click) | `WinApp` (process name, `shell:AppsFolder`) |
+| `ITextReader` (`Text`, optional) | text in a region of the screen: the rider's name and weight in MyWhoosh (null = not read, `RiderMassKg` is used) | `WinOcr` (Windows.Media.Ocr); on macOS the Vision framework (`VNRecognizeTextRequest`) |
 
 | Core file | What is inside |
 |---|---|

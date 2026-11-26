@@ -2,11 +2,16 @@ using System.Text.Json;
 
 namespace TrainerBridge.Core;
 
-/// <summary>What survives a restart of the bridge: the gear and the ERG intensity (%APPDATA%\TrainerBridge\state.json).</summary>
+/// <summary>
+/// What survives a restart of the bridge (%APPDATA%\TrainerBridge\state.json): the gear, the ERG intensity, and the
+/// riders seen in MyWhoosh (their weight and last gear) with the one riding last.
+/// </summary>
 public sealed class BridgeState
 {
     public int Gear { get; set; }
     public int ErgIntensity { get; set; } = 100;
+    public string? Rider { get; set; }
+    public List<RiderState> Riders { get; set; } = [];
     public DateTime SavedUtc { get; set; }
 
     public static string DefaultPath => Path.Combine(BridgeConfig.DataDirectory, "state.json");

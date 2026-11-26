@@ -36,8 +36,19 @@ public sealed class BridgeConfig
     /// </summary>
     public PowerSource PowerSource { get; set; } = PowerSource.Trainer;
 
-    /// <summary>Rider plus bike, kg.</summary>
+    /// <summary>Rider plus bike, kg, until the rider's weight is read from MyWhoosh (then see <see cref="BikeMassKg"/>).</summary>
     public double RiderMassKg { get; set; } = 75;
+    /// <summary>
+    /// The bike, kg: added to the rider's weight that the bridge reads in MyWhoosh (the home screen, the pause menu),
+    /// which then takes the place of <see cref="RiderMassKg"/> (the weight in MyWhoosh + 11 kg for the bike).
+    /// </summary>
+    public double BikeMassKg { get; set; } = 11;
+    /// <summary>The rider's weight read in MyWhoosh, kg; 0 = not read yet (not saved: read again every session).</summary>
+    [JsonIgnore] public double AppRiderWeightKg { get; set; }
+    /// <summary>Rider plus bike for the physics: MyWhoosh's weight + the bike once read, until then <see cref="RiderMassKg"/>.</summary>
+    [JsonIgnore] public double MassKg => AppRiderWeightKg > 0 ? AppRiderWeightKg + BikeMassKg : RiderMassKg;
+    /// <summary>Read the rider's name and weight in MyWhoosh (OCR of the home screen and the pause menu).</summary>
+    public bool ReadRider { get; set; } = true;
     public double WheelCircumferenceM { get; set; } = 2.105;
     /// <summary>Drag area, m^2 (road bike on the hoods is about 0.35-0.40).</summary>
     public double CdA { get; set; } = 0.40;
@@ -217,6 +228,7 @@ public sealed class BridgeConfig
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
+        if (BikeMassKg is < 0 or > 40) BikeMassKg = 11;
         if (WheelCircumferenceM is < 1 or > 3) WheelCircumferenceM = 2.105;
     }
 

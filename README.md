@@ -133,6 +133,11 @@ gears will work, but the load may differ from the calculated one; you can adjust
    per session. OpenBikeControl alone needs no hold: whenever a device screen shows (the start one or the one from the
    pause menu) and MyWhoosh is not connected to it, the bridge presses the icon and Yes after 2 s (`AutoObc`, on by
    default), so steering, the world and route lists and the menus work after a setup by hand too.
+   **The rider.** On the home screen and in the pause menu the bridge reads (with the OCR built into Windows) the
+   MyWhoosh profile's name and weight ("Weight: 72 kg", "Male | 180cm | 72kg"): the physics then uses that weight plus
+   the bike (`BikeMassKg`, 11 kg) instead of `RiderMassKg`, and each rider keeps their own last gear (another profile
+   gets theirs, a new one the start gear). The gear window shows "Name · 72 kg" when the ride starts; `status` has a
+   "rider:" line; the riders are kept in `state.json` (`ReadRider: false` turns it off).
 9. After the ride: tray icon → "Exit (release the trainer)". If you just close MyWhoosh, the bridge releases the
    trainer by itself after 5 seconds.
 10. **Starting MyWhoosh from the Click.** While MyWhoosh is not running, the bridge leaves the Click alone (no
@@ -166,7 +171,8 @@ Then, with the bridge running, in the device connection window:
 `config.defaults.json` next to it; the bridge writes it on start).
 
 - `TrainerAddress`, `ClickAddress`, `PowerMeterAddress` — Bluetooth addresses (`TrainerBridge.exe scan`).
-- `RiderMassKg` — the mass of the rider with the bike, `StartGear` — the gear after start.
+- `RiderMassKg` — the mass of the rider with the bike until MyWhoosh's weight is read, `BikeMassKg` — the bike
+  (added to the weight read in MyWhoosh), `StartGear` — the gear after start (and for a rider seen the first time).
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`.
 - `GearMode`: `TrainerSim` (default: the trainer is in simulation mode, the bridge computes the full force on the

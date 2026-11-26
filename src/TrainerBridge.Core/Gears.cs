@@ -81,7 +81,7 @@ public sealed class GearPowerModel
     {
         double v = Physics.Speed(cadenceRpm, gearRatio, _cfg.WheelCircumferenceM);
         double crr = sim.Crr > 0 ? sim.Crr : _cfg.Crr;
-        return Physics.Power(v, sim.GradePercent * _cfg.GradeScale, _cfg.RiderMassKg, crr, _cfg.CdA, sim.WindMps);
+        return Physics.Power(v, sim.GradePercent * _cfg.GradeScale, _cfg.MassKg, crr, _cfg.CdA, sim.WindMps);
     }
 
     /// <summary>Feeds a cadence sample taken <paramref name="dtSeconds"/> after the previous one; returns the clamped target in W.</summary>
@@ -127,7 +127,7 @@ public static class TrainerSimGears
         double theta = Math.Atan(app.GradePercent * cfg.GradeScale / 100);
         double cw = 0.5 * Physics.AirDensity * cfg.CdA;
         double air = k * Math.Max(0, trainerSpeedMps) + app.WindMps;
-        return k * (cfg.RiderMassKg * Physics.G * (crr * Math.Cos(theta) + Math.Sin(theta)) + cw * air * Math.Abs(air));
+        return k * (cfg.MassKg * Physics.G * (crr * Math.Cos(theta) + Math.Sin(theta)) + cw * air * Math.Abs(air));
     }
 
     public static SimParams For(SimParams app, double virtualRatio, double trainerSpeedMps, BridgeConfig cfg)

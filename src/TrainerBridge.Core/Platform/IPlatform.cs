@@ -24,6 +24,15 @@ public interface IPlatform
     IForegroundApp Foreground { get; }
     /// <summary>MyWhoosh itself: is it running, and starting it (the offer on a woken Click).</summary>
     IAppLauncher MyWhoosh { get; }
+    /// <summary>Text on the screen (OCR: the rider's name and weight in MyWhoosh); null where the platform has none.</summary>
+    ITextReader? Text => null;
+}
+
+/// <summary>Reads text on the screen (Windows: the built-in OCR, Windows.Media.Ocr).</summary>
+public interface ITextReader
+{
+    /// <summary>The text in a region of the screen (<see cref="IScreen"/> pixels), one line per row; "" when none was read.</summary>
+    string Read(int x, int y, int width, int height);
 }
 
 /// <summary>A Bluetooth LE peripheral that the platform keeps connected (reconnects by itself) while <see cref="RunAsync"/> runs.</summary>

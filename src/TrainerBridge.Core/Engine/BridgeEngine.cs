@@ -36,6 +36,12 @@ public sealed class BridgeEngine : IAsyncDisposable
     int _ergTarget;
     int _ergIntensity = 100;
     int? _restoredIntensity;
+    /// <summary>The riders seen in MyWhoosh (weight, last gear) and the one riding now (null until read this session).</summary>
+    readonly List<RiderState> _riders = [];
+    RiderState? _rider;
+    string? _lastRider;
+    /// <summary>"Name · 72 kg" in the gear window after a rider was read: shown once the ride shows, for a few seconds.</summary>
+    (string Text, DateTime? Until)? _riderNotice;
     SimParams _sim = SimParams.Flat;
     double _resistance;
     DateTime _noClientsSince = DateTime.UtcNow;
@@ -75,6 +81,8 @@ public sealed class BridgeEngine : IAsyncDisposable
         // A restart of the bridge keeps the gear (if within 2 h) and the ERG intensity of the workout (if within 30 min).
         if (BridgeState.Load() is { } saved)
         {
+            _riders.AddRange(saved.Riders ?? []);
+            _lastRider = saved.Rider;
             if (saved.IsFresh(TimeSpan.FromHours(2)) && saved.Gear > 0)
             {
                 _gears.Set(saved.Gear);
@@ -87,6 +95,13 @@ public sealed class BridgeEngine : IAsyncDisposable
             }
         }
         _model = new GearPowerModel(cfg);
+        // the rider's name and weight in MyWhoosh (home screen, pause menu): the physics' mass and the rider's own gear
+        if (cfg.ReadRider && platform.Text is { } text)
+        {
+            var riders = new RiderWatch(text);
+            riders.Seen += RiderSeen;
+            Watcher.Changed += riders.OnScreen;
+        }
         _click.KeepAwakeWhen = () => AppConnected;
         if (cfg.LaunchOffer) Launch = new LaunchOffer(platform.MyWhoosh, cfg.MenuHoldMs);
         _click.Pressed += OnClick;
@@ -744,8 +759,64 @@ public sealed class BridgeEngine : IAsyncDisposable
         catch (IOException) { }
     }
 
-    /// <summary>Remembers the gear and intensity for the next start (called under the lock, tiny file).</summary>
-    void SaveState() => new BridgeState { Gear = _gears.Gear, ErgIntensity = _ergIntensity }.Save();
+    /// <summary>Remembers the gear, the intensity and the riders for the next start (called under the lock, tiny file).</summary>
+    void SaveState()
+    {
+        if (_rider is not null) _rider.Gear = _gears.Gear;
+        new BridgeState { Gear = _gears.Gear, ErgIntensity = _ergIntensity, Rider = _rider?.Name ?? _lastRider, Riders = _riders }.Save();
+    }
+
+    /// <summary>
+    /// MyWhoosh showed who rides: their weight + the bike is the physics' mass from now on; another rider than before
+    /// gets their own last gear (a new one the start gear). The first rider read after a restart of the bridge keeps the
+    /// restored gear when they rode last.
+    /// </summary>
+    void RiderSeen(RiderInfo seen)
+    {
+        lock (_gate)
+        {
+            var now = DateTime.UtcNow;
+            var rider = RiderText.Find(_riders, seen.Name);
+            bool weightChanged = _cfg.AppRiderWeightKg != seen.WeightKg;
+            _cfg.AppRiderWeightKg = seen.WeightKg;
+            if (rider is not null && rider == _rider)
+            {
+                rider.WeightKg = seen.WeightKg;
+                rider.SeenUtc = now;
+                if (weightChanged) Log.Info($"rider: {rider.Name}, {seen.WeightKg:0.#} kg now: mass {_cfg.MassKg:0.#} kg");
+                SaveState();
+                return;
+            }
+            string gearNote = "";
+            // the rider before: this session's, else the one riding last before a restart of the bridge
+            var before = _rider ?? (_lastRider is null ? null : RiderText.Find(_riders, _lastRider));
+            if (before is not null ? rider != before : rider is not null)
+            {
+                // another rider than the one before: their own gear
+                if (_rider is not null) _rider.Gear = _gears.Gear;
+                int gear = rider is { Gear: > 0 } ? rider.Gear : _cfg.StartGear;
+                if (gear != _gears.Gear)
+                {
+                    _gears.Set(gear);
+                    _model.OnGearChanged();
+                    _sentW = -1;
+                    ApplyNow();
+                    gearNote = $", gear {_gears.Gear} ({(rider is { Gear: > 0 } ? "theirs" : "start")})";
+                }
+            }
+            if (rider is null)
+            {
+                rider = new RiderState { Name = seen.Name };
+                _riders.Add(rider);
+            }
+            rider.WeightKg = seen.WeightKg;
+            rider.SeenUtc = now;
+            _rider = rider;
+            _riderNotice = ($"{rider.Name.Split(' ')[0]} · {seen.WeightKg:0.#} kg", null);
+            Log.Info($"rider: {rider.Name}, {seen.WeightKg:0.#} kg in MyWhoosh + bike {_cfg.BikeMassKg:0.#} kg = mass {_cfg.MassKg:0.#} kg{gearNote}");
+            SaveState();
+        }
+    }
 
     int ErgWatts() => Math.Clamp((int)Math.Round(_ergTarget * _ergIntensity / 100.0), 0, _cfg.MaxPowerW);
 
@@ -756,7 +827,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             // The trainer does the physics: one command per gear or grade change, no ERG-like power targets.
             _lowCadence = false;
             double crr = _sim.Crr > 0 ? _sim.Crr : _cfg.Crr;
-            _targetW = (int)Math.Round(Math.Max(0, Physics.Power(VirtualSpeedMps(), _sim.GradePercent * _cfg.GradeScale, _cfg.RiderMassKg, crr, _cfg.CdA, _sim.WindMps)));
+            _targetW = (int)Math.Round(Math.Max(0, Physics.Power(VirtualSpeedMps(), _sim.GradePercent * _cfg.GradeScale, _cfg.MassKg, crr, _cfg.CdA, _sim.WindMps)));
             return new TrainerCommand.Simulation(TrainerSimGears.For(_sim, _gears.Ratio, TrainerSpeedKmh() / 3.6, _cfg));
         }
         if (_cfg.GearMode == GearMode.GradeOffset)
@@ -843,6 +914,13 @@ public sealed class BridgeEngine : IAsyncDisposable
                 ?? (!_trainer.IsReady ? "no trainer link"
                 : _dircon?.ClientCount == 0 ? "waiting for MyWhoosh"
                 : _click.BatteryPercent is { } pct && pct <= _cfg.ClickBatteryLowPercent ? $"Click battery {pct} %" : null);
+            if (_riderNotice is { } note)
+            {
+                // read on the home screen or in the pause menu, where the gear window hides: shown once the ride shows
+                if (note.Until is null && Watcher.State.InRide) _riderNotice = note with { Until = DateTime.UtcNow.AddSeconds(8) };
+                else if (note.Until is { } until && DateTime.UtcNow > until) _riderNotice = null;
+                warn ??= _riderNotice?.Text;
+            }
             var click = _click.IsConnected ? LinkDot.On : _click.IsAvailable ? LinkDot.Reconnecting : LinkDot.Off;
             var trainer = _trainer.IsReady ? LinkDot.On : LinkDot.Off;
             var app = _dircon?.ClientCount > 0 ? LinkDot.On : LinkDot.Off;
@@ -864,6 +942,9 @@ public sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
+            sb.AppendLine($"rider: {_rider?.Name ?? "not read yet"}, mass {_cfg.MassKg:0.#} kg " +
+                (_cfg.AppRiderWeightKg > 0 ? $"({_cfg.AppRiderWeightKg:0.#} kg in MyWhoosh + bike {_cfg.BikeMassKg:0.#} kg)" : "(config RiderMassKg)") +
+                $", riders known: {_riders.Count}");
             if (d is { SpeedKmh: > 10, CadenceRpm: > 40 })
                 sb.AppendLine($"trainer gear ratio now {d.SpeedKmh.Value / 3.6 / (d.CadenceRpm.Value / 60 * _cfg.WheelCircumferenceM):0.00} (config {_cfg.TrainerGearRatio})");
             if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {_gears.Gear}: {TrainerSimGears.For(_sim, _gears.Ratio, TrainerSpeedKmh() / 3.6, _cfg)}");
