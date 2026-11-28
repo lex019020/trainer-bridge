@@ -70,6 +70,14 @@ gears will work, but the load may differ from the calculated one; you can adjust
    12.5 %; at 25 % and below the window shows a warning.
 5. In a workout (ERG), "+" and "B" change the intensity by ±5 % (from 50 to 150 %); the window shows
    "105 %  target … W". A new workout starts at 100 %. The gear and the intensity survive a restart of the bridge.
+   **ERG / SIM switch: hold B (0.8 s) in a ride.** It does the opposite of what MyWhoosh asks for:
+   - in a workout with ERG: the gears on a flat road (the window shows "SIM  workout"); MyWhoosh's targets are
+     ignored until B is held again;
+   - in free ride: the bridge's own ERG ("ERG  own 185 W"). It starts at the power you ride now (rounded to 5 W;
+     standing still, at the last own power, 150 W the first time), and "+" / B change it by 10 W
+     (`OwnErgStepW`). The own power survives a restart of the bridge.
+   The short step of that B press (a gear, 5 %, 10 W) is taken back when it turns out to be a hold. Holding B again
+   returns to what MyWhoosh asks for, and so does a new ride or MyWhoosh switching ERG on or off by itself.
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right.
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
    MyWhoosh: there is neither a key nor an OpenBikeControl command for it); after the click the cursor moves to the
@@ -198,6 +206,7 @@ Then, with the bridge running, in the device connection window:
 - `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
   Microsoft Store app by default, or a path to `MyWhoosh.exe`).
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
+- `RideSwitch: false` — no ERG / SIM switch on holding B in a ride; `OwnErgStepW` (10) — the own ERG's step.
 - `MenuNavigation: false` — leave the Click buttons alone in MyWhoosh menus; `MenuHoldMs` (600) — how long to hold a
   button in menus; `MenuLongPressMs` (800) — how long to hold Y in a ride to open the pause menu.
 - `ScreenshotOnLetterButtons: true` — for debugging: a screenshot in `logs\shots` when Z/Y/A is pressed;

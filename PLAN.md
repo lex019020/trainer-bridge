@@ -216,6 +216,7 @@ Works on the laptop by the TV, checked live (details for the user — `README.md
 | Virtual trainer for MyWhoosh | DirCon server (FTMS + Cycling Power), mDNS `dns-sd -P`, host `Trainer-Bridge.local`, port 36868 | MyWhoosh finds it and reconnects by itself after the bridge restarts |
 | ERG | MyWhoosh's target → Set Target Power to the trainer (up to 1000 W) | targets of 113–169 W are held within ±2 W, 30/15 intervals |
 | ERG intensity | "+"/"B" = ±5 % (50–150 %), a new workout — 100 % | the user likes it |
+| ERG / SIM switch | B held in a ride: a workout with the gears on a flat road, or free ride with the bridge's own ERG ("+"/B ±10 W, starts at the power ridden now); a new ride or MyWhoosh changing mode ends it | not yet ridden |
 | Free ride, 24 gears | `GearMode.TrainerSim`: the trainer computes the physics itself, the bridge rescales grade/crr (×k) and air (×k³) per gear, a shift applies at once (~90 ms until the trainer confirms) | on the trainer as a test stand; not yet felt on the bike (the previous `Power` mode felt like ERG and shifted slowly) |
 | After a workout / while MyWhoosh is silent | a flat simulation with gears | works |
 | Click v2 right side | handshake `RideOn 02 03`, buttons 0x23; the session is not closed while it sleeps, RESET (0x18) after 45 s idle, only while MyWhoosh is connected | over a 30-minute ride 14/14 RESETs came back; once it fell asleep earlier (hence 45 s) |

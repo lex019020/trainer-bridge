@@ -10,6 +10,8 @@ public sealed class BridgeState
 {
     public int Gear { get; set; }
     public int ErgIntensity { get; set; } = 100;
+    /// <summary>The last power of the bridge's own ERG (B held in free ride); 0 = never used.</summary>
+    public int OwnErgW { get; set; }
     public string? Rider { get; set; }
     public List<RiderState> Riders { get; set; } = [];
     public DateTime SavedUtc { get; set; }

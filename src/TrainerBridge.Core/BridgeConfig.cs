@@ -138,6 +138,12 @@ public sealed class BridgeConfig
     public int ErgIntensityStep { get; set; } = 5;
     public int ErgIntensityMin { get; set; } = 50;
     public int ErgIntensityMax { get; set; } = 150;
+    /// <summary>
+    /// B held in a ride switches ERG/SIM against MyWhoosh: a workout with the gears, or free ride with the bridge's own
+    /// ERG power, which each "+" / B changes by <see cref="OwnErgStepW"/>.
+    /// </summary>
+    public bool RideSwitch { get; set; } = true;
+    public int OwnErgStepW { get; set; } = 10;
 
     public int MinPowerW { get; set; } = 30;
     public int MaxPowerW { get; set; } = 1000;
@@ -226,6 +232,7 @@ public sealed class BridgeConfig
         StartGear = Math.Clamp(StartGear, 1, GearRatios.Length);
         MaxPowerW = Math.Clamp(MaxPowerW, 100, 1500);
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
+        OwnErgStepW = Math.Clamp(OwnErgStepW, 1, 50);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
         if (BikeMassKg is < 0 or > 40) BikeMassKg = 11;

@@ -59,6 +59,22 @@ public sealed class BridgeEngine : IAsyncDisposable
     byte[]? _lastCpReply;
     /// <summary>Whether MyWhoosh's ERG targets have gone quiet while the rider pedals (then ERG is off: back to gears).</summary>
     readonly ErgSilence _ergSilence = new();
+    /// <summary>The rider's ERG/SIM switch against MyWhoosh (B held in a ride).</summary>
+    readonly RideSwitch _switch;
+    /// <summary>The power ridden over the last few seconds (where the own ERG starts).</summary>
+    double _powerAvg;
+    /// <summary>B pressed in a ride: held long enough it is the switch (its gear or power step is taken back then).</summary>
+    sealed class SwitchPress(int gear, int intensity, int ownW, long seq)
+    {
+        public readonly int Gear = gear, Intensity = intensity, OwnW = ownW;
+        public readonly long Seq = seq;
+        public bool Released;
+    }
+    SwitchPress? _switchPress;
+    /// <summary>"+" / B presses in a ride, counted: the switch takes B's step back only when nothing was pressed since.</summary>
+    long _ridePresses;
+    /// <summary>What the switch did, in the gear window for a few seconds.</summary>
+    (string Text, DateTime Until)? _switchNotice;
     readonly DateTime _started = DateTime.UtcNow;
 
     public BridgeEngine(BridgeConfig cfg, IPlatform platform)
@@ -76,11 +92,13 @@ public sealed class BridgeEngine : IAsyncDisposable
         Menus.Snapshot = tag => Log.Info($"screenshot {Path.GetFileName(platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}");
         Watcher = new ScreenWatcher(Menus, Junctions);
         _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
+        _switch = new RideSwitch(cfg.OwnErgStepW, cfg.MaxPowerW);
         // A restart of the bridge keeps the gear (if within 2 h) and the ERG intensity of the workout (if within 30 min).
         if (BridgeState.Load() is { } saved)
         {
             _riders.AddRange(saved.Riders ?? []);
             _lastRider = saved.Rider;
+            _switch.SetOwn(saved.OwnErgW);
             if (saved.IsFresh(TimeSpan.FromHours(2)) && saved.Gear > 0)
             {
                 _gears.Set(saved.Gear);
@@ -239,6 +257,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     // ends: forget the old target (an ERG target must not outlive its workout) until the next command.
                     SetMode(AppMode.Idle);
                     _sim = SimParams.Flat;
+                    ClearSwitch("a new ride");
                     // MyWhoosh reconnects after a restart of the bridge too: the first time, keep the saved intensity.
                     _ergIntensity = _restoredIntensity ?? 100;
                     _restoredIntensity = null;
@@ -251,6 +270,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 case FtmsOp.Reset:
                     SetMode(AppMode.Idle);
                     _sim = SimParams.Flat;
+                    ClearSwitch("MyWhoosh reset the trainer");
                     status = Ftms.StatusReset();
                     break;
                 case FtmsOp.SetTargetPower when data.Length >= 3:
@@ -302,6 +322,39 @@ public sealed class BridgeEngine : IAsyncDisposable
         _mode = mode;
         _model.Reset();
         _sentW = -1;
+        if (_switch.Follow(mode == AppMode.Erg))
+            Notice($"switch off: MyWhoosh {(mode == AppMode.Erg ? "sends ERG targets" : "left ERG")} itself", "as MyWhoosh asks");
+    }
+
+    void ClearSwitch(string why)
+    {
+        if (!_switch.On) return;
+        _switch.Clear();
+        Log.Info($"switch off: {why}");
+    }
+
+    void Notice(string logText, string windowText)
+    {
+        Log.Info(logText);
+        _switchNotice = (windowText, DateTime.UtcNow.AddSeconds(5));
+    }
+
+    /// <summary>B held in a ride (call under the lock): ERG/SIM against MyWhoosh, or back to what it asks for.</summary>
+    void ToggleSwitch()
+    {
+        bool appErg = _mode == AppMode.Erg;
+        _switch.Toggle(appErg, _powerAvg);
+        _ergSilence.Target();
+        _model.Reset();
+        _sentW = -1;
+        ApplyNow();
+        if (!_switch.On)
+            Notice($"click B held: switch off, {(appErg ? "MyWhoosh's ERG" : "SIM")} again", appErg ? "ERG as MyWhoosh asks" : "SIM: gears");
+        else if (appErg)
+            Notice("click B held: the workout with the gears on a flat road", "workout with gears");
+        else
+            Notice($"click B held: own ERG {_switch.OwnW} W (+ / B: ±{_switch.StepW} W)", $"own ERG: + / B ±{_switch.StepW} W");
+        SaveState();
     }
 
     static readonly (ClickButtons Button, string Name)[] LetterButtons = [(ClickButtons.A, "A"), (ClickButtons.Y, "Y"), (ClickButtons.Z, "Z")];
@@ -499,13 +552,26 @@ public sealed class BridgeEngine : IAsyncDisposable
         if (Launch is not null) released &= ~Launch.Released(released);
         if (released == ClickButtons.None) return;
         released = MenuReleased(released);
+        if (released.HasFlag(ClickButtons.B))
+            lock (_gate)
+                if (_switchPress is { } held)
+                {
+                    held.Released = true;
+                    _switchPress = null;
+                }
         lock (_letterLock)
             foreach (var (button, name) in LetterButtons)
                 if (released.HasFlag(button) && _menuLetters.Remove(name)) released &= ~button;
         LetterButtonsChanged(released, down: false);
     }
 
-    void OnClick(ClickButtons pressed)
+    /// <summary>
+    /// A Click press. In a ride "+" / B shift (or change the ERG intensity, or the own ERG power) at once; B held is
+    /// the ERG/SIM switch (<paramref name="canHold"/>: false for presses from the control port, which never release).
+    /// </summary>
+    void OnClick(ClickButtons pressed) => OnClick(pressed, canHold: true);
+
+    void OnClick(ClickButtons pressed, bool canHold)
     {
         if (Launch?.Pressed(pressed) == true) return; // MyWhoosh is not running: the offer to start it takes the buttons
         if (MenuButtons(pressed)) return;
@@ -514,7 +580,39 @@ public sealed class BridgeEngine : IAsyncDisposable
         if (pressed == ClickButtons.None) return;
         lock (_gate)
         {
-            if (_mode == AppMode.Erg)
+            _ridePresses++;
+            if (canHold && _cfg.RideSwitch && pressed.HasFlag(ClickButtons.B))
+            {
+                var press = new SwitchPress(_gears.Gear, _ergIntensity, _switch.OwnW, _ridePresses);
+                _switchPress = press;
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(_cfg.MenuLongPressMs);
+                    lock (_gate)
+                    {
+                        if (press.Released || _switchPress != press) return;
+                        _switchPress = null;
+                        if (_dircon?.ClientCount is null or 0)
+                        {
+                            Log.Info("click B held: MyWhoosh is not connected, nothing to switch");
+                            return;
+                        }
+                        if (_ridePresses == press.Seq) TakeBack(press);
+                        ToggleSwitch();
+                    }
+                });
+            }
+            if (_switch.OwnErg(_mode == AppMode.Erg))
+            {
+                int before = _switch.OwnW;
+                if (pressed.HasFlag(ClickButtons.Plus)) _switch.Step(1);
+                if (pressed.HasFlag(ClickButtons.B)) _switch.Step(-1);
+                ApplyNow();
+                Log.Info($"click {pressed}: own ERG {before} -> {_switch.OwnW} W");
+                SaveState();
+                return;
+            }
+            if (_mode == AppMode.Erg && !_switch.On)
             {
                 // In a workout the buttons change its intensity, like the workout intensity in MyWhoosh/Zwift.
                 int before = _ergIntensity;
@@ -533,9 +631,21 @@ public sealed class BridgeEngine : IAsyncDisposable
             _model.OnGearChanged();
             _sentW = -1;
             ApplyNow();
-            Log.Info($"click {pressed}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00}){(_mode == AppMode.Erg ? ", ERG: power unchanged" : "")}");
+            Log.Info($"click {pressed}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00})");
             SaveState();
         }
+    }
+
+    /// <summary>The switch's B was a hold, not a step: its gear / intensity / power step is taken back (under the lock).</summary>
+    void TakeBack(SwitchPress press)
+    {
+        if (_gears.Gear != press.Gear)
+        {
+            _gears.Set(press.Gear);
+            _model.OnGearChanged();
+        }
+        _ergIntensity = press.Intensity;
+        _switch.SetOwn(press.OwnW);
     }
 
     /// <summary>Control port: "up" / "down" act like the Click buttons (gear, or ERG intensity), a number sets the gear.</summary>
@@ -543,8 +653,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         if (arg is "up" or "down")
         {
-            OnClick(arg == "up" ? ClickButtons.Plus : ClickButtons.B);
-            lock (_gate) return $"gear {_gears.Gear}, ERG intensity {_ergIntensity} %";
+            OnClick(arg == "up" ? ClickButtons.Plus : ClickButtons.B, canHold: false);
+            lock (_gate) return $"gear {_gears.Gear}, ERG intensity {_ergIntensity} %, own ERG {_switch.OwnW} W";
         }
         lock (_gate)
         {
@@ -662,6 +772,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             _cadence = CurrentCadence();
             _crank.Advance(_cadence, dt);
+            _powerAvg += (ReportedPower() - _powerAvg) * Math.Min(1, dt / 3);
             desired = ComputeDesired(dt);
         }
         _trainer.SetDesired(desired);
@@ -674,8 +785,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         TrainerCommand? desired;
         {
-
-            if (_mode == AppMode.Erg && _ergSilence.Tick(dt, _cadence > 0 || ReportedPower() > 0))
+            // (with the switch on the workout is ridden with the gears: whether MyWhoosh's ERG is still on does not matter)
+            if (_mode == AppMode.Erg && !_switch.On && _ergSilence.Tick(dt, _cadence > 0 || ReportedPower() > 0))
             {
                 Log.Info($"ERG: no target from MyWhoosh in {ErgSilence.Limit.TotalSeconds:0} s of pedalling (ERG is off): back to gears");
                 SetMode(AppMode.Idle);
@@ -685,10 +796,21 @@ public sealed class BridgeEngine : IAsyncDisposable
                 Log.Warn("MyWhoosh is gone: releasing the trainer");
                 SetMode(AppMode.Idle);
                 _sim = SimParams.Flat;
+                ClearSwitch("MyWhoosh is gone");
             }
 
             switch (_mode)
             {
+                case AppMode.Erg when _switch.On:
+                    // the rider's switch: the workout with the gears on a flat road (MyWhoosh sends no grade in ERG)
+                    _sim = SimParams.Flat;
+                    desired = SimCommand(dt);
+                    break;
+                case not AppMode.Erg when _switch.On && _dircon?.ClientCount > 0:
+                    // the rider's switch in free ride: the bridge's own ERG power ("+" / B change it)
+                    _targetW = _switch.OwnW;
+                    desired = new TrainerCommand.Power(_targetW);
+                    break;
                 case AppMode.Idle when _dircon?.ClientCount > 0:
                     // MyWhoosh is connected but sends nothing (after a workout, before the first command):
                     // ride on the flat with the virtual gears until it sends its own target.
@@ -739,7 +861,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     TrainerCommand.Resistance r => $"res,,,,{r.Level:0.0}",
                     _ => "none,,,,",
                 };
-                line = string.Join(",", DateTime.Now.ToString("HH:mm:ss"), _mode, _gears.Gear, _gears.Ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                line = string.Join(",", DateTime.Now.ToString("HH:mm:ss"), ModeName, _gears.Gear, _gears.Ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
                     _sim.GradePercent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), sent,
                     (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0);
                 line = line.Replace(';', ',');
@@ -761,7 +883,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     void SaveState()
     {
         if (_rider is not null) _rider.Gear = _gears.Gear;
-        new BridgeState { Gear = _gears.Gear, ErgIntensity = _ergIntensity, Rider = _rider?.Name ?? _lastRider, Riders = _riders }.Save();
+        new BridgeState { Gear = _gears.Gear, ErgIntensity = _ergIntensity, OwnErgW = _switch.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders }.Save();
     }
 
     /// <summary>
@@ -875,7 +997,13 @@ public sealed class BridgeEngine : IAsyncDisposable
         ? TrainerSpeedKmh() / 3.6 * _gears.Ratio / _cfg.TrainerGearRatio
         : Physics.Speed(_cadence, _gears.Ratio, _cfg.WheelCircumferenceM);
 
-    double ReportedSpeedKmh() => _mode is AppMode.Sim or AppMode.Idle ? VirtualSpeedMps() * 3.6 : TrainerSpeedKmh();
+    /// <summary>The trainer rides the virtual gears now: MyWhoosh's free ride, or its workout switched to the gears.</summary>
+    bool OnGears => _switch.On ? _mode == AppMode.Erg : _mode is AppMode.Sim or AppMode.Idle;
+
+    /// <summary>The mode for the log and status: MyWhoosh's, or what the rider's switch made of it.</summary>
+    string ModeName => !_switch.On ? _mode.ToString() : _mode == AppMode.Erg ? "ErgOnGears" : "OwnErg";
+
+    double ReportedSpeedKmh() => OnGears ? VirtualSpeedMps() * 3.6 : TrainerSpeedKmh();
 
     byte[] BikeDataFrame()
     {
@@ -902,6 +1030,8 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             var (mode, detail) = _mode switch
             {
+                AppMode.Erg when _switch.On => ("SIM", $"workout  {SimWattsText()}"),
+                _ when _switch.On && _dircon?.ClientCount > 0 => ("ERG", $"own  {_switch.OwnW} W"),
                 AppMode.Erg => ("ERG", _ergIntensity == 100 ? $"target {_targetW} W" : $"{_ergIntensity} %  target {_targetW} W"),
                 AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {SimWattsText()}"),
                 AppMode.Resistance => ("RES", $"res. {_resistance:0.0}"),
@@ -912,6 +1042,11 @@ public sealed class BridgeEngine : IAsyncDisposable
                 ?? (!_trainer.IsReady ? "no trainer link"
                 : _dircon?.ClientCount == 0 ? "waiting for MyWhoosh"
                 : _click.BatteryPercent is { } pct && pct <= _cfg.ClickBatteryLowPercent ? $"Click battery {pct} %" : null);
+            if (_switchNotice is { } sn)
+            {
+                if (DateTime.UtcNow > sn.Until) _switchNotice = null;
+                else warn ??= sn.Text;
+            }
             if (_riderNotice is { } note)
             {
                 // read on the home screen or in the pause menu, where the gear window hides: shown once the ride shows
@@ -932,7 +1067,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             var sb = new StringBuilder();
             sb.AppendLine($"TrainerBridge {Version}, up {(DateTime.UtcNow - _started):hh\\:mm\\:ss}");
-            sb.AppendLine($"mode {_mode}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W x {_ergIntensity} %");
+            sb.AppendLine($"mode {ModeName}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W x {_ergIntensity} %, own erg {_switch.OwnW} W{(_switch.On ? " (switch on)" : "")}");
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}");
