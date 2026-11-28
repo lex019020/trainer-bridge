@@ -57,10 +57,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     DateTime _lastCpLog;
     /// <summary>The last Control Point reply, repeated each second as an indication.</summary>
     byte[]? _lastCpReply;
-    /// <summary>The last ERG target from MyWhoosh (it repeats it every 5 s while ERG is on).</summary>
-    DateTime _lastErgUtc;
-    /// <summary>No ERG target for this long: MyWhoosh switched ERG off (it says nothing else with Gradient off), back to gears.</summary>
-    static readonly TimeSpan ErgStale = TimeSpan.FromSeconds(20);
+    /// <summary>Whether MyWhoosh's ERG targets have gone quiet while the rider pedals (then ERG is off: back to gears).</summary>
+    readonly ErgSilence _ergSilence = new();
     readonly DateTime _started = DateTime.UtcNow;
 
     public BridgeEngine(BridgeConfig cfg, IPlatform platform)
@@ -257,7 +255,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     break;
                 case FtmsOp.SetTargetPower when data.Length >= 3:
                     _ergTarget = BitConverter.ToInt16(data, 1);
-                    _lastErgUtc = DateTime.UtcNow;
+                    _ergSilence.Target();
                     SetMode(AppMode.Erg);
                     status = Ftms.StatusTargetPower(_ergTarget);
                     break;
@@ -677,9 +675,9 @@ public sealed class BridgeEngine : IAsyncDisposable
         TrainerCommand? desired;
         {
 
-            if (_mode == AppMode.Erg && DateTime.UtcNow - _lastErgUtc > ErgStale)
+            if (_mode == AppMode.Erg && _ergSilence.Tick(dt, _cadence > 0 || ReportedPower() > 0))
             {
-                Log.Info($"ERG: no target from MyWhoosh for {ErgStale.TotalSeconds:0} s (ERG off or paused): back to gears");
+                Log.Info($"ERG: no target from MyWhoosh in {ErgSilence.Limit.TotalSeconds:0} s of pedalling (ERG is off): back to gears");
                 SetMode(AppMode.Idle);
             }
             if (_dircon?.ClientCount == 0 && _mode != AppMode.Idle && (DateTime.UtcNow - _noClientsSince).TotalSeconds > _cfg.AppGoneSeconds)

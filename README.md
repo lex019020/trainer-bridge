@@ -56,7 +56,10 @@ gears will work, but the load may differ from the calculated one; you can adjust
 2. Start MyWhoosh. It connects to "Trainer Bridge" by itself (after the first setup, see below), and after the
    bridge restarts it also reconnects by itself.
 3. Ride. In Free Ride the mode is SIM: gears change the load. In a workout the mode is ERG: the trainer holds the
-   workout's power, and gears do not affect it. MyWhoosh sends the grade only while the avatar is moving; until the
+   workout's power, and gears do not affect it. A workout stands still until you pedal, and MyWhoosh sends no targets
+   then: the bridge keeps the last one, so the first pedal strokes already meet it. Only after 20 seconds of pedalling
+   without a target (ERG switched off in MyWhoosh) does it go back to the gears. MyWhoosh sends the grade only while
+   the avatar is moving; until the
    first pedal strokes the window shows "trainer free". If Gradient is off in MyWhoosh, it sends no grades at all,
    and the bridge keeps a flat road with gears.
 4. The Click turns itself off after 66 seconds without presses (that is how it behaves without the Zwift app). To
