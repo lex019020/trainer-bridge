@@ -387,6 +387,18 @@ public static class MenuScreens
         Dynamic: EventRows,
         Legend: new(310, 620, Column: true)); // over the featured card (the bridge does not open it)
 
+    /// <summary>
+    /// Events on a day without any: "Apologies, there are no events on this day." in the middle, no featured card, no
+    /// list; only the tabs and back. Probes on the back arrow, the dark "i" circle and its white letter, the tab bar and
+    /// the empty sheet.
+    /// </summary>
+    public static readonly MenuScreen EventsEmpty = new("events (empty)",
+        [P(30, 30, 0x3B4254), P(415, 652, 0x36425C), P(470, 652, 0x36425C), P(442, 652, 0xFEFEFD), P(1440, 95, 0xFDFDFB),
+         P(1000, 560, 0xF3F4F8), P(1700, 400, 0xF3F4F8)],
+        [Tab("Upcoming", 460, 37, 248, 65), Tab("Live", 710, 37, 250, 65), Tab("Group Workout", 962, 37, 247, 65), Tab("My Events", 1211, 37, 247, 65)],
+        Back: BackArrow,
+        Legend: new(960, 860));           // under the message, on the empty sheet
+
     /// <summary>An event: Participate (the main button) or Watch.</summary>
     public static readonly MenuScreen EventDetail = new("event",
         [P(30, 30, 0x3B4254), P(1703, 1000, 0x374350), P(1368, 1000, 0xFFFFFF), P(650, 150, 0x3A5AD5)],
@@ -502,7 +514,7 @@ public static class MenuScreens
     public static readonly IReadOnlyList<MenuScreen> All =
     [
         Loading, LoadingLogo, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
-        Events, Garage,
+        Events, EventsEmpty, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];
 

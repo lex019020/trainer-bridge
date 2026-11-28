@@ -61,7 +61,7 @@ public static class ScreenGraph
         new("home", "calendar", ["calendar"]),
         new("home", "devices", ["devices"]),
         new("home", "settings", ["settings"]),
-        new("home", "Events", ["events"]),
+        new("home", "Events", ["events", "events (empty)"]),
         new("home", "Garage", ["garage"]),
 
         // free ride
@@ -108,8 +108,10 @@ public static class ScreenGraph
         // events, garage
         new("events", "back", ["home"]),
         new("events", "event *", ["event"]),
-        new("events", "*", ["events"]),
-        new("event", "back", ["events"]),
+        new("events", "*", ["events", "events (empty)"]),
+        new("events (empty)", "back", ["home"]),
+        new("events (empty)", "*", ["events", "events (empty)"]),   // the other tabs may have events
+        new("event", "back", ["events", "events (empty)"]),
         new("event", "Participate", [.. Loadings, "ride", "event"], Slow: true),
         new("garage", "back|Done", ["home"]),
         new("garage", "*", ["garage", "yes / no"]),
