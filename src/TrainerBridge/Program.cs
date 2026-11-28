@@ -25,6 +25,7 @@ static class Program
             {
                 "--version" or "version" => Print($"TrainerBridge {Version}"),
                 "overlay-test" => OverlayTest(rest),
+                "frames-preview" => FramePreview.Run(rest),
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
                 "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
                 "meter-test" => Tests.MeterTest(rest).GetAwaiter().GetResult(),

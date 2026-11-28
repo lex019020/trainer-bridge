@@ -68,6 +68,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         public readonly int Gear = gear, Intensity = intensity, OwnW = ownW;
         public readonly long Seq = seq;
+        public readonly DateTime DownUtc = DateTime.UtcNow;
         public bool Released;
     }
     SwitchPress? _switchPress;
@@ -76,6 +77,17 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>What the switch did, in the gear window for a few seconds.</summary>
     (string Text, DateTime Until)? _switchNotice;
     readonly DateTime _started = DateTime.UtcNow;
+
+    /// <summary>A Click button is being held for an action, fired it, or was let go (for the hints' progress ring).</summary>
+    public event Action<HoldProgress>? Hold;
+
+    void RaiseHold(string letter, HoldStage stage, DateTime start, int ms, string what)
+    {
+        try { Hold?.Invoke(new HoldProgress(letter, stage, start, ms, what)); }
+        catch (Exception ex) { Log.Warn($"hold: {ex.Message}"); }
+    }
+
+    static string Letter(ClickButtons b) => b == ClickButtons.Plus ? "+" : b.ToString();
 
     public BridgeEngine(BridgeConfig cfg, IPlatform platform)
     {
@@ -360,7 +372,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     static readonly (ClickButtons Button, string Name)[] LetterButtons = [(ClickButtons.A, "A"), (ClickButtons.Y, "Y"), (ClickButtons.Z, "Z")];
 
     /// <summary>A letter press waiting for the junction check; Released/FallbackDown are guarded by _letterLock.</summary>
-    sealed class LetterPress { public bool Released, FallbackDown; public readonly DateTime DownUtc = DateTime.UtcNow; }
+    sealed class LetterPress { public bool Released, FallbackDown, HoldShown; public readonly DateTime DownUtc = DateTime.UtcNow; }
     /// <summary>Letter buttons whose press went to the menu (their release must not reach the fallback).</summary>
     readonly HashSet<string> _menuLetters = [];
     readonly object _letterLock = new();
@@ -419,16 +431,29 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>Y held in a ride (no junction): opens MyWhoosh's pause menu.</summary>
     void OpenMenuIfHeld(LetterPress press)
     {
+        lock (_letterLock)
+        {
+            if (press.Released) return;
+            press.HoldShown = true;
+        }
+        RaiseHold("Y", HoldStage.Started, press.DownUtc, _cfg.MenuLongPressMs, "pause menu");
         var wait = press.DownUtc + TimeSpan.FromMilliseconds(_cfg.MenuLongPressMs) - DateTime.UtcNow;
         if (wait > TimeSpan.Zero) Thread.Sleep(wait);
-        lock (_letterLock) if (press.Released) return;
-        Log.Info(Menus.OpenRideMenu() ? "click Y held: MyWhoosh menu opened" : "click Y held: not riding, nothing to open");
+        lock (_letterLock)
+        {
+            if (press.Released) return;
+            press.HoldShown = false;
+        }
+        bool opened = Menus.OpenRideMenu();
+        RaiseHold("Y", opened ? HoldStage.Fired : HoldStage.Released, press.DownUtc, _cfg.MenuLongPressMs, "pause menu");
+        Log.Info(opened ? "click Y held: MyWhoosh menu opened" : "click Y held: not riding, nothing to open");
     }
 
     /// <summary>A menu button that may be held: the short action runs on release, the hold action once held long enough.</summary>
     sealed class MenuPress(MenuKey shortKey, MenuKey holdKey)
     {
         public readonly MenuKey Short = shortKey, Hold = holdKey;
+        public readonly DateTime DownUtc = DateTime.UtcNow;
         public bool Released, HoldFired;
     }
     readonly Dictionary<ClickButtons, MenuPress> _menuPresses = [];
@@ -477,6 +502,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 continue;
             }
             lock (_letterLock) _menuPresses[b] = hold;
+            RaiseHold(Letter(b), HoldStage.Started, hold.DownUtc, _cfg.MenuHoldMs, hold.Hold.ToString());
             _ = Task.Run(async () =>
             {
                 await Task.Delay(_cfg.MenuHoldMs);
@@ -485,6 +511,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     if (hold.Released) return;
                     hold.HoldFired = true;
                 }
+                RaiseHold(Letter(b), HoldStage.Fired, hold.DownUtc, _cfg.MenuHoldMs, hold.Hold.ToString());
                 RunMenu(b, hold.Hold, " held");
             });
         }
@@ -502,7 +529,11 @@ public sealed class BridgeEngine : IAsyncDisposable
                 if (!released.HasFlag(b) || !_menuPresses.Remove(b, out p)) continue;
                 p.Released = true;
             }
-            if (!p.HoldFired) RunMenu(b, p.Short);
+            if (!p.HoldFired)
+            {
+                RaiseHold(Letter(b), HoldStage.Released, p.DownUtc, _cfg.MenuHoldMs, p.Hold.ToString());
+                RunMenu(b, p.Short);
+            }
             released &= ~b;
         }
         return released;
@@ -516,6 +547,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 press.Released = true;
                 if (press.FallbackDown) LetterFallback(name, down: false);
+                if (press.HoldShown) RaiseHold(name, HoldStage.Released, press.DownUtc, _cfg.MenuLongPressMs, "pause menu");
                 return;
             }
         }
@@ -558,6 +590,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 {
                     held.Released = true;
                     _switchPress = null;
+                    RaiseHold("B", HoldStage.Released, held.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
                 }
         lock (_letterLock)
             foreach (var (button, name) in LetterButtons)
@@ -585,6 +618,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 var press = new SwitchPress(_gears.Gear, _ergIntensity, _switch.OwnW, _ridePresses);
                 _switchPress = press;
+                RaiseHold("B", HoldStage.Started, press.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(_cfg.MenuLongPressMs);
@@ -594,10 +628,12 @@ public sealed class BridgeEngine : IAsyncDisposable
                         _switchPress = null;
                         if (_dircon?.ClientCount is null or 0)
                         {
+                            RaiseHold("B", HoldStage.Released, press.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
                             Log.Info("click B held: MyWhoosh is not connected, nothing to switch");
                             return;
                         }
                         if (_ridePresses == press.Seq) TakeBack(press);
+                        RaiseHold("B", HoldStage.Fired, press.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
                         ToggleSwitch();
                     }
                 });

@@ -12,6 +12,19 @@ sealed class OverlayForm : Form
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 200 };
     OverlayState? _last;
     int _topMostTick;
+    HoldProgress? _hold;
+    DateTime _holdEndUtc;
+    readonly System.Windows.Forms.Timer _holdTimer = new() { Interval = 16 };
+
+    /// <summary>Holding B in a ride (the ERG / SIM switch): a bar fills under the mode, flashes when it switches.</summary>
+    public void ShowHold(HoldProgress h)
+    {
+        if (h.Letter != "B" || h.What != "ERG / SIM") return;
+        _hold = h;
+        _holdEndUtc = DateTime.UtcNow;
+        _holdTimer.Start();
+        Invalidate();
+    }
 
     public OverlayForm(Func<OverlayState> state, string corner)
     {
@@ -26,6 +39,15 @@ sealed class OverlayForm : Form
         DoubleBuffered = true;
         Text = "Trainer Bridge";
         _timer.Tick += (_, _) => Tick();
+        _holdTimer.Tick += (_, _) =>
+        {
+            if (_hold is not { } h || (h.Stage != HoldStage.Started && (DateTime.UtcNow - _holdEndUtc).TotalMilliseconds > 450))
+            {
+                _hold = null;
+                _holdTimer.Stop();
+            }
+            Invalidate();
+        };
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -93,12 +115,45 @@ sealed class OverlayForm : Form
         g.DrawString(st.Mode, mid, modeBrush, 100 * s, 12 * s);
         g.DrawString(st.Detail, small, grey, 100 * s, 38 * s);
 
+        PaintHold(g, s, small);
+
         if (st.Warning is { } w)
         {
             g.DrawString(w, small, amber, new RectangleF(100 * s, 56 * s, Width - 104 * s, 30 * s));
         }
 
         Dot(g, s, 100, "trainer", st.Trainer);
+
+        void PaintHold(Graphics gr, float sc, Font font)
+        {
+            if (_hold is not { } h) return;
+            var now = DateTime.UtcNow;
+            double held = (now - h.StartUtc).TotalMilliseconds;
+            if (held < 110 && h.Stage == HoldStage.Started) return;
+            double p = Math.Clamp(held / h.DurationMs, 0, 1);
+            int alpha = 255;
+            if (h.Stage == HoldStage.Fired) { p = 1; alpha = (int)(255 * Math.Clamp(1 - (now - _holdEndUtc).TotalMilliseconds / 450, 0, 1)); }
+            else if (h.Stage == HoldStage.Released)
+            {
+                double t = Math.Clamp((now - _holdEndUtc).TotalMilliseconds / 200, 0, 1);
+                p = Math.Clamp((_holdEndUtc - h.StartUtc).TotalMilliseconds / h.DurationMs, 0, 1) * (1 - t);
+                alpha = (int)(255 * (1 - t));
+            }
+            // a bar across the window above the dots: "B held: ERG / SIM", filling to the right
+            var bar = new RectangleF(100 * sc, 58 * sc, Width - 112 * sc, 22 * sc);
+            using var back = new SolidBrush(Color.FromArgb(alpha * 60 / 255, 255, 255, 255));
+            using var fill = new SolidBrush(Color.FromArgb(alpha, h.Stage == HoldStage.Fired ? Color.FromArgb(80, 210, 120) : Color.FromArgb(255, 190, 60)));
+            using var text = new SolidBrush(Color.FromArgb(alpha, 18, 18, 22));
+            using var path = Rounded(Rectangle.Round(bar), (int)(11 * sc));
+            gr.FillPath(back, path);
+            var clip = gr.Clip;
+            gr.SetClip(new RectangleF(bar.X, bar.Y, (float)(bar.Width * p), bar.Height));
+            gr.FillPath(fill, path);
+            gr.Clip = clip;
+            using var white = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255));
+            gr.DrawString(h.Stage == HoldStage.Fired ? "switched" : "hold B: ERG / SIM", font, p > 0.5 ? text : white,
+                bar, new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+        }
         Dot(g, s, 160, "click", st.Click);
         Dot(g, s, 200, "app", st.App);
 

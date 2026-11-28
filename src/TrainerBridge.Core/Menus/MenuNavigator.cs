@@ -22,6 +22,9 @@ public sealed class ProbeReader(IScreen screen)
     /// <summary>The whole screen, captured once on first use (one capture is much faster than one per probe).</summary>
     byte[] Frame => _frame ??= screen.Capture(0, 0, _size.W, _size.H, out _stride);
 
+    /// <summary>The captured screen itself (to find the buttons' outlines in).</summary>
+    public ScreenPixels Pixels => new(Frame, _stride, _size.W, _size.H);
+
     /// <summary>Average colour 0xRRGGBB of the (2r+1)² pixels around (x, y).</summary>
     public int Rgb(int x, int y, int r = 3)
     {
@@ -69,8 +72,28 @@ public sealed class ProbeReader(IScreen screen)
 }
 
 /// <summary>The recognised screen, its items now, the selected one and a press waiting for confirmation.</summary>
+/// <summary>One capture of the screen, where the outlines of its buttons are found when asked for (once each).</summary>
+public sealed class ScreenPixels(byte[] px, int stride, int width, int height)
+{
+    readonly Dictionary<Area, Shape?> _shapes = [];
+
+    /// <summary>The real outline of the button at <paramref name="onScreen"/> (screen pixels), null when it has none.</summary>
+    public Shape? ShapeOf(Area onScreen)
+    {
+        lock (_shapes)
+        {
+            if (!_shapes.TryGetValue(onScreen, out var shape))
+                _shapes[onScreen] = shape = ShapeFinder.Find(px, stride, width, height, onScreen);
+            return shape;
+        }
+    }
+}
+
 public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targets, int Index, MenuTarget? Pending, double ScaleX, double ScaleY)
 {
+    /// <summary>The capture the screen was recognised in: the buttons' outlines (null in tests that make states up).</summary>
+    public ScreenPixels? Pixels { get; init; }
+
     public MenuTarget? Current => Targets.Count == 0 ? null : Targets[Math.Clamp(Index, 0, Targets.Count - 1)];
     /// <summary>A target's area in real screen pixels.</summary>
     public Area OnScreen(MenuTarget t) => t.Area.Scale(ScaleX, ScaleY);
@@ -175,7 +198,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
                 int i = _index.GetValueOrDefault(s.Name);
                 if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
-                state = new MenuState(s, targets, targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1), _pending, r.ScaleX, r.ScaleY);
+                state = new MenuState(s, targets, targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1), _pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
             }
             Last = state;
             _lastUtc = DateTime.UtcNow;
@@ -647,7 +670,10 @@ public sealed record ScreenState(MenuState? Menu, IReadOnlyList<JunctionTile> Ti
     public bool Fresh => DateTime.UtcNow - Utc < TimeSpan.FromSeconds(1.5);
 }
 
-/// <summary>Looks at the screen about three times a second while MyWhoosh is in front (menus, junction tiles).</summary>
+/// <summary>
+/// Looks at the screen four times a second while MyWhoosh is in front (menus, junction tiles), and every 40 ms after a
+/// click or a scroll until the screen has settled: the frame then shows on the new screen as soon as its animation ends.
+/// </summary>
 public sealed class ScreenWatcher
 {
     readonly MenuNavigator _menus;
@@ -660,16 +686,34 @@ public sealed class ScreenWatcher
         _junctions = junctions;
         _period = period ?? TimeSpan.FromMilliseconds(250);
         _menus.Changed += m => Publish(State with { Menu = m, Utc = DateTime.UtcNow });
-        // after a click MyWhoosh animates to the next screen: look a few times while it does
-        _menus.Clicked += () => _ = Task.Run(async () =>
+        // after a click MyWhoosh animates to the next screen: look often while it does, until the same screen (and
+        // item) has shown four times running, for at most 1.5 s (a newer click starts over)
+        _menus.Clicked += () =>
         {
-            foreach (int ms in new[] { 120, 180, 350 })
+            int burst = Interlocked.Increment(ref _burst);
+            _ = Task.Run(async () =>
             {
-                await Task.Delay(ms);
-                try { Look(); } catch (Exception ex) { Log.Warn($"screen watcher: {ex.Message}"); }
-            }
-        });
+                var until = DateTime.UtcNow + TimeSpan.FromSeconds(1.5);
+                string? last = null;
+                int same = 0;
+                while (DateTime.UtcNow < until && burst == Volatile.Read(ref _burst))
+                {
+                    await Task.Delay(40);
+                    try
+                    {
+                        var st = Look();
+                        string now = $"{st.Menu?.Screen.Name}|{st.Menu?.Current?.Name}|{st.Menu?.Targets.Count}";
+                        same = now == last && st.Menu is not null ? same + 1 : 0;
+                        last = now;
+                        if (same >= 3) break;
+                    }
+                    catch (Exception ex) { Log.Warn($"screen watcher: {ex.Message}"); break; }
+                }
+            });
+        };
     }
+
+    int _burst;
 
     public ScreenState State { get; private set; } = ScreenState.Empty;
     public event Action<ScreenState>? Changed;

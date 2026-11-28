@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Menus;
+using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Ui;
 
@@ -25,15 +26,80 @@ sealed class ScreenHints : IDisposable
     readonly Dictionary<string, Color> _colors = new(StringComparer.OrdinalIgnoreCase);
     readonly bool _junctions, _menus;
     readonly HintForm _form;
+    readonly FrameForm _frame;
 
-    public ScreenHints(BridgeConfig cfg)
+    public ScreenHints(BridgeConfig cfg, IScreen? screen = null)
     {
+        _screen = cfg.HintsInCaptures ? null : screen;   // the frame must not see itself
+        _ui = SynchronizationContext.Current;
         _junctions = cfg.JunctionClicks && cfg.JunctionHints;
         _menus = cfg.MenuNavigation;
         foreach (var (letter, text) in cfg.ClickButtonColors) _colors[letter] = ParseColor(text);
         _form = new HintForm(excludeFromCapture: !cfg.HintsInCaptures, frameColor: ColorOf("A"));
+        _frame = new FrameForm(ColorOf("A"), excludeFromCapture: !cfg.HintsInCaptures);
         foreach (var (letter, dirText) in cfg.ClickJunction)
             if (Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var d)) _letters.TryAdd(d, letter.ToUpperInvariant());
+        if (_screen is not null && _ui is not null) new Thread(LiveOutline) { IsBackground = true, Name = "live outline" }.Start();
+    }
+
+    // ---- the live outline: the framed button is watched about 30 times a second; when MyWhoosh animates it (it grows
+    // under the pointer, pulses, shifts a little) its outline is found again and the frame follows it
+    readonly IScreen? _screen;
+    readonly SynchronizationContext? _ui;
+    readonly object _liveLock = new();
+    (Area Area, Shape Shape, string Screen, Point Origin, int Version)? _live;
+    int _liveVersion;
+    volatile bool _disposed;
+
+    void Watch(Area? area, Shape? shape, string? screen, Point origin)
+    {
+        lock (_liveLock)
+        {
+            if (area is not { } a || shape is not { } s || screen is null) { _live = null; return; }
+            // the same button looked at again: keep watching it (its outline from the new look)
+            if (_live is { } was && was.Area == a && was.Screen == screen) { _live = was with { Shape = s, Origin = origin }; return; }
+            _live = (a, s, screen, origin, ++_liveVersion);
+        }
+    }
+
+    void LiveOutline()
+    {
+        long lastSum = -1;
+        int lastVersion = -1;
+        while (!_disposed)
+        {
+            Thread.Sleep(33);
+            (Area Area, Shape Shape, string Screen, Point Origin, int Version)? live;
+            lock (_liveLock) live = _live;
+            if (live is not { } w) { lastSum = -1; continue; }
+            try
+            {
+                // the button with room around it (more than the finder's own margin: no false screen edges)
+                var (sw, sh) = _screen!.Size;
+                var s = w.Shape.Offset(-w.Origin.X, -w.Origin.Y);
+                int x0 = Math.Max(0, Math.Min(s.X, w.Area.X) - 56), y0 = Math.Max(0, Math.Min(s.Y, w.Area.Y) - 56);
+                int x1 = Math.Min(sw, Math.Max(s.Right, w.Area.X + w.Area.W) + 56), y1 = Math.Min(sh, Math.Max(s.Bottom, w.Area.Y + w.Area.H) + 56);
+                if (x1 - x0 < 16 || y1 - y0 < 16) continue;
+                var px = _screen.Capture(x0, y0, x1 - x0, y1 - y0, out int stride);
+                long sum = 0;
+                for (int i = 0; i < px.Length; i += 28) sum = sum * 31 + px[i];
+                if (sum == lastSum && w.Version == lastVersion) continue;
+                bool first = w.Version != lastVersion;
+                (lastSum, lastVersion) = (sum, w.Version);
+                if (first) continue;    // the look that placed the frame saw this already
+                var rel = new Area(w.Area.X - x0, w.Area.Y - y0, w.Area.W, w.Area.H);
+                if (ShapeFinder.Find(px, stride, x1 - x0, y1 - y0, rel) is not { } found) continue;
+                var moved = found.Offset(x0 + w.Origin.X, y0 + w.Origin.Y);
+                if (moved == w.Shape) continue;
+                lock (_liveLock) if (_live?.Version == w.Version) _live = w with { Shape = moved };
+                _ui!.Post(_ =>
+                {
+                    lock (_liveLock) if (_live?.Version != w.Version) return;
+                    _frame.SetShape(moved, w.Screen, glideMs: 45);
+                }, null);
+            }
+            catch (Exception ex) { Log.Warn($"live outline: {ex.Message}"); Thread.Sleep(1000); }
+        }
     }
 
     static Color ParseColor(string? text)
@@ -67,7 +133,8 @@ sealed class ScreenHints : IDisposable
     {
         var origin = Screen.PrimaryScreen!.Bounds.Location; // state is in primary-screen pixels
         var badges = new List<HintBadge>();
-        Rectangle? frame = null, panel = null;
+        Shape? frame = null;
+        Rectangle? panel = null;
         if (_launch != LaunchStage.None)
         {
             var bounds = Screen.PrimaryScreen!.Bounds;
@@ -95,7 +162,10 @@ sealed class ScreenHints : IDisposable
             var badge = new HintBadge(0, origin.Y + a.Cy, d, "Y", ColorOf("Y"), false, Hold: true);
             badges.Add(badge with { X = origin.X + Math.Max(a.X, badge.Outer + 2) });
         }
-        _form.SetHints(badges, frame, panel);
+        _frame.SetShape(frame, st.Menu?.Screen.Name);
+        Watch(frame is null ? null : _frameArea, frame, st.Menu?.Screen.Name, origin);
+        _form.SetHints(badges, null, panel);
+        if (frame is not null) _form.Raise();   // the badges over the frame
     }
 
     /// <summary>
@@ -103,23 +173,28 @@ sealed class ScreenHints : IDisposable
     /// the frame goes; held buttons (an arc around the badge): "+" on the back button, Y on the main button; a legend
     /// with words where the screen has room for it.
     /// </summary>
-    (Rectangle? Frame, Rectangle? Panel) MenuHints(MenuState m, Point origin, List<HintBadge> badges)
+    (Shape? Frame, Rectangle? Panel) MenuHints(MenuState m, Point origin, List<HintBadge> badges)
     {
         int d = Math.Max(32, (int)(44 * m.ScaleY));
         int small = d * 4 / 5;
         Rectangle R(MenuTarget t) { var a = m.OnScreen(t); return new Rectangle(a.X + origin.X, a.Y + origin.Y, a.W, a.H); }
-        Rectangle? frame = null;
+        Shape? frame = null;
         var screen = Screen.PrimaryScreen!.Bounds;
         var legend = new List<(string Letter, string Text, bool Hold)>();
         bool obc = m.Screen.Obc is not null;
 
         if (!obc && m.Current is { } cur)
         {
-            var f = R(cur);
-            f.Inflate(6, 6);
-            frame = f;
+            // the button's real outline where it can be told from its surroundings, else its area slightly rounded
+            var a = m.OnScreen(cur);
+            var shape = (m.Pixels?.ShapeOf(a) ?? FallbackShape(a)).Offset(origin.X, origin.Y);
+            frame = shape;
+            _frameArea = a;
+            // "+" sits on the ring at its top left corner
+            float rm = _frame.RingMiddle, cr = shape.TopLeft + rm;
+            int bx = (int)Math.Round(shape.X - rm + cr * (1 - Math.Sqrt(0.5))), by = (int)Math.Round(shape.Y - rm + cr * (1 - Math.Sqrt(0.5)));
             string? label = m.Pending == cur ? $"+ again: {Nice(cur.Name)}" : null;
-            badges.Add(new HintBadge(f.Left, f.Top, d, "+", ColorOf("+"), false, label));
+            badges.Add(new HintBadge(bx, by, d, "+", ColorOf("+"), false, label));
             // where each arrow button takes the frame
             var marked = new Dictionary<MenuTarget, int>();
             bool anyArrow = false;
@@ -188,6 +263,15 @@ sealed class ScreenHints : IDisposable
         }
         return (frame, panel);
     }
+
+    /// <summary>
+    /// An item whose outline cannot be told from its surroundings (a white icon on a white page, a tab in its bar):
+    /// MyWhoosh draws a square one as a circle and a low one as a pill; bigger ones get slightly rounded corners.
+    /// </summary>
+    public static Shape FallbackShape(Area a) =>
+        Math.Abs(a.W - a.H) <= Math.Max(a.W, a.H) * 0.15 && Math.Max(a.W, a.H) <= 130 ? new Shape(a.X, a.Y, a.W, a.H, Math.Min(a.W, a.H) / 2)
+        : a.H <= 90 ? new Shape(a.X, a.Y, a.W, a.H, Math.Min(a.W, a.H) / 2)
+        : new Shape(a.X, a.Y, a.W, a.H, 10);
 
     const string Diamond = "◆";
 
@@ -264,7 +348,17 @@ sealed class ScreenHints : IDisposable
         return name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
     }
 
-    public void Dispose() => _form.Dispose();
+    /// <summary>Call on the UI thread: a button held for an action (its badges' ring fills, flashes when it fires).</summary>
+    public void ShowHold(HoldProgress h) => _form.SetHold(h);
+
+    Area _frameArea;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _form.Dispose();
+        _frame.Dispose();
+    }
 }
 
 /// <summary>Borderless, click-through, never-focused window shaped as the badges and the frame; left out of screen captures.</summary>
@@ -280,6 +374,11 @@ sealed class HintForm : Form
     {
         _excludeFromCapture = excludeFromCapture;
         FrameColor = frameColor;
+        _holdTimer.Tick += (_, _) =>
+        {
+            if (!HoldVisible(DateTime.UtcNow)) _holdTimer.Stop();
+            Invalidate();
+        };
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -291,6 +390,69 @@ sealed class HintForm : Form
     }
 
     protected override bool ShowWithoutActivation => true;
+
+    // ---- a held button: its badges' ring fills while it is held, flashes when it fires, fades when let go early
+    HoldProgress? _hold;
+    DateTime _holdEndUtc;
+    readonly System.Windows.Forms.Timer _holdTimer = new() { Interval = 16 };
+    /// <summary>Nothing shows for a short press (most presses of a button that can also be held).</summary>
+    const int HoldQuietMs = 110, HoldFlashMs = 380, HoldFadeMs = 200;
+
+    public void SetHold(HoldProgress h)
+    {
+        if (h.Stage != HoldStage.Started && _hold is { } was && (was.Letter != h.Letter || was.StartUtc != h.StartUtc)) return;
+        _hold = h;
+        _holdEndUtc = DateTime.UtcNow;
+        _holdTimer.Start();
+        Invalidate();
+    }
+
+    bool HoldVisible(DateTime now) => _hold is { } h && h.Stage switch
+    {
+        HoldStage.Started => true,
+        HoldStage.Fired => (now - _holdEndUtc).TotalMilliseconds < HoldFlashMs,
+        _ => (now - _holdEndUtc).TotalMilliseconds < HoldFadeMs,
+    };
+
+    /// <summary>The progress ring over a held badge: filling, full and fading out after it fired, shrinking back when let go.</summary>
+    void PaintHold(Graphics g, HintBadge b)
+    {
+        if (_hold is not { } h || !b.Hold || b.Letter != h.Letter) return;
+        var now = DateTime.UtcNow;
+        double held = (now - h.StartUtc).TotalMilliseconds;
+        if (h.Stage == HoldStage.Started && held < HoldQuietMs) return;
+        double progress = Math.Clamp(held / h.DurationMs, 0, 1), alpha = 1, width = 5;
+        if (h.Stage == HoldStage.Fired)
+        {
+            double t = (now - _holdEndUtc).TotalMilliseconds / HoldFlashMs;
+            if (t >= 1) return;
+            progress = 1;
+            width = 5 + 2 * Math.Sin(Math.PI * Math.Min(1, t * 2));   // a short pulse
+            alpha = 1 - Math.Max(0, t - 0.5) * 2;
+        }
+        else if (h.Stage == HoldStage.Released)
+        {
+            double t = (now - _holdEndUtc).TotalMilliseconds / HoldFadeMs;
+            if (t >= 1 || (_holdEndUtc - h.StartUtc).TotalMilliseconds < HoldQuietMs) return;
+            progress = Math.Clamp((_holdEndUtc - h.StartUtc).TotalMilliseconds / h.DurationMs, 0, 1) * (1 - t);
+            alpha = 1 - t;
+        }
+        float o = b.Outer - 2.5f;
+        var c = Color.FromArgb((int)(255 * alpha), FrameColor);
+        using var dark = new Pen(Color.FromArgb((int)(170 * alpha), 20, 22, 28), (float)width + 2) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        using var pen = new Pen(c, (float)width) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        float sweep = (float)(360 * progress);
+        if (sweep < 1) return;
+        var rect = new RectangleF(b.X - Left - o, b.Y - Top - o, 2 * o, 2 * o);
+        g.DrawArc(dark, rect, -90, sweep);
+        g.DrawArc(pen, rect, -90, sweep);
+        if (h.Stage == HoldStage.Fired)
+        {
+            // fired: the badge glows in the ring's colour for a moment
+            using var glow = new SolidBrush(Color.FromArgb((int)(110 * alpha), FrameColor));
+            g.FillEllipse(glow, b.X - Left - b.Diameter / 2f, b.Y - Top - b.Diameter / 2f, b.Diameter, b.Diameter);
+        }
+    }
 
     protected override CreateParams CreateParams
     {
@@ -321,6 +483,14 @@ sealed class HintForm : Form
         p.CloseFigure();
         return p;
     }
+
+    /// <summary>Above the other top-most windows (the frame), without taking the focus.</summary>
+    public void Raise()
+    {
+        if (Visible) SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST, NOSIZE | NOMOVE | NOACTIVATE
+    }
+
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     public static Font LabelFont(int d) => new("Segoe UI Semibold", d * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
 
@@ -448,6 +618,7 @@ sealed class HintForm : Form
                 using var white = new SolidBrush(Color.White);
                 g.DrawString(label, lf, white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), new StringFormat { LineAlignment = StringAlignment.Center });
             }
+            PaintHold(g, b);
         }
 
         static Color Blend(Color a, Color b, double t) =>

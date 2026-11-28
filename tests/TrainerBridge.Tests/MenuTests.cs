@@ -563,6 +563,34 @@ public class MenuTests
         }
     }
 
+    /// <summary>
+    /// Developer tool: every target's outline in every reference screenshot, to a TSV (TB_SHAPES_DUMP=path), to be
+    /// drawn over the screenshots and looked at.
+    /// </summary>
+    [Fact]
+    public void DumpShapes()
+    {
+        var output = Environment.GetEnvironmentVariable("TB_SHAPES_DUMP");
+        var dir = FindScreenshots();
+        if (output is null || dir is null) return;
+        var lines = new List<string>();
+        foreach (var file in Directory.GetFiles(dir).Order())
+        {
+            var screen = FakeScreen.FromFile(file);
+            var (nav, _, _) = Make(screen, obcOn: () => false);
+            if (nav.Recognize() is not { } s) continue;
+            var all = s.Targets.Concat(new[] { s.Screen.Back, s.Screen.Main }.OfType<MenuTarget>()).DistinctBy(t => (t.Name, t.Area));
+            foreach (var t in all)
+            {
+                var a = s.OnScreen(t);
+                var shape = ShapeFinder.Find(screen.Px, FakeScreen.W * 4, FakeScreen.W, FakeScreen.H, a);
+                lines.Add($"{Path.GetFileName(file)}	{s.Screen.Name}	{t.Name}	{a.X},{a.Y},{a.W},{a.H}	" +
+                          (shape is { } sh ? $"{sh.X},{sh.Y},{sh.W},{sh.H},{sh.TopLeft},{sh.TopRight},{sh.BottomRight},{sh.BottomLeft}" : "-"));
+            }
+        }
+        File.WriteAllLines(output, lines);
+    }
+
     static string? FindScreenshots()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)

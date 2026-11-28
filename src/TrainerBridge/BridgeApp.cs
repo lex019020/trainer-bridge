@@ -100,9 +100,15 @@ sealed class TrayContext : ApplicationContext
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
         }
-        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer) _hints = new ScreenHints(cfg);
+        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer) _hints = new ScreenHints(cfg, platform.Screen);
         // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
         if (engine.Launch is { } launch) launch.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
+        // a button held for an action: the ring around its badge fills (the ERG / SIM switch in the gear window)
+        engine.Hold += h => _ui.Post(_ =>
+        {
+            _hints?.ShowHold(h);
+            _overlay?.ShowHold(h);
+        }, null);
         // what is on the screen (menu, junction): hints, and the gear window hides in MyWhoosh menus
         engine.Watcher.Changed += st => _ui.Post(_ =>
         {

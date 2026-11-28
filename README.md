@@ -107,6 +107,17 @@ gears will work, but the load may differ from the calculated one; you can adjust
    buttons to hold; the legend in words (the cross laid out as a diamond, as on the Click) sits in a spot chosen for
    each screen: by the action buttons, on a free strip, or over something the bridge does not touch (in the garage,
    as a column on the right). The gear window hides in menus.
+   **The frame follows the button itself**: the bridge finds the button's real outline on the screen (pills, rounded
+   cards, circles, outlined buttons, a selected tab round on one end only, the back button cut by the screen's corner)
+   and draws an antialiased ring a few pixels around it with each corner's own radius. Where a button cannot be told
+   from its surroundings (a white icon on a white page, a tab in its bar), a square item gets a circle and a low one a
+   pill. The frame glides to the next button on the same screen, and about 30 times a second the framed button is
+   looked at again: when MyWhoosh animates it (it grows, pulses, shifts a little) the frame follows its outline.
+   After a click or a scroll the bridge looks at the screen every 40 ms until it has settled, so the frame shows on
+   the new screen right when MyWhoosh's animation ends (during the slide itself it is hidden).
+   **Holding** a button for an action fills a ring around its badge (and the "Hold:" badge in the legend) while you
+   hold it: full means it fires, then it flashes; let go early and it shrinks back. Holding B in a ride (the ERG / SIM
+   switch) fills a bar in the gear window.
    Scrolling: the workout grid has "‹ scroll" / "scroll ›" items at its edges (MyWhoosh scrolls it only with its own
    focus, so the bridge presses OpenBikeControl left/right; the mouse wheel while OpenBikeControl is off); the event list and the garage have "scroll up" /
    "scroll down" items at the top and bottom (mouse wheel). Scrolling is continuous: on the last card in a direction, pressing
