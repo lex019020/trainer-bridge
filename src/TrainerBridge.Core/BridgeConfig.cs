@@ -144,6 +144,8 @@ public sealed class BridgeConfig
     /// </summary>
     public bool RideSwitch { get; set; } = true;
     public int OwnErgStepW { get; set; } = 10;
+    /// <summary>How long B is held for the ERG / SIM switch (a ring around B in the gear window fills meanwhile).</summary>
+    public int RideSwitchHoldMs { get; set; } = 3000;
 
     public int MinPowerW { get; set; } = 30;
     public int MaxPowerW { get; set; } = 1000;
@@ -233,6 +235,7 @@ public sealed class BridgeConfig
         MaxPowerW = Math.Clamp(MaxPowerW, 100, 1500);
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
         OwnErgStepW = Math.Clamp(OwnErgStepW, 1, 50);
+        RideSwitchHoldMs = Math.Clamp(RideSwitchHoldMs, 800, 6000);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
         if (BikeMassKg is < 0 or > 40) BikeMassKg = 11;

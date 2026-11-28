@@ -102,7 +102,7 @@ sealed class ScreenHints : IDisposable
         }
     }
 
-    static Color ParseColor(string? text)
+    public static Color ParseColor(string? text)
     {
         try { if (!string.IsNullOrWhiteSpace(text)) return ColorTranslator.FromHtml(text); }
         catch (Exception ex) when (ex is ArgumentException or FormatException) { Log.Warn($"hints: bad colour '{text}'"); }

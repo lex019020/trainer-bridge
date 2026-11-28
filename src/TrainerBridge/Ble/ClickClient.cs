@@ -186,6 +186,8 @@ sealed class ClickClient : BleLink, IClickDevice
                         var up = now - _connectedAt;
                         if (up < _keepAliveEvery) continue;
                         if (now - _lastPress < TimeSpan.FromSeconds(2) && up < _keepAliveEvery + TimeSpan.FromSeconds(8)) continue;
+                        // nor while a button is held (the 3 s hold of the ERG / SIM switch would lose its release)
+                        if (_lastMap is { } held && held != 0xFFFFFFFF && up < _keepAliveEvery + TimeSpan.FromSeconds(12)) continue;
                         if (!KeepAwakeWhen()) { _connectedAt = now; continue; } // let it sleep, saves its battery
                         if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rr))
                         {

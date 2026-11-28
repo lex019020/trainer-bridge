@@ -4,32 +4,36 @@ using TrainerBridge.Core;
 
 namespace TrainerBridge.Ui;
 
-/// <summary>Small borderless always-on-top window with the gear number. Never takes focus, clicks pass through.</summary>
+/// <summary>
+/// Small borderless always-on-top window with the gear number and the ERG / SIM switch: the active mode highlighted,
+/// and the B badge whose ring fills while B is held (the switch fires when it is full). Never takes focus, clicks
+/// pass through.
+/// </summary>
 sealed class OverlayForm : Form
 {
     readonly Func<OverlayState> _state;
     readonly string _corner;
+    readonly Color _switchColor;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 200 };
+    readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
     OverlayState? _last;
     int _topMostTick;
+
+    // B held for the switch: its progress, and how it ended
     HoldProgress? _hold;
     DateTime _holdEndUtc;
-    readonly System.Windows.Forms.Timer _holdTimer = new() { Interval = 16 };
+    const int QuietMs = 110, FlashMs = 500, FadeMs = 220;
 
-    /// <summary>Holding B in a ride (the ERG / SIM switch): a bar fills under the mode, flashes when it switches.</summary>
-    public void ShowHold(HoldProgress h)
-    {
-        if (h.Letter != "B" || h.What != "ERG / SIM") return;
-        _hold = h;
-        _holdEndUtc = DateTime.UtcNow;
-        _holdTimer.Start();
-        Invalidate();
-    }
+    // the highlight slides between SIM (0) and ERG (1)
+    double _slideFrom, _slideTo, _slide;
+    DateTime _slideStart;
+    const double SlideMs = 220;
 
-    public OverlayForm(Func<OverlayState> state, string corner)
+    public OverlayForm(Func<OverlayState> state, string corner, Color switchColor)
     {
         _state = state;
         _corner = corner;
+        _switchColor = switchColor;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -39,15 +43,26 @@ sealed class OverlayForm : Form
         DoubleBuffered = true;
         Text = "Trainer Bridge";
         _timer.Tick += (_, _) => Tick();
-        _holdTimer.Tick += (_, _) =>
+        _anim.Tick += (_, _) =>
         {
-            if (_hold is not { } h || (h.Stage != HoldStage.Started && (DateTime.UtcNow - _holdEndUtc).TotalMilliseconds > 450))
-            {
-                _hold = null;
-                _holdTimer.Stop();
-            }
+            var now = DateTime.UtcNow;
+            bool holding = _hold is { } h && (h.Stage == HoldStage.Started
+                || (now - _holdEndUtc).TotalMilliseconds < (h.Stage == HoldStage.Fired ? FlashMs : FadeMs));
+            bool sliding = (now - _slideStart).TotalMilliseconds < SlideMs;
+            if (!holding && !sliding) _anim.Stop();
             Invalidate();
         };
+    }
+
+    /// <summary>Holding B in a ride (the ERG / SIM switch): the ring around B fills, flashes when it switches.</summary>
+    public void ShowHold(HoldProgress h)
+    {
+        if (h.Letter != "B" || h.What != "ERG / SIM") return;
+        if (h.Stage != HoldStage.Started && _hold is { } was && was.StartUtc != h.StartUtc) return;
+        _hold = h;
+        _holdEndUtc = DateTime.UtcNow;
+        _anim.Start();
+        Invalidate();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -79,14 +94,28 @@ sealed class OverlayForm : Form
         int x = _corner.EndsWith("Left", StringComparison.OrdinalIgnoreCase) ? wa.Left + m : wa.Right - Width - m;
         int y = _corner.StartsWith("Bottom", StringComparison.OrdinalIgnoreCase) ? wa.Bottom - Height - m : wa.Top + m;
         Location = new Point(x, y);
-        using var path = Rounded(new Rectangle(0, 0, Width, Height), (int)(14 * s));
+        using var path = Rounded(new RectangleF(0, 0, Width, Height), 14 * s);
         Region = new Region(path);
     }
 
     void Tick()
     {
         var st = _state();
-        if (st != _last) { _last = st; Invalidate(); }
+        if (st != _last)
+        {
+            // the mode changed: the highlight slides over
+            double to = st.Mode == "ERG" ? 1 : 0;
+            if ((st.Mode is "ERG" or "SIM") && to != _slideTo)
+            {
+                bool first = _last is null || _last.Mode is not ("ERG" or "SIM");
+                _slideFrom = first ? to : _slide;
+                _slideTo = to;
+                _slideStart = DateTime.UtcNow;
+                if (!first) _anim.Start();
+            }
+            _last = st;
+            Invalidate();
+        }
         // Full-screen apps can push the window down; re-assert top-most every few seconds without activating.
         // (no SWP_SHOWWINDOW: the tray hides the overlay while MyWhoosh is not running)
         if (Visible && ++_topMostTick % 15 == 0)
@@ -101,9 +130,10 @@ sealed class OverlayForm : Form
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         float s = DeviceDpi / 96f;
 
-        using var big = new Font("Segoe UI Semibold", 46 , FontStyle.Bold, GraphicsUnit.Point);
-        using var mid = new Font("Segoe UI", 13 , FontStyle.Regular, GraphicsUnit.Point);
-        using var small = new Font("Segoe UI", 9.5f , FontStyle.Regular, GraphicsUnit.Point);
+        using var big = new Font("Segoe UI Semibold", 46, FontStyle.Bold, GraphicsUnit.Point);
+        using var mid = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Point);
+        using var seg = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold, GraphicsUnit.Point);
+        using var small = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
         using var white = new SolidBrush(Color.White);
         using var grey = new SolidBrush(Color.FromArgb(170, 170, 180));
         using var amber = new SolidBrush(Color.FromArgb(255, 190, 60));
@@ -111,49 +141,19 @@ sealed class OverlayForm : Form
         g.DrawString(st.Gear.ToString(), big, white, 10 * s, 2 * s);
         g.DrawString($"/ {st.GearCount}", small, grey, 12 * s, 84 * s);
 
-        var modeBrush = st.Mode == "ERG" ? amber : white;
-        g.DrawString(st.Mode, mid, modeBrush, 100 * s, 12 * s);
-        g.DrawString(st.Detail, small, grey, 100 * s, 38 * s);
-
-        PaintHold(g, s, small);
+        string detail = st.Detail;
+        if (st.Mode is "ERG" or "SIM")
+        {
+            PaintSwitch(g, s, seg, st);
+            if (HoldText(st) is { } holdText) detail = holdText;
+        }
+        else g.DrawString(st.Mode, mid, white, 100 * s, 12 * s);
+        g.DrawString(detail, small, grey, 100 * s, 42 * s);
 
         if (st.Warning is { } w)
-        {
-            g.DrawString(w, small, amber, new RectangleF(100 * s, 56 * s, Width - 104 * s, 30 * s));
-        }
+            g.DrawString(w, small, amber, new RectangleF(100 * s, 60 * s, Width - 104 * s, 30 * s));
 
         Dot(g, s, 100, "trainer", st.Trainer);
-
-        void PaintHold(Graphics gr, float sc, Font font)
-        {
-            if (_hold is not { } h) return;
-            var now = DateTime.UtcNow;
-            double held = (now - h.StartUtc).TotalMilliseconds;
-            if (held < 110 && h.Stage == HoldStage.Started) return;
-            double p = Math.Clamp(held / h.DurationMs, 0, 1);
-            int alpha = 255;
-            if (h.Stage == HoldStage.Fired) { p = 1; alpha = (int)(255 * Math.Clamp(1 - (now - _holdEndUtc).TotalMilliseconds / 450, 0, 1)); }
-            else if (h.Stage == HoldStage.Released)
-            {
-                double t = Math.Clamp((now - _holdEndUtc).TotalMilliseconds / 200, 0, 1);
-                p = Math.Clamp((_holdEndUtc - h.StartUtc).TotalMilliseconds / h.DurationMs, 0, 1) * (1 - t);
-                alpha = (int)(255 * (1 - t));
-            }
-            // a bar across the window above the dots: "B held: ERG / SIM", filling to the right
-            var bar = new RectangleF(100 * sc, 58 * sc, Width - 112 * sc, 22 * sc);
-            using var back = new SolidBrush(Color.FromArgb(alpha * 60 / 255, 255, 255, 255));
-            using var fill = new SolidBrush(Color.FromArgb(alpha, h.Stage == HoldStage.Fired ? Color.FromArgb(80, 210, 120) : Color.FromArgb(255, 190, 60)));
-            using var text = new SolidBrush(Color.FromArgb(alpha, 18, 18, 22));
-            using var path = Rounded(Rectangle.Round(bar), (int)(11 * sc));
-            gr.FillPath(back, path);
-            var clip = gr.Clip;
-            gr.SetClip(new RectangleF(bar.X, bar.Y, (float)(bar.Width * p), bar.Height));
-            gr.FillPath(fill, path);
-            gr.Clip = clip;
-            using var white = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255));
-            gr.DrawString(h.Stage == HoldStage.Fired ? "switched" : "hold B: ERG / SIM", font, p > 0.5 ? text : white,
-                bar, new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
-        }
         Dot(g, s, 160, "click", st.Click);
         Dot(g, s, 200, "app", st.App);
 
@@ -170,10 +170,85 @@ sealed class OverlayForm : Form
         }
     }
 
-    static GraphicsPath Rounded(Rectangle r, int radius)
+    /// <summary>While B is held: where it switches to and how long is left.</summary>
+    string? HoldText(OverlayState st)
+    {
+        if (_hold is not { Stage: HoldStage.Started } h) return null;
+        double held = (DateTime.UtcNow - h.StartUtc).TotalMilliseconds;
+        if (held < QuietMs) return null;
+        string to = st.Mode == "ERG" ? "SIM" : "ERG";
+        return $"hold B: {to} in {Math.Max(0, (h.DurationMs - held) / 1000):0.0} s";
+    }
+
+    /// <summary>
+    /// The switch: SIM | ERG in a pill with the active one highlighted (it slides over when the mode changes), and the
+    /// B badge with a hold ring that fills while B is held.
+    /// </summary>
+    void PaintSwitch(Graphics g, float s, Font font, OverlayState st)
+    {
+        var now = DateTime.UtcNow;
+        double t = Math.Clamp((now - _slideStart).TotalMilliseconds / SlideMs, 0, 1);
+        _slide = _slideFrom + (_slideTo - _slideFrom) * (1 - Math.Pow(1 - t, 3));
+
+        var box = new RectangleF(100 * s, 10 * s, 104 * s, 28 * s);
+        using (var back = new SolidBrush(Color.FromArgb(46, 46, 54)))
+        using (var path = Rounded(box, box.Height / 2)) g.FillPath(back, path);
+        float segW = box.Width / 2, inset = 2.5f * s;
+        var hl = new RectangleF(box.X + inset + (float)_slide * segW, box.Y + inset, segW - 2 * inset, box.Height - 2 * inset);
+        var hlColor = Mix(Color.White, Color.FromArgb(255, 190, 60), _slide);
+        using (var hlBrush = new SolidBrush(hlColor))
+        using (var path = Rounded(hl, hl.Height / 2)) g.FillPath(hlBrush, path);
+        using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        using var dark = new SolidBrush(Color.FromArgb(18, 18, 22));
+        using var dim = new SolidBrush(Color.FromArgb(150, 150, 160));
+        g.DrawString("SIM", font, _slide < 0.5 ? dark : dim, new RectangleF(box.X, box.Y, segW, box.Height), fmt);
+        g.DrawString("ERG", font, _slide >= 0.5 ? dark : dim, new RectangleF(box.X + segW, box.Y, segW, box.Height), fmt);
+
+        // the B badge: what switches it, a ring around it like the other "hold" badges
+        float cx = 222 * s, cy = 24 * s, d = 22 * s, ringR = 14.5f * s;
+        int alpha = st.CanSwitch ? 255 : 90;
+        using (var badge = new SolidBrush(Color.FromArgb(alpha, _switchColor))) g.FillEllipse(badge, cx - d / 2, cy - d / 2, d, d);
+        bool light = (0.299 * _switchColor.R + 0.587 * _switchColor.G + 0.114 * _switchColor.B) / 255 > 0.62;
+        using (var letter = new SolidBrush(Color.FromArgb(alpha, light ? Color.FromArgb(18, 18, 22) : Color.White)))
+        using (var lf = new Font("Segoe UI Semibold", d * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel))
+            g.DrawString("B", lf, letter, new RectangleF(cx - d / 2, cy - d / 2 + d * 0.03f, d, d), fmt);
+        using (var ring = new Pen(Color.FromArgb(alpha * 140 / 255, 255, 255, 255), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            g.DrawArc(ring, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -60, 300);
+
+        if (_hold is not { } h) return;
+        double held = (now - h.StartUtc).TotalMilliseconds, p = Math.Clamp(held / h.DurationMs, 0, 1), a = 1, width = 3.5;
+        var color = Color.FromArgb(255, 190, 60);
+        switch (h.Stage)
+        {
+            case HoldStage.Started when held < QuietMs:
+                return;
+            case HoldStage.Fired:
+                double f = (now - _holdEndUtc).TotalMilliseconds / FlashMs;
+                if (f >= 1) return;
+                (p, color, a) = (1, Color.FromArgb(80, 210, 120), 1 - Math.Max(0, f - 0.4) / 0.6);
+                width = 3.5 + 2 * Math.Sin(Math.PI * Math.Min(1, f * 2));
+                using (var glow = new SolidBrush(Color.FromArgb((int)(120 * a), color))) g.FillEllipse(glow, cx - d / 2, cy - d / 2, d, d);
+                break;
+            case HoldStage.Released:
+                double r = (now - _holdEndUtc).TotalMilliseconds / FadeMs;
+                if (r >= 1 || (_holdEndUtc - h.StartUtc).TotalMilliseconds < QuietMs) return;
+                p = Math.Clamp((_holdEndUtc - h.StartUtc).TotalMilliseconds / h.DurationMs, 0, 1) * (1 - r);
+                a = 1 - r;
+                break;
+        }
+        float sweep = (float)(360 * p);
+        if (sweep < 1) return;
+        using var pen = new Pen(Color.FromArgb((int)(255 * a), color), (float)width * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawArc(pen, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -90, sweep);
+    }
+
+    static Color Mix(Color a, Color b, double t) =>
+        Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+
+    static GraphicsPath Rounded(RectangleF r, float radius)
     {
         var p = new GraphicsPath();
-        int d = radius * 2;
+        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
         p.AddArc(r.X, r.Y, d, d, 180, 90);
         p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
@@ -182,9 +257,28 @@ sealed class OverlayForm : Form
         return p;
     }
 
+    /// <summary>The window drawn off screen in one state (overlay-preview).</summary>
+    public static Bitmap Preview(OverlayState st, HoldProgress? hold, Color switchColor)
+    {
+        using var f = new OverlayForm(() => st, "TopRight", switchColor);
+        float s = f.DeviceDpi / 96f;
+        f.Size = new Size((int)(250 * s), (int)(118 * s));
+        f._last = st;
+        f._slide = f._slideFrom = f._slideTo = st.Mode == "ERG" ? 1 : 0;
+        f._slideStart = DateTime.MinValue;
+        if (hold is not null)
+        {
+            f._hold = hold;
+            f._holdEndUtc = hold.Stage == HoldStage.Fired ? hold.StartUtc.AddMilliseconds(hold.DurationMs) : DateTime.UtcNow;
+        }
+        var bmp = new Bitmap(f.Width, f.Height);
+        f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
+        return bmp;
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _timer.Dispose();
+        if (disposing) { _timer.Dispose(); _anim.Dispose(); }
         base.Dispose(disposing);
     }
 

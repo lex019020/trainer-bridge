@@ -69,8 +69,11 @@ public sealed class BridgeEngine : IAsyncDisposable
         public readonly int Gear = gear, Intensity = intensity, OwnW = ownW;
         public readonly long Seq = seq;
         public readonly DateTime DownUtc = DateTime.UtcNow;
-        public bool Released;
+        /// <summary>Held past a press: its step was taken back, letting go now does nothing.</summary>
+        public bool Released, Held;
     }
+    /// <summary>B held this long is not a shift: its step is taken back, and the switch fires at the end of the hold.</summary>
+    const int SwitchTakeBackMs = 400;
     SwitchPress? _switchPress;
     /// <summary>"+" / B presses in a ride, counted: the switch takes B's step back only when nothing was pressed since.</summary>
     long _ridePresses;
@@ -590,7 +593,9 @@ public sealed class BridgeEngine : IAsyncDisposable
                 {
                     held.Released = true;
                     _switchPress = null;
-                    RaiseHold("B", HoldStage.Released, held.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
+                    RaiseHold("B", HoldStage.Released, held.DownUtc, _cfg.RideSwitchHoldMs, "ERG / SIM");
+                    if (held.Held)
+                        Log.Info($"click B: let go after {(DateTime.UtcNow - held.DownUtc).TotalSeconds:0.0} s of {_cfg.RideSwitchHoldMs / 1000.0:0.#}: no switch");
                 }
         lock (_letterLock)
             foreach (var (button, name) in LetterButtons)
@@ -618,22 +623,35 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 var press = new SwitchPress(_gears.Gear, _ergIntensity, _switch.OwnW, _ridePresses);
                 _switchPress = press;
-                RaiseHold("B", HoldStage.Started, press.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
+                int holdMs = _cfg.RideSwitchHoldMs;
+                RaiseHold("B", HoldStage.Started, press.DownUtc, holdMs, "ERG / SIM");
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(_cfg.MenuLongPressMs);
+                    // held longer than a press: it is the switch, not a shift, so its step is taken back at once
+                    await Task.Delay(SwitchTakeBackMs);
+                    lock (_gate)
+                    {
+                        if (press.Released || _switchPress != press) return;
+                        if (_ridePresses == press.Seq)
+                        {
+                            TakeBack(press);
+                            _sentW = -1;
+                            ApplyNow();
+                        }
+                        press.Held = true;
+                    }
+                    await Task.Delay(Math.Max(0, holdMs - SwitchTakeBackMs));
                     lock (_gate)
                     {
                         if (press.Released || _switchPress != press) return;
                         _switchPress = null;
                         if (_dircon?.ClientCount is null or 0)
                         {
-                            RaiseHold("B", HoldStage.Released, press.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
+                            RaiseHold("B", HoldStage.Released, press.DownUtc, holdMs, "ERG / SIM");
                             Log.Info("click B held: MyWhoosh is not connected, nothing to switch");
                             return;
                         }
-                        if (_ridePresses == press.Seq) TakeBack(press);
-                        RaiseHold("B", HoldStage.Fired, press.DownUtc, _cfg.MenuLongPressMs, "ERG / SIM");
+                        RaiseHold("B", HoldStage.Fired, press.DownUtc, holdMs, "ERG / SIM");
                         ToggleSwitch();
                     }
                 });
@@ -1093,7 +1111,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             var click = _click.IsConnected ? LinkDot.On : _click.IsAvailable ? LinkDot.Reconnecting : LinkDot.Off;
             var trainer = _trainer.IsReady ? LinkDot.On : LinkDot.Off;
             var app = _dircon?.ClientCount > 0 ? LinkDot.On : LinkDot.Off;
-            return new OverlayState(_gears.Gear, _gears.Count, mode, detail, trainer, click, app, warn);
+            return new OverlayState(_gears.Gear, _gears.Count, mode, detail, trainer, click, app, warn,
+                CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0);
         }
     }
 

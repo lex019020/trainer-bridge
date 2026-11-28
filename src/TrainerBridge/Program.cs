@@ -26,6 +26,7 @@ static class Program
                 "--version" or "version" => Print($"TrainerBridge {Version}"),
                 "overlay-test" => OverlayTest(rest),
                 "frames-preview" => FramePreview.Run(rest),
+                "overlay-preview" => OverlayPreview(rest),
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
                 "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
                 "meter-test" => Tests.MeterTest(rest).GetAwaiter().GetResult(),
@@ -82,13 +83,44 @@ static class Program
             int t = (int)(DateTime.UtcNow - start).TotalSeconds;
             gear = 1 + t % 24;
             return new OverlayState(gear, 24, t % 10 < 5 ? "SIM" : "ERG", t % 10 < 5 ? "3.5 %  212 W" : "target 200 W",
-                LinkDot.On, (LinkDot)(t % 3), LinkDot.Off, t % 10 < 3 ? "Click battery 18 %" : null);
-        }, "TopRight");
+                LinkDot.On, (LinkDot)(t % 3), LinkDot.Off, t % 10 < 3 ? "Click battery 18 %" : null, CanSwitch: true);
+        }, "TopRight", Color.FromArgb(70, 120, 230));
         var timer = new System.Windows.Forms.Timer { Interval = seconds * 1000 };
         timer.Tick += (_, _) => form.Close();
         timer.Start();
         Application.Run(form);
         return 0;
+    }
+
+    /// <summary>
+    /// Developer tool: "overlay-preview out.png" draws the gear window off screen in a few states (SIM, ERG, B held
+    /// halfway, switched) side by side.
+    /// </summary>
+    static int OverlayPreview(string[] a)
+    {
+        string path = a.FirstOrDefault() ?? "overlay.png";
+        var now = DateTime.UtcNow;
+        var states = new (OverlayState State, HoldProgress? Hold)[]
+        {
+            (new OverlayState(12, 24, "SIM", "1.5 %  145 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true), null),
+            (new OverlayState(12, 24, "ERG", "target 146 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true), null),
+            (new OverlayState(12, 24, "ERG", "target 146 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true),
+                new HoldProgress("B", HoldStage.Started, now.AddMilliseconds(-1700), 3000, "ERG / SIM")),
+            (new OverlayState(12, 24, "SIM", "workout  145 W", LinkDot.On, LinkDot.On, LinkDot.On, "workout with gears", true),
+                new HoldProgress("B", HoldStage.Fired, now.AddMilliseconds(-3150), 3000, "ERG / SIM")),
+            (new OverlayState(12, 24, "ERG", "own  185 W", LinkDot.On, LinkDot.Reconnecting, LinkDot.On, null, true), null),
+            (new OverlayState(12, 24, "—", "trainer free", LinkDot.On, LinkDot.On, LinkDot.Off, "waiting for MyWhoosh", false), null),
+        };
+        var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(70, 120, 230))).ToList();
+        using var sheet = new Bitmap(shots.Sum(b => b.Width + 10), shots.Max(b => b.Height));
+        using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(Color.FromArgb(120, 140, 160));
+            int x = 0;
+            foreach (var b in shots) { g.DrawImage(b, x, 0); x += b.Width + 10; b.Dispose(); }
+        }
+        sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        return Print(path);
     }
 
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>
