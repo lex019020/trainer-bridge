@@ -117,16 +117,18 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
         int sign = dir is MenuKey.Right or MenuKey.Down ? 1 : -1;
         MenuTarget? best = null;
         double bestScore = double.MaxValue;
+        var c = cur.NavArea ?? cur.Area;
         foreach (var t in Targets)
         {
             // (never onto a list's scroll strip: pressing on past the edge card scrolls the list)
             if (ReferenceEquals(t, cur) || t.Area == cur.Area || (t.IsScroll && !scrollStrips)) continue;
-            double primary = sign * (horizontal ? t.Area.Cx - cur.Area.Cx : t.Area.Cy - cur.Area.Cy);
+            var a = t.NavArea ?? t.Area;
+            double primary = sign * (horizontal ? a.Cx - c.Cx : a.Cy - c.Cy);
             if (primary < 12) continue;
             bool overlap = horizontal
-                ? t.Area.Y < cur.Area.Y + cur.Area.H && cur.Area.Y < t.Area.Y + t.Area.H
-                : t.Area.X < cur.Area.X + cur.Area.W && cur.Area.X < t.Area.X + t.Area.W;
-            double secondary = Math.Abs(horizontal ? t.Area.Cy - cur.Area.Cy : t.Area.Cx - cur.Area.Cx);
+                ? a.Y < c.Y + c.H && c.Y < a.Y + a.H
+                : a.X < c.X + c.W && c.X < a.X + a.W;
+            double secondary = Math.Abs(horizontal ? a.Cy - c.Cy : a.Cx - c.Cx);
             // not in the same row/column: only within 45° of the direction (no jumping diagonally across the screen)
             if (!overlap && secondary > primary) continue;
             // in the same row/column the one most in line wins: the tiles of two rows overlap a little at their edges
@@ -207,6 +209,21 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
                 int i = _index.GetValueOrDefault(s.Name);
                 if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
+                // the framed item is gone (Equip after putting the item on): the frame goes back to the item pressed
+                // before it on this screen (the card put on), else to the nearest one, not to whatever has its number
+                else if (Last is { Current: { } gone } was && was.Screen.Name == s.Name && targets.Count > 0
+                         && targets.All(t => t.Name != gone.Name))
+                {
+                    var g = gone.NavArea ?? gone.Area;
+                    var near = (_activated.TryGetValue(s.Name, out var pressed) ? targets.FirstOrDefault(t => t.Name == pressed) : null)
+                        ?? targets.Where(t => !t.IsScroll).MinBy(t => Math.Pow(t.Area.Cx - g.Cx, 2) + Math.Pow(t.Area.Cy - g.Cy, 2));
+                    if (near is not null)
+                    {
+                        i = targets.ToList().IndexOf(near);
+                        _index[s.Name] = i;
+                        _selected[s.Name] = near.Name;
+                    }
+                }
                 state = new MenuState(s, targets, targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1), _pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
             }
             Last = state;
@@ -214,6 +231,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             return state;
         }
     }
+
+    /// <summary>The item last pressed with "+" on each screen (the frame goes back to it when the item it is on vanishes).</summary>
+    readonly Dictionary<string, string> _activated = [];
 
     /// <summary>Where each found item was last seen (screen, name), to keep it still while MyWhoosh animates it.</summary>
     readonly Dictionary<(string, string), Area> _steady = [];
@@ -477,6 +497,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 }
                 _pending = null;
                 _via = cur.Name;
+                if (cur.NavArea is null) _activated[name] = cur.Name;   // (not Equip itself: it is the one that vanishes)
                 return Act(s, cur);
             case MenuKey.Back:
                 _pending = null;

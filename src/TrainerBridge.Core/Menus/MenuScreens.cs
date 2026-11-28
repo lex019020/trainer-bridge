@@ -26,7 +26,8 @@ public readonly record struct SliderMove(int Y, int Step, int? To = null);
 /// <see cref="ConfirmWith"/>: a held button that asks first; this other button confirms, any other cancels.
 /// </summary>
 public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null,
-    int? Wheel = null, Area? WheelAt = null, string? Command = null, MenuKey? ConfirmWith = null, bool Twice = false)
+    int? Wheel = null, Area? WheelAt = null, string? Command = null, MenuKey? ConfirmWith = null, bool Twice = false,
+    Area? NavArea = null)
 {
     /// <summary>
     /// A strip at a list's edge that scrolls it: pressed on past the edge card, never a place for the frame (the list
@@ -35,6 +36,8 @@ public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, Ob
     public bool IsScroll => Name is "scroll >" or "< scroll" or "scroll down" or "scroll up";
 }
 // Twice: clicked twice in a row (a tab: MyWhoosh drops the first click on a tab bar, and choosing a tab again does nothing)
+// NavArea: where the item counts as lying for the arrows, when that is more than the button itself (the garage's Equip at
+// the bottom of the description: the whole description, so A from any card of the right column reaches it)
 
 /// <summary>What a device tile's colour says: blue = not connected, light = not connected (an optional sensor),
 /// green = connected, purple = on (Virtual Steering).</summary>
@@ -769,10 +772,12 @@ public static class MenuScreens
         // bought that is not on, yellow Equip (puts it on)
         int button = r.Rgb(650, 858);
         int red = (button >> 16) & 0xFF, green = (button >> 8) & 0xFF, blue = button & 0xFF;
+        // (for the arrows the button is the whole description: from the top cards A went to the Bike tab instead)
+        var description = new Area(600, 165, 470, 760);
         if (blue > 190 && red < 90)
-            list.Add(new MenuTarget("Unlock", new Area(624, 820, 417, 76), Confirm: true));
+            list.Add(new MenuTarget("Unlock", new Area(624, 820, 417, 76), Confirm: true, NavArea: description));
         else if (red > 200 && green > 160 && blue < 110)
-            list.Add(new MenuTarget("Equip", new Area(624, 820, 417, 76)));
+            list.Add(new MenuTarget("Equip", new Area(624, 820, 417, 76), NavArea: description));
         return list;
     }
 

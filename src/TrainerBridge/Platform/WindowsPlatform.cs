@@ -105,11 +105,12 @@ sealed class WinPointer(bool park) : IPointer
     public void Click(int x, int y) => WithPointer(() =>
     {
         // after a pause MyWhoosh takes the first mouse event to show its pointer again and drops a click with it:
-        // wake it with a move first
+        // wake it with a move first (150 ms was not enough in the garage: the first "+" on a card after a pause was lost
+        // every time, 2026-11-28)
         if (DateTime.UtcNow - _lastUse > TimeSpan.FromSeconds(1.5))
         {
             MoveTo(x - 20, y);
-            Thread.Sleep(150);
+            Thread.Sleep(350);
         }
         // widgets take a press only once they have seen the hover; over a ride (the workout summary) MyWhoosh draws
         // fewer frames and lost a click with 35 ms: a nudge gives it a second move, and the press lasts a few frames too
