@@ -98,7 +98,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
    enable this, once: MyWhoosh's connection screen → the OpenBikeControl icon at the top right → Yes.
 7. **MyWhoosh menus from the Click.** When a MyWhoosh menu is on screen (profile selection and login, devices, the home screen,
    worlds and routes, workouts, categories and the workout card, the calendar and a day in it, events and an event,
-   the garage, settings, pause, the ride summary, "yes / no" questions), the Click buttons control it:
+   the garage, settings, pause, the ride summary and "Save your Ride (Unsaved)", the ride reward, LEVEL UP, a
+   milestone, "yes / no" questions), the Click buttons control it:
    - Y / Z / A / B — the frame up / left / right / down, to the nearest item in that direction (the letters on the
      Click form a diamond); on worlds and routes they move MyWhoosh's own focus (with OpenBikeControl on; while it is
      off, for example after setting the devices up by hand, the frame moves over the world and route cards and "+"
@@ -108,7 +109,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
    - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…);
    - on the home screen also: hold Z — calendar, hold A — workouts, hold B — settings.
    - at the end of a ride: **hold B, then A** (the pause menu, the workout summary) — save and exit: the bridge presses
-     End Ride, Upload, closes the reward, claims a milestone, closes the streak rules and goes on to the home screen by
+     End Ride, Upload, closes the reward, claims LEVEL UP and a milestone, closes the streak rules and goes on to the home screen by
      itself (on the ride summary hold B needs no second button: Upload is its main button anyway). Every screen after
      a workout also closes with a hold of "+" or Y.
    Where a letter has a hold action, a short press of that letter moves the frame on release.
@@ -148,7 +149,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    1920×1080, MyWhoosh 6.3); if a screen is not recognized (MyBunch, Arcade, etc.), the buttons work as in a ride.
    **The screen graph** (`ScreenGraph.cs`): the bridge knows where each item leads, remembers where it has been, and
    after a press expects the right screen. If a press led somewhere else or to an unfamiliar screen, the log gets
-   `screen graph: …`, and `logs\shots` gets a screenshot (a new screen variant is added from it).
+   `screen graph: …`, and `logs\shots` gets a screenshot (a new screen variant is added from it). A test makes sure
+   that every item, back, main and held button of every screen has its entry in the graph (the password reset and
+   the sign-up on the login screen lead to screens not seen yet: a screenshot is saved when they show).
    `TrainerBridge.exe menu` — what the bridge sees now, where it came from and what it expects.
 8. **Auto setup.** After profile selection MyWhoosh shows the device connection screen; there **holding A**
    starts auto setup. If MyWhoosh is not connected to OpenBikeControl, the bridge presses its icon and Yes at once.

@@ -41,6 +41,8 @@ public static class ScreenGraph
         new("login", "Email|Password|show password|Remember Me", ["login"]),
         new("login", "Login", ["devices", "home", "login"], Slow: true),   // a wrong password stays here
         new("login", "back", ["select profile"]),
+        // the password reset and the sign-up: not seen yet (where they lead is logged with a screenshot when they show)
+        new("login", "Forgot password?|Create an account", []),
         new("devices", "Next", ["home"]),
         new("devices", "OpenBikeControl icon", ["yes / no"]),
         new("devices", "auto setup", ["devices", "yes / no", "available devices", "no device found"]),
@@ -117,10 +119,10 @@ public static class ScreenGraph
         new("paused", "devices|auto setup", ["devices (ride)"]),
         new("paused", "settings", ["settings", "settings: equipment"]),
         // save and exit: the bridge presses on by itself from there (RideFinisher)
-        new("paused", "save and exit", ["paused", "ride summary", "ride summary (secondary power)"]),
+        new("paused", "save and exit", ["paused", .. Summaries]),
         new("workout summary", "save and exit", ["workout summary", "ride", "paused"]),
-        new("ride summary", "save and exit", ["ride summary", "ride reward", "home"], Slow: true),
-        new("ride summary (secondary power)", "save and exit", ["ride summary (secondary power)", "ride reward", "home"], Slow: true),
+        new("ride summary", "save and exit", ["ride summary", "ride reward", "level up", "home"], Slow: true),
+        new("ride summary (secondary power)", "save and exit", ["ride summary (secondary power)", "ride reward", "level up", "home"], Slow: true),
         new("devices (ride)", "Next", ["paused"]),
         new("devices (ride)", "OpenBikeControl icon", ["yes / no"]),
         new("devices (ride)", "auto setup", ["devices (ride)", "yes / no", "available devices", "no device found", "paused"]),

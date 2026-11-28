@@ -132,6 +132,15 @@ public class MenuTests
         }
         foreach (var s in MenuScreens.All.Where(s => s.IsMenu || s == MenuScreens.Ride))
             Assert.True(ScreenGraph.Edges.Any(e => e.From == s.Name), $"{s.Name}: no way out in the graph");
+        // every item, back, main and held button of every screen says in the graph where it leads
+        var missing = new List<string>();
+        foreach (var s in MenuScreens.All.Where(s => s.IsMenu))
+        {
+            var items = s.Targets.Concat(new[] { s.Back, s.Main, s.HoldZ, s.HoldA, s.HoldB }.OfType<MenuTarget>());
+            foreach (var t in items.DistinctBy(t => t.Name))
+                if (ScreenGraph.Find(s.Name, t.Name) is null) missing.Add($"{s.Name}: {t.Name}");
+        }
+        Assert.True(missing.Count == 0, "not in the screen graph: " + string.Join("; ", missing));
         Assert.Equal(["worlds"], ScreenGraph.Find("home", "Free Ride")!.To);
         Assert.Equal(["workout"], ScreenGraph.Find("workout list", "card 3")!.To);
         Assert.Equal(["workout list"], ScreenGraph.Find("workout categories", "Endurance")!.To);
