@@ -576,7 +576,7 @@ public class MenuTests
             // dark night frames where the old milestone probes matched three of four (the white stats bar)
             ["ride-night-1"] = "ride", ["ride-night-2"] = "ride", ["ride-night-3"] = "ride", ["ride-night-4"] = "ride",
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
-            ["93-events"] = "events", ["93b-events-empty"] = "events (empty)", ["96-events-scrolled"] = "events", ["94-event-detail"] = "event", ["98-garage"] = "garage",
+            ["93-events"] = "events", ["93b-events-empty"] = "events (empty)", ["96-events-scrolled"] = "events", ["94-event-detail"] = "event", ["98-garage"] = "garage", ["g08-item-claimed"] = "item claimed",
             // "Save your Ride (Unsaved)" after rides on The Sprinter's Paradise, and LEVEL UP after a ride reward
             ["09b-loading"] = "loading", ["29b-loading-logo"] = "loading (logo)", ["10b-loading-map"] = "loading (map)", ["14c-unsaved-ride"] = "unsaved ride", ["14d-unsaved-ride-2"] = "unsaved ride", ["16i-level-up"] = "level up",
         };

@@ -114,7 +114,8 @@ public static class ScreenGraph
         new("event", "back", ["events", "events (empty)"]),
         new("event", "Participate", [.. Loadings, "ride", "event"], Slow: true),
         new("garage", "back|Done", ["home"]),
-        new("garage", "*", ["garage", "yes / no"]),
+        new("garage", "*", ["garage", "yes / no", "item claimed"]),   // Unlock: "Congratulations! …"
+        new("item claimed", "Okay|back", ["garage"]),
 
         // riding, pause, the end
         new("ride", "Menu", ["paused"]),

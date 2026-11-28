@@ -445,6 +445,18 @@ public static class MenuScreens
         Dynamic: GarageDynamic,
         Legend: new(1920, 520, Column: true)); // the right side shows only the 3D rider
 
+    /// <summary>
+    /// After Unlock in the garage: "Congratulations! You have successfully claimed the …" over the dimmed garage, the
+    /// item on a coloured panel and Okay (it also closes by itself after about 3 s). Probes on Okay either side of its
+    /// word, the white card and the dimmed garage; not on the panel (its colours may follow the item).
+    /// </summary>
+    public static readonly MenuScreen ItemClaimed = new("item claimed",
+        [P(1380, 653, 0x394251), P(1600, 653, 0x394251), P(800, 650, 0xFFFFFF), P(1300, 560, 0xFFFFFF), P(100, 150, 0xB9B9B9)],
+        [T("Okay", 1344, 614, 328, 78)],
+        Back: T("Okay", 1344, 614, 328, 78),
+        Main: T("Okay", 1344, 614, 328, 78),
+        Legend: new(960, 800));           // under the card
+
     /// <summary>MyWhoosh's search found nothing: Skip (back to the devices) or Re-Scan.</summary>
     public static readonly MenuScreen NoDeviceFound = new("no device found",
         [P(1620, 960, 0x394351), P(1840, 980, 0x3B4254), P(1275, 365, 0xA4D8EC), P(1566, 688, 0x2AAADF)],
@@ -534,7 +546,7 @@ public static class MenuScreens
     public static readonly IReadOnlyList<MenuScreen> All =
     [
         Loading, LoadingLogo, LoadingMap, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
-        Events, EventsEmpty, Garage,
+        Events, EventsEmpty, ItemClaimed, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];
 

@@ -115,7 +115,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
    Where a letter has a hold action, a short press of that letter moves the frame on release.
    In the garage "+" shows the framed item on the rider or the bike (the frame alone does not: on the way from the
    left column to Equip it would have chosen the right column's card), and the description's button is an item:
-   Unlock (buys it: press twice) or Equip (puts on the item shown).
+   Unlock (buys it: press twice; then "Congratulations! … Okay", a known screen too) or Equip (puts on the item shown).
+   A from any card of the right column reaches that button, and once the item is on the frame goes back to its card.
    One button per action in the hints: where back and the main button are the same (Resume Ride, close) only Y is
    shown, and a screen with a single item (LEVEL UP, the ride reward) shows just "+ Claim" / "+ Close".
    On screen: "+" on the selected item, Y / Z / A / B on the items the frame will move to; circles with an arc are
