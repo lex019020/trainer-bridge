@@ -211,7 +211,8 @@ sealed class ScreenHints : IDisposable
             if (anyArrow) legend.Add((Diamond, "Move", false));
             // scroll items, slider steps and buying say what they do; ordinary items just get pressed
             bool special = cur.Obc is not null || cur.Slider is not null || cur.Wheel is not null || cur.Confirm;
-            legend.Add(("+", m.Pending == cur ? "Again: " + Nice(cur.Name) : special ? Nice(cur.Name) : "Press", false));
+            // (a screen with one item says what "+" does: Claim, Close)
+            legend.Add(("+", m.Pending == cur ? "Again: " + Nice(cur.Name) : special || m.Targets.Count == 1 ? Nice(cur.Name) : "Press", false));
         }
         else if (obc)
         {
@@ -221,10 +222,13 @@ sealed class ScreenHints : IDisposable
         }
 
         // held buttons: back ("+") and the shortcuts of this screen (Y: the main button)
+        // one button per action: where back and the main button are the same (Resume Ride, close) only Y is shown, and
+        // on a screen with a single item (LEVEL UP's Claim, the reward's close) holds that do what "+" does are left out
         var holds = new List<(string Letter, MenuTarget Target, string Text)>();
-        if (m.Screen.Back is { } back) holds.Add(("+", back, "Back"));
+        if (m.Screen.Back is { } back && m.Screen.Main?.Name != back.Name) holds.Add(("+", back, "Back"));
         foreach (var (letter, key) in new[] { ("Y", MenuKey.Main), ("Z", MenuKey.HoldZ), ("A", MenuKey.HoldA), ("B", MenuKey.HoldB) })
             if (m.Screen.Hold(key) is { } t) holds.Add((letter, t, Nice(t.Name)));
+        if (m.Targets.Count == 1 && !obc) holds.RemoveAll(h => h.Target.Name == m.Targets[0].Name);
         foreach (var (letter, t, text) in holds)
         {
             var r = R(t);

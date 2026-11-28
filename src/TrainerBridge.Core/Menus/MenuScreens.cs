@@ -176,8 +176,18 @@ public static class MenuScreens
          P(1700, 900, 0xFFFFFF)],
         []);
 
+    /// <summary>
+    /// A world loading after Ride / Load (seen 2026-11-28 for Endurance Climb, 14 s): the world's own picture, the
+    /// route's name on a purple label at the top left, its description on a dark band, "Loading <route>..." and a
+    /// spinner. The picture and the name change: probes on the purple label's left end only (its padding before the
+    /// first letter and above and under the name), the same for every route.
+    /// </summary>
+    public static readonly MenuScreen LoadingMap = new("loading (map)",
+        [P(378, 207, 0x7A01FC), P(378, 255, 0x7A00FE), P(378, 305, 0x7A00FD), P(420, 205, 0x7801FB), P(420, 305, 0x7801FB)],
+        []);
+
     /// <summary>The loading screens: nothing to press, and not the ride.</summary>
-    public static bool IsLoading(MenuScreen s) => s == Loading || s == LoadingLogo;
+    public static bool IsLoading(MenuScreen s) => s == Loading || s == LoadingLogo || s == LoadingMap;
 
     /// <summary>
     /// "Save your Ride (Unsaved)" over the home screen (seen after rides on UCI 2025 – The Sprinter's Paradise): a taller
@@ -513,7 +523,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Loading, LoadingLogo, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
+        Loading, LoadingLogo, LoadingMap, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, EventsEmpty, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];

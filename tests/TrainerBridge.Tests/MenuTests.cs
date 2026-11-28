@@ -136,6 +136,7 @@ public class MenuTests
         Assert.Contains("loading", ScreenGraph.Find("routes", "Ride")!.To);
         Assert.Contains("loading", ScreenGraph.Find("ride summary", "Upload")!.To);
         Assert.Contains("loading (logo)", ScreenGraph.Find("devices", "Next")!.To);
+        Assert.Contains("loading (map)", ScreenGraph.Find("routes", "Ride")!.To);
         // every item, back, main and held button of every screen says in the graph where it leads
         var missing = new List<string>();
         foreach (var s in MenuScreens.All.Where(s => s.IsMenu))
@@ -538,7 +539,7 @@ public class MenuTests
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
             ["93-events"] = "events", ["93b-events-empty"] = "events (empty)", ["96-events-scrolled"] = "events", ["94-event-detail"] = "event", ["98-garage"] = "garage",
             // "Save your Ride (Unsaved)" after rides on The Sprinter's Paradise, and LEVEL UP after a ride reward
-            ["09b-loading"] = "loading", ["29b-loading-logo"] = "loading (logo)", ["14c-unsaved-ride"] = "unsaved ride", ["14d-unsaved-ride-2"] = "unsaved ride", ["16i-level-up"] = "level up",
+            ["09b-loading"] = "loading", ["29b-loading-logo"] = "loading (logo)", ["10b-loading-map"] = "loading (map)", ["14c-unsaved-ride"] = "unsaved ride", ["14d-unsaved-ride-2"] = "unsaved ride", ["16i-level-up"] = "level up",
         };
         foreach (var (name, screen) in expected)
         {

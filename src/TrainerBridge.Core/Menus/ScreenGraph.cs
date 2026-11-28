@@ -32,7 +32,7 @@ public static class ScreenGraph
     static readonly string[] AnyDevices = ["devices", "devices (ride)"];
     static readonly string[] Summaries = ["ride summary", "ride summary (secondary power)", "unsaved ride"];
     /// <summary>MyWhoosh's loading screens (they come and go by themselves between a press and what it leads to).</summary>
-    static readonly string[] Loadings = ["loading", "loading (logo)"];
+    static readonly string[] Loadings = ["loading", "loading (logo)", "loading (map)"];
 
     public static readonly IReadOnlyList<ScreenEdge> Edges =
     [

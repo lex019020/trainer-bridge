@@ -113,6 +113,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
      itself (on the ride summary hold B needs no second button: Upload is its main button anyway). Every screen after
      a workout also closes with a hold of "+" or Y.
    Where a letter has a hold action, a short press of that letter moves the frame on release.
+   One button per action in the hints: where back and the main button are the same (Resume Ride, close) only Y is
+   shown, and a screen with a single item (LEVEL UP, the ride reward) shows just "+ Claim" / "+ Close".
    On screen: "+" on the selected item, Y / Z / A / B on the items the frame will move to; circles with an arc are
    buttons to hold; the legend in words (the cross laid out as a diamond, as on the Click) sits in a spot chosen for
    each screen: by the action buttons, on a free strip, or over something the bridge does not touch (in the garage,
@@ -153,8 +155,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    that every item, back, main and held button of every screen has its entry in the graph (the password reset and
    the sign-up on the login screen lead to screens not seen yet: a screenshot is saved when they show).
    MyWhoosh's **loading screens** (the splash with the forest road, the logo and "LOADING...", before and after a ride
-   and at start-up; and the white one with the cyclist logo and a percentage, after Next on the device screen) are
-   known screens too: nothing to press, and not the ride (the gear window stays hidden, the buttons do
+   and at start-up; the white one with the cyclist logo and a percentage, after Next on the device screen; and a world
+   loading after Ride or Load: its picture, the route's name on a purple label, "Loading <route>...") are known
+   screens too: nothing to press, and not the ride (the gear window stays hidden, the buttons do
    nothing); the graph expects it after Ride, Load, Participate, Upload and the like.
    `TrainerBridge.exe menu` — what the bridge sees now, where it came from and what it expects.
    `TrainerBridge.exe shot hints [N] [ms]` — the screen with the frame, the badges and the legend drawn in (they are

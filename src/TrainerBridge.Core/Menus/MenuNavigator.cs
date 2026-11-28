@@ -554,7 +554,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             Thread.Sleep(150);
         }
         _clicks++;
-        return $"OpenBikeControl 0x{press.Id:X2} x{press.Times}";
+        // (MyWhoosh drops its OpenBikeControl connection when the bridge restarts: pause, hold A brings it back)
+        return $"OpenBikeControl 0x{press.Id:X2} x{press.Times}{(ObcOn ? "" : " (MyWhoosh is not connected to OpenBikeControl: it does not hear it)")}";
     }
 
     /// <summary>Finds the slider's handle (the dark run on its track ends at the handle's right edge) and drags it by the step.</summary>
