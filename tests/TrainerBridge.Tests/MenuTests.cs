@@ -153,6 +153,38 @@ public class MenuTests
     }
 
     [Fact]
+    public void GarageItemsShowAsTheFrameLandsAndTheScrollStripsAreNoStop()
+    {
+        var garage = new FakeScreen(MenuScreens.Garage);
+        foreach (int y in new[] { 260, 450, 640 })                     // three rows of owned (white) cards, two columns
+        {
+            garage.Fill(37, y, 258, 170, 0xFFFFFF);
+            garage.Fill(309, y, 256, 170, 0xFFFFFF);
+        }
+        garage.Fill(640, 845, 360, 30, 0xF0C832);                     // the yellow Equip in the description
+        var (nav, pointer, _) = Make(garage);
+        var s = nav.Recognize()!;
+        Assert.Contains(s.Targets, t => t.Name == "Equip");
+        Assert.DoesNotContain(s.Targets, t => t.Name == "Unlock");
+
+        // down from item 1 (left column): item 3, and it is clicked at once (MyWhoosh shows it on the rider)
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("item 3", nav.Last!.Current!.Name);
+        Assert.Single(pointer.Clicks);
+
+        // from the parts along the bottom up: the card above, not the scroll strip right above them
+        nav.Handle(MenuKey.Down);                                     // item 5
+        nav.Handle(MenuKey.Down);                                     // the bottom card: on down the list scrolls
+        Assert.Equal("item 5", nav.Last!.Current!.Name);
+        int parts = s.Targets.ToList().FindIndex(t => t.Name == "Frame");
+        var fromParts = (s with { Index = parts }).Neighbor(MenuKey.Up)!;
+        Assert.False(fromParts.IsScroll, fromParts.Name);
+        Assert.StartsWith("item ", fromParts.Name);
+        Assert.True((s with { Index = 0 }).Scrolls(MenuKey.Up));     // up from the top card scrolls the list
+        Assert.Null((s with { Index = 0 }).Neighbor(MenuKey.Up) is { IsScroll: true } strip ? strip : null);
+    }
+
+    [Fact]
     public void APressThatLeadsSomewhereUnexpectedIsLoggedWithAScreenshot()
     {
         var screen = new FakeScreen(MenuScreens.Home);

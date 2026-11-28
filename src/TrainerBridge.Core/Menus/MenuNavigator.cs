@@ -102,7 +102,15 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
     /// The nearest item in a direction from the selected one (like the focus on a TV): it must lie that way, items
     /// in the same row (column) win, then the closest. Null when there is nothing that way.
     /// </summary>
-    public MenuTarget? Neighbor(MenuKey dir)
+    /// <summary>Pressing that way scrolls the list (the frame stays): the nearest thing that way is the strip for it.</summary>
+    public bool Scrolls(MenuKey dir)
+    {
+        string strip = dir switch { MenuKey.Right => "scroll >", MenuKey.Left => "< scroll", MenuKey.Down => "scroll down", _ => "scroll up" };
+        return Current is { IsScroll: false } && Neighbor(dir, scrollStrips: true) is { } n && n.Name == strip;
+    }
+
+    /// <param name="scrollStrips">Count a list's scroll strips too (to tell that a press scrolls); the frame never stops on one.</param>
+    public MenuTarget? Neighbor(MenuKey dir, bool scrollStrips = false)
     {
         if (Current is not { } cur) return null;
         bool horizontal = dir is MenuKey.Left or MenuKey.Right;
@@ -111,7 +119,8 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
         double bestScore = double.MaxValue;
         foreach (var t in Targets)
         {
-            if (ReferenceEquals(t, cur) || t.Area == cur.Area) continue;
+            // (never onto a list's scroll strip: pressing on past the edge card scrolls the list)
+            if (ReferenceEquals(t, cur) || t.Area == cur.Area || (t.IsScroll && !scrollStrips)) continue;
             double primary = sign * (horizontal ? t.Area.Cx - cur.Area.Cx : t.Area.Cy - cur.Area.Cy);
             if (primary < 12) continue;
             bool overlap = horizontal
@@ -424,7 +433,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 var next = s.Neighbor(key);
                 // at the edge of a list, pressing on scrolls it and the frame stays at the edge (on the card that comes
                 // into view there): no stop on the scroll item, keep pressing to keep scrolling
-                if (ScrollItem(s, key) is { } scroll && s.Current is { } edge && !IsScroll(edge) && (next is null || next == scroll))
+                var nearest = s.Neighbor(key, scrollStrips: true);
+                if (ScrollItem(s, key) is { } scroll && s.Current is { } edge && !IsScroll(edge) && (nearest is null || nearest == scroll))
                 {
                     _pending = null;
                     // the last press scrolled the same way and the list did not move: it is at its end, go on past the
@@ -442,14 +452,18 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     }
                     _lastScroll = (name, scroll.Name, DateTime.UtcNow, look);
                     _via = scroll.Name;
-                    return $"{Act(s, scroll)} (frame stays on {edge.Name})";
+                    string scrolled = Act(s, scroll);
+                    // the card that comes into the frame is shown too, once the list has stopped
+                    if (edge.Preview) PreviewLater(name);
+                    return $"{scrolled} (frame stays on {edge.Name})";
                 }
                 if (next is not { } to) return $"nothing {key.ToString().ToLowerInvariant()} of {s.Current?.Name ?? "-"}";
                 int ti = s.Targets.ToList().IndexOf(to);
                 _index[name] = ti;
                 _selected[name] = to.Name;
                 _pending = null;
-                return $"-> {to.Name}";
+                // a garage item is shown on the rider or the bike as soon as the frame is on it
+                return to.Preview ? $"-> {to.Name}: {Act(s, to)} (preview)" : $"-> {to.Name}";
             }
             case MenuKey.Next or MenuKey.Prev:
                 if (s.Targets.Count == 0) return "no items here";
@@ -543,7 +557,29 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         return s.Targets.FirstOrDefault(t => t.Name == name);
     }
 
-    static bool IsScroll(MenuTarget t) => t.Name is "scroll >" or "< scroll" or "scroll down" or "scroll up";
+    static bool IsScroll(MenuTarget t) => t.IsScroll;
+
+    /// <summary>
+    /// After a scroll: once the list has stopped (0.7 s), the item that came into the frame is clicked if it is shown on
+    /// selection (a garage item) and the screen is still the same.
+    /// </summary>
+    void PreviewLater(string screenName)
+    {
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(700);
+            string? result = null;
+            lock (_gate)
+            {
+                var s = Recognize();
+                if (s is null || s.Screen.Name != screenName || s.Current is not { Preview: true } item || !MyWhooshInFront) return;
+                result = Click(s, item);
+            }
+            Log.Info($"menu {screenName}: {result} (preview after the scroll)");
+            Changed?.Invoke(Last);
+            Clicked?.Invoke();
+        });
+    }
 
     string Tap(ObcPress press)
     {

@@ -201,6 +201,8 @@ sealed class ScreenHints : IDisposable
             bool anyArrow = false;
             foreach (var (letter, dir) in new[] { ("Y", MenuKey.Up), ("Z", MenuKey.Left), ("A", MenuKey.Right), ("B", MenuKey.Down) })
             {
+                // (no letter where that press scrolls the list: the frame stays and the list moves)
+                if (m.Scrolls(dir)) continue;
                 if (m.Neighbor(dir) is not { } to) continue;
                 anyArrow = true;
                 var r = R(to);
