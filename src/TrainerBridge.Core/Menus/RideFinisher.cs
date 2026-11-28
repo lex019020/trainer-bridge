@@ -60,6 +60,6 @@ public sealed class RideFinisher(MenuNavigator menus, ScreenWatcher watcher, Tim
               || s == MenuScreens.RideReward || s == MenuScreens.LevelUp || s == MenuScreens.Milestone || s == MenuScreens.StreakIntro ? s.Main
             : s == MenuScreens.MyStreak ? s.Back
             : null;
-        return target is not null && menus.ClickAt(target.Area, target.Name) ? target.Name : null;
+        return target is not null && menus.PressItem(target) ? target.Name : null;
     }
 }

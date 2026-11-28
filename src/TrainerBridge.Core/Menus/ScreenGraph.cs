@@ -31,11 +31,13 @@ public static class ScreenGraph
     const string Tiles = "trainer|secondary power|heart rate|cadence|speed / control|steering|power source|speed sensor|device *";
     static readonly string[] AnyDevices = ["devices", "devices (ride)"];
     static readonly string[] Summaries = ["ride summary", "ride summary (secondary power)", "unsaved ride"];
+    /// <summary>MyWhoosh's loading screens (they come and go by themselves between a press and what it leads to).</summary>
+    static readonly string[] Loadings = ["loading", "loading (logo)"];
 
     public static readonly IReadOnlyList<ScreenEdge> Edges =
     [
         // start: profile, devices
-        new("select profile", "profile *", ["devices", "home", "login", "loading"]),
+        new("select profile", "profile *", ["devices", "home", "login", .. Loadings]),
         new("select profile", "add profile", ["login"]),
         new("select profile", "close MyWhoosh", [Closed]),
         new("login", "Email|Password|show password|Remember Me", ["login"]),
@@ -43,14 +45,14 @@ public static class ScreenGraph
         new("login", "back", ["select profile"]),
         // the password reset and the sign-up: not seen yet (where they lead is logged with a screenshot when they show)
         new("login", "Forgot password?|Create an account", []),
-        new("devices", "Next", ["home"]),
+        new("devices", "Next", ["home", .. Loadings]),
         new("devices", "OpenBikeControl icon", ["yes / no"]),
         new("devices", "auto setup", ["devices", "yes / no", "available devices", "no device found"]),
         new("devices", Tiles, ["available devices", "no device found", "devices"]),
         new("available devices", "Pair *|back", AnyDevices),
         new("no device found", "Skip", AnyDevices),
         new("no device found", "Re-Scan", ["available devices", "no device found"]),
-        new("yes / no", "Yes", ["home", "loading", .. AnyDevices]),
+        new("yes / no", "Yes", ["home", .. Loadings, .. AnyDevices]),
         new("yes / no", "No", [.. Summaries, .. AnyDevices]),
 
         // home and what it opens
@@ -67,7 +69,7 @@ public static class ScreenGraph
         new("worlds", "select|world *", ["routes"]),
         new("worlds", "scroll >|< scroll", ["worlds"]),
         new("routes", "back", ["worlds"]),
-        new("routes", "Ride", ["loading", "ride"], Slow: true),
+        new("routes", "Ride", [.. Loadings, "ride"], Slow: true),
         new("routes", "select|route *|scroll down|scroll up", ["routes"]),
 
         // workouts
@@ -82,7 +84,7 @@ public static class ScreenGraph
         new("workout list", "scroll >|< scroll", ["workout list"]),
         new("workout list", "card *", ["workout"]),
         new("workout", "back", ["workout list", "calendar day", "calendar"]),
-        new("workout", "Load", ["loading", "ride"], Slow: true),
+        new("workout", "Load", [.. Loadings, "ride"], Slow: true),
         new("workout", "ERG|FTP +|FTP -", ["workout"]),
 
         // calendar
@@ -91,7 +93,7 @@ public static class ScreenGraph
         new("calendar", "*", ["calendar day"]),
         new("calendar day", "back", ["calendar"]),
         new("calendar day", "next day|previous day", ["calendar day"]),
-        new("calendar day", "Load", ["worlds", "loading", "ride"], Slow: true), // a planned workout: its world first
+        new("calendar day", "Load", ["worlds", .. Loadings, "ride"], Slow: true), // a planned workout: its world first
 
         // settings
         new("settings", "Equipment", ["settings: equipment"]),
@@ -108,7 +110,7 @@ public static class ScreenGraph
         new("events", "event *", ["event"]),
         new("events", "*", ["events"]),
         new("event", "back", ["events"]),
-        new("event", "Participate", ["loading", "ride", "event"], Slow: true),
+        new("event", "Participate", [.. Loadings, "ride", "event"], Slow: true),
         new("garage", "back|Done", ["home"]),
         new("garage", "*", ["garage", "yes / no"]),
 
@@ -121,8 +123,8 @@ public static class ScreenGraph
         // save and exit: the bridge presses on by itself from there (RideFinisher)
         new("paused", "save and exit", ["paused", .. Summaries]),
         new("workout summary", "save and exit", ["workout summary", "ride", "paused"]),
-        new("ride summary", "save and exit", ["ride summary", "loading", "ride reward", "level up", "home"], Slow: true),
-        new("ride summary (secondary power)", "save and exit", ["ride summary (secondary power)", "loading", "ride reward", "level up", "home"], Slow: true),
+        new("ride summary", "save and exit", ["ride summary", .. Loadings, "ride reward", "level up", "home"], Slow: true),
+        new("ride summary (secondary power)", "save and exit", ["ride summary (secondary power)", .. Loadings, "ride reward", "level up", "home"], Slow: true),
         new("devices (ride)", "Next", ["paused"]),
         new("devices (ride)", "OpenBikeControl icon", ["yes / no"]),
         new("devices (ride)", "auto setup", ["devices (ride)", "yes / no", "available devices", "no device found", "paused"]),
@@ -130,13 +132,13 @@ public static class ScreenGraph
         // a workout's result shows over the ride by itself when the workout ends
         new("workout summary", "close|back", ["ride", "ride summary", "ride summary (secondary power)"]),
         new("workout summary", "Power Distribution|HR & Power Zones|Intervals", ["workout summary"]),
-        new("ride summary", "Upload", ["loading", "ride reward", "level up", "home"], Slow: true),
-        new("unsaved ride", "save and exit", ["unsaved ride", "loading", "ride reward", "level up", "home"], Slow: true),
-        new("unsaved ride", "Upload", ["loading", "ride reward", "level up", "home"], Slow: true),
+        new("ride summary", "Upload", [.. Loadings, "ride reward", "level up", "home"], Slow: true),
+        new("unsaved ride", "save and exit", ["unsaved ride", .. Loadings, "ride reward", "level up", "home"], Slow: true),
+        new("unsaved ride", "Upload", [.. Loadings, "ride reward", "level up", "home"], Slow: true),
         new("unsaved ride", "Discard", ["yes / no"]),
         new("level up", "Claim|back", ["home", "milestone", "level up"]),
         new("ride summary", "Discard", ["yes / no"]),
-        new("ride summary (secondary power)", "Upload", ["loading", "ride reward", "level up", "home"], Slow: true),
+        new("ride summary (secondary power)", "Upload", [.. Loadings, "ride reward", "level up", "home"], Slow: true),
         new("ride summary (secondary power)", "Discard", ["yes / no"]),
         new("ride reward", "close", ["home", "milestone", "level up"]),
         new("milestone", "Claim Rewards|back", ["home", "milestone", "streak intro", "my streak"]),

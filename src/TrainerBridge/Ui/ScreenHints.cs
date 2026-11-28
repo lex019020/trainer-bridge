@@ -187,7 +187,8 @@ sealed class ScreenHints : IDisposable
         {
             // the button's real outline where it can be told from its surroundings, else its area slightly rounded
             var a = m.OnScreen(cur);
-            var shape = (m.Pixels?.ShapeOf(a) ?? FallbackShape(a)).Offset(origin.X, origin.Y);
+            // (a slider's preset or step is a point on its track: a circle there, not the piece of track the finder sees)
+            var shape = ((cur.Slider is null ? m.Pixels?.ShapeOf(a) : null) ?? FallbackShape(a)).Offset(origin.X, origin.Y);
             frame = shape;
             _frameArea = a;
             // "+" sits on the ring at its top left corner
@@ -234,6 +235,20 @@ sealed class ScreenHints : IDisposable
         {
             legend.Add(("", "Hold:", false));
             foreach (var (letter, _, text) in holds) legend.Add((letter, text, true));
+        }
+
+        // badges that would cover one another (the "+" on the frame's corner and the letter of an item right above it)
+        // move right until they are clear
+        for (int i = 1; i < badges.Count; i++)
+        {
+            var b = badges[i];
+            for (int step = 0; step < 40 && badges.Take(i).Any(o => Overlap(o, b)); step++) b = b with { X = b.X + 4 };
+            badges[i] = b;
+        }
+        static bool Overlap(HintBadge a, HintBadge b)
+        {
+            double dx = a.X - b.X, dy = a.Y - b.Y, r = a.Outer + b.Outer;
+            return dx * dx + dy * dy < r * r;
         }
 
         // a held button asks first (closing MyWhoosh): only its other button and "any other cancels" matter now
@@ -346,6 +361,21 @@ sealed class ScreenHints : IDisposable
         };
         if (known.TryGetValue(name, out var nice)) return nice;
         return name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
+    }
+
+    /// <summary>
+    /// Debug (call on the UI thread): the primary screen with the frame, the badges and the legend drawn in, as the rider
+    /// sees it (they are left out of ordinary captures).
+    /// </summary>
+    public Bitmap Composite()
+    {
+        var bounds = Screen.PrimaryScreen!.Bounds;
+        var bmp = new Bitmap(bounds.Width, bounds.Height);
+        using var g = Graphics.FromImage(bmp);
+        g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+        _frame.Compose(g, bounds.Location);
+        _form.Compose(g, bounds.Location);
+        return bmp;
     }
 
     /// <summary>Call on the UI thread: a button held for an action (its badges' ring fills, flashes when it fires).</summary>
@@ -482,6 +512,23 @@ sealed class HintForm : Form
         p.AddArc(r.X, r.Bottom - dd, dd, dd, 90, 90);
         p.CloseFigure();
         return p;
+    }
+
+    /// <summary>Debug: the badges and the legend as they show now, drawn onto a screen capture.</summary>
+    public void Compose(Graphics g, Point origin)
+    {
+        if (!Visible || Width <= 0 || Height <= 0) return;
+        using var bmp = new Bitmap(Width, Height);
+        DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+        var state = g.Save();
+        if (Region is { } region)
+        {
+            using var clip = region.Clone();
+            clip.Translate(Left - origin.X, Top - origin.Y);
+            g.SetClip(clip, System.Drawing.Drawing2D.CombineMode.Replace);
+        }
+        g.DrawImage(bmp, Left - origin.X, Top - origin.Y);
+        g.Restore(state);
     }
 
     /// <summary>Above the other top-most windows (the frame), without taking the focus.</summary>

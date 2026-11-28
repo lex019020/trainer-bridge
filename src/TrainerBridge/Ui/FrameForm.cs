@@ -138,6 +138,18 @@ sealed class FrameForm : Form
         Present(bmp, left, top, (byte)Math.Round(255 * _alpha));
     }
 
+    /// <summary>Debug: the frame as it shows now, drawn onto a screen capture (the window itself is left out of captures).</summary>
+    public void Compose(Graphics g, Point origin)
+    {
+        if (!_visible || _alpha < 0.05) return;
+        var b = _shown;
+        var state = g.Save();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        DrawRing(g, new RectangleF(b.X - origin.X, b.Y - origin.Y, b.W, b.H), b.TopLeft, b.TopRight, b.BottomRight, b.BottomLeft,
+            DeviceDpi / 96f, Color.FromArgb((int)(255 * _alpha), _color));
+        g.Restore(state);
+    }
+
     /// <summary>The ring around a button's outline (<paramref name="rect"/> and its corners' radii), dpi scale <paramref name="s"/>.</summary>
     public static void DrawRing(Graphics gr, RectangleF rect, float tl, float tr, float br, float bl, float s, Color color)
     {

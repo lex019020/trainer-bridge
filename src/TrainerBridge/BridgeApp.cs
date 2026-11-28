@@ -201,11 +201,43 @@ sealed class TrayContext : ApplicationContext
                 if (parts.Length < 3 || !int.TryParse(parts[1], out var px) || !int.TryParse(parts[2], out var py)) return "usage: probe X Y";
                 var pixel = _platform.Screen.Capture(px, py, 1, 1, out _);
                 return $"{px},{py}: #{pixel[2]:X2}{pixel[1]:X2}{pixel[0]:X2}, front {_platform.Foreground.ProcessName}";
+            case "shot" when parts.Length > 1 && parts[1] == "hints":
+                // shot hints [N] [ms]: the screen with the frame and the badges drawn in (N frames, ms apart: animations)
+                return ShotHints(parts.Length > 2 && int.TryParse(parts[2], out var count) ? Math.Clamp(count, 1, 40) : 1,
+                    parts.Length > 3 && int.TryParse(parts[3], out var every) ? Math.Clamp(every, 0, 1000) : 40);
             case "shot":
                 try { return _platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
                 catch (Exception ex) { return "screenshot failed: " + ex.Message; }
             default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z [ms] | menu";
         }
+    }
+
+    /// <summary>The "shot hints" control command: captures with the hints drawn in, saved after the last one.</summary>
+    string ShotHints(int count, int everyMs)
+    {
+        if (_hints is null) return "no hints";
+        var frames = new List<(Bitmap Image, DateTime At)>();
+        for (int i = 0; i < count; i++)
+        {
+            Bitmap? bmp = null;
+            _ui.Send(_ => { try { bmp = _hints.Composite(); } catch (Exception ex) { Log.Warn($"shot hints: {ex.Message}"); } }, null);
+            if (bmp is not null) frames.Add((bmp, DateTime.Now));
+            if (i < count - 1 && everyMs > 0) Thread.Sleep(everyMs);
+        }
+        var dir = Path.Combine(BridgeConfig.DataDirectory, "logs", "shots");
+        Directory.CreateDirectory(dir);
+        var codec = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg");
+        using var ep = new System.Drawing.Imaging.EncoderParameters(1);
+        ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 80L);
+        var paths = new List<string>();
+        foreach (var (image, at) in frames)
+        {
+            var path = Path.Combine(dir, $"{at:yyyyMMdd-HHmmss.fff}-hints.jpg");
+            image.Save(path, codec, ep);
+            image.Dispose();
+            paths.Add(path);
+        }
+        return string.Join("\n", paths);
     }
 
     protected override void ExitThreadCore()

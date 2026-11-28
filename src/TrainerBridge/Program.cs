@@ -36,7 +36,7 @@ static class Program
                 "app" => ControlClient.Send("app " + string.Join(' ', rest)),
                 "obc" => ControlClient.Send("obc " + string.Join(' ', rest)),
                 "log" => ControlClient.Send("log " + string.Join(' ', rest)),
-                "shot" => ControlClient.Send("shot"),
+                "shot" => ControlClient.Send(("shot " + string.Join(' ', rest)).Trim()),
                 "junction" => ControlClient.Send("junction " + string.Join(' ', rest)),
                 "click" => ControlClient.Send("click " + string.Join(' ', rest)),
                 "press" => ControlClient.Send("press " + string.Join(' ', rest)),

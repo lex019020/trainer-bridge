@@ -626,6 +626,22 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         return true;
     }
 
+    /// <summary>
+    /// Presses an item as "+" would: its OpenBikeControl button where it has one (LEVEL UP takes no clicks), else a
+    /// click on its middle; false when MyWhoosh is not in front.
+    /// </summary>
+    public bool PressItem(MenuTarget t)
+    {
+        if (t.Obc is not { } obc) return ClickAt(t.Area, t.Name);
+        lock (_gate)
+        {
+            if (!MyWhooshInFront) return false;
+            Log.Info($"menu: {t.Name}: {Tap(obc)}");
+            Expect(_history.Count > 0 ? _history[^1].Screen : null, t.Name);
+        }
+        return true;
+    }
+
     /// <summary>In a ride: clicks MyWhoosh's Menu button (opens the pause menu). False when not riding.</summary>
     public bool OpenRideMenu()
     {

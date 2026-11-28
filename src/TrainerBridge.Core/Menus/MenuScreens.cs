@@ -167,6 +167,19 @@ public static class MenuScreens
         []);
 
     /// <summary>
+    /// MyWhoosh's other loader: white, the cyclist logo with yellow wheels in the middle and a percentage under it (seen
+    /// after Next on the device screen, on the way to the home screen). Probes on the wheels, the rider and the white
+    /// around; the percentage and its spinner change.
+    /// </summary>
+    public static readonly MenuScreen LoadingLogo = new("loading (logo)",
+        [P(820, 555, 0xF9B61E), P(1100, 555, 0xF6B61E), P(940, 420, 0x282828), P(600, 300, 0xFFFFFF), P(1500, 200, 0xFFFFFF),
+         P(1700, 900, 0xFFFFFF)],
+        []);
+
+    /// <summary>The loading screens: nothing to press, and not the ride.</summary>
+    public static bool IsLoading(MenuScreen s) => s == Loading || s == LoadingLogo;
+
+    /// <summary>
     /// "Save your Ride (Unsaved)" over the home screen (seen after rides on UCI 2025 – The Sprinter's Paradise): a taller
     /// sheet than the ride summary, no route map, "Rewards claimed" and the buttons 34 px lower. Probes on the orange "!"
     /// of the title, Upload's yellow, the close cross and the dimmed home above and below the sheet. The cross is left out
@@ -182,14 +195,17 @@ public static class MenuScreens
     /// <summary>
     /// "LEVEL UP" after the ride reward: the new level in a white circle, the rewards (which differ by level) on the
     /// dimmed home screen, "Tap anywhere to Claim". Probes on the green arrow after the title, the white circle either
-    /// side of the number and the dimmed home screen (the home screen itself is light grey there).
+    /// side of the number and the dimmed home screen (the home screen itself is light grey there). It takes no mouse
+    /// clicks at all (three were tried, anywhere): OpenBikeControl's select claims it.
     /// </summary>
+    static readonly MenuTarget LevelUpClaim = new("Claim", new Area(760, 985, 400, 50), Obc: new ObcPress(0x14, 1));
+
     public static readonly MenuScreen LevelUp = new("level up",
         [P(1117, 355, 0x34C07D), P(900, 183, 0xFFFFFF), P(1020, 183, 0xFFFFFF), P(1700, 120, 0xB5B5B5)],
-        [T("Claim", 760, 985, 400, 50)],   // "Tap anywhere to Claim"
-        Back: T("Claim", 760, 985, 400, 50),
-        Main: T("Claim", 760, 985, 400, 50),
-        Legend: new(960, 1050));           // under "Tap anywhere to Claim"
+        [LevelUpClaim],                    // "Tap anywhere to Claim"
+        Back: LevelUpClaim,
+        Main: LevelUpClaim,
+        Legend: new(1500, 1010));          // right of "Tap anywhere to Claim" (under it the legend hid the frame)
 
     /// <summary>After an upload: the ride reward (XP, coins) over the home screen; a tap anywhere closes it.</summary>
     /// <summary>
@@ -485,7 +501,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Loading, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
+        Loading, LoadingLogo, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];

@@ -152,10 +152,13 @@ gears will work, but the load may differ from the calculated one; you can adjust
    `screen graph: …`, and `logs\shots` gets a screenshot (a new screen variant is added from it). A test makes sure
    that every item, back, main and held button of every screen has its entry in the graph (the password reset and
    the sign-up on the login screen lead to screens not seen yet: a screenshot is saved when they show).
-   MyWhoosh's **loading splash** (the forest road with the logo and "LOADING...", before and after a ride and at
-   start-up) is a known screen too: nothing to press, and not the ride (the gear window stays hidden, the buttons do
+   MyWhoosh's **loading screens** (the splash with the forest road, the logo and "LOADING...", before and after a ride
+   and at start-up; and the white one with the cyclist logo and a percentage, after Next on the device screen) are
+   known screens too: nothing to press, and not the ride (the gear window stays hidden, the buttons do
    nothing); the graph expects it after Ride, Load, Participate, Upload and the like.
    `TrainerBridge.exe menu` — what the bridge sees now, where it came from and what it expects.
+   `TrainerBridge.exe shot hints [N] [ms]` — the screen with the frame, the badges and the legend drawn in (they are
+   left out of ordinary screenshots), N of them ms apart for an animation.
 8. **Auto setup.** After profile selection MyWhoosh shows the device connection screen; there **holding A**
    starts auto setup. If MyWhoosh is not connected to OpenBikeControl, the bridge presses its icon and Yes at once.
    Then it waits until MyWhoosh has reconnected its saved devices (15 s after the screen opened and 6 s after the last
