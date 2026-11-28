@@ -188,7 +188,7 @@ sealed class ScreenHints : IDisposable
             // the button's real outline where it can be told from its surroundings, else its area slightly rounded
             var a = m.OnScreen(cur);
             // (a slider's preset or step is a point on its track: a circle there, not the piece of track the finder sees)
-            var shape = ((cur.Slider is null ? m.Pixels?.ShapeOf(a) : null) ?? FallbackShape(a)).Offset(origin.X, origin.Y);
+            var shape = (cur.Slider is not null ? PointShape(a) : m.Pixels?.ShapeOf(a) ?? FallbackShape(a)).Offset(origin.X, origin.Y);
             frame = shape;
             _frameArea = a;
             // "+" sits on the ring at its top left corner
@@ -287,6 +287,13 @@ sealed class ScreenHints : IDisposable
         Math.Abs(a.W - a.H) <= Math.Max(a.W, a.H) * 0.15 && Math.Max(a.W, a.H) <= 130 ? new Shape(a.X, a.Y, a.W, a.H, Math.Min(a.W, a.H) / 2)
         : a.H <= 90 ? new Shape(a.X, a.Y, a.W, a.H, Math.Min(a.W, a.H) / 2)
         : new Shape(a.X, a.Y, a.W, a.H, 10);
+
+    /// <summary>A circle on an item's middle, as wide as the item is low (a slider's preset or step).</summary>
+    static Shape PointShape(Area a)
+    {
+        int d = Math.Min(a.W, a.H);
+        return new Shape(a.Cx - d / 2, a.Cy - d / 2, d, d, d / 2);
+    }
 
     const string Diamond = "◆";
 
