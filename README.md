@@ -114,7 +114,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
      a workout also closes with a hold of "+" or Y.
    Where a letter has a hold action, a short press of that letter moves the frame on release.
    In the garage an item is shown on the rider or the bike as soon as the frame lands on it (also the one that scrolls
-   into the frame), and the description's button is an item: Unlock (buys it: press twice) or Equip (puts on an item
+   into the frame, the moment the list stops), and the description's button is an item: Unlock (buys it: press twice) or Equip (puts on an item
    already bought).
    One button per action in the hints: where back and the main button are the same (Resume Ride, close) only Y is
    shown, and a screen with a single item (LEVEL UP, the ride reward) shows just "+ Claim" / "+ Close".

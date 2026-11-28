@@ -454,7 +454,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     _via = scroll.Name;
                     string scrolled = Act(s, scroll);
                     // the card that comes into the frame is shown too, once the list has stopped
-                    if (edge.Preview) PreviewLater(name);
+                    if (edge.Preview) PreviewWhenStopped(name, s, scroll);
                     return $"{scrolled} (frame stays on {edge.Name})";
                 }
                 if (next is not { } to) return $"nothing {key.ToString().ToLowerInvariant()} of {s.Current?.Name ?? "-"}";
@@ -560,14 +560,23 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     static bool IsScroll(MenuTarget t) => t.IsScroll;
 
     /// <summary>
-    /// After a scroll: once the list has stopped (0.7 s), the item that came into the frame is clicked if it is shown on
-    /// selection (a garage item) and the screen is still the same.
+    /// After a scroll: the item that came into the frame is clicked (a garage item: shown on the rider or the bike) the
+    /// moment the list stops (two looks at it 50 ms apart alike), if the screen is still the same.
     /// </summary>
-    void PreviewLater(string screenName)
+    void PreviewWhenStopped(string screenName, MenuState s, MenuTarget scroll)
     {
         _ = Task.Run(async () =>
         {
-            await Task.Delay(700);
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(1.5);
+            await Task.Delay(100);
+            string? before = null;
+            while (DateTime.UtcNow < until)
+            {
+                string look = ListLook(s, scroll);
+                if (before is not null && SameLook(before, look)) break;
+                before = look;
+                await Task.Delay(50);
+            }
             string? result = null;
             lock (_gate)
             {
