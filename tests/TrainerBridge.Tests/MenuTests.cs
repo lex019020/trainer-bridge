@@ -130,8 +130,11 @@ public class MenuTests
             Assert.Contains(e.From, names);
             foreach (var to in e.To) Assert.True(to == ScreenGraph.Closed || names.Contains(to), $"{e.From} -> {to}: no such screen");
         }
-        foreach (var s in MenuScreens.All.Where(s => s.IsMenu || s == MenuScreens.Ride))
+        // (the loading splash has nothing to press: it leaves by itself, and the graph expects it where it shows)
+        foreach (var s in MenuScreens.All.Where(s => (s.IsMenu || s == MenuScreens.Ride) && s != MenuScreens.Loading))
             Assert.True(ScreenGraph.Edges.Any(e => e.From == s.Name), $"{s.Name}: no way out in the graph");
+        Assert.Contains("loading", ScreenGraph.Find("routes", "Ride")!.To);
+        Assert.Contains("loading", ScreenGraph.Find("ride summary", "Upload")!.To);
         // every item, back, main and held button of every screen says in the graph where it leads
         var missing = new List<string>();
         foreach (var s in MenuScreens.All.Where(s => s.IsMenu))
@@ -169,7 +172,7 @@ public class MenuTests
     [Fact]
     public void EveryMenuScreenHasAPlaceForTheLegend()
     {
-        foreach (var s in MenuScreens.All.Where(s => s.IsMenu))
+        foreach (var s in MenuScreens.All.Where(s => s.IsMenu && s != MenuScreens.Loading))   // loading: nothing to explain
         {
             Assert.True(s.Legend is not null, $"{s.Name}: no legend place");
             Assert.InRange(s.Legend!.X, 0, MenuScreens.Width);
@@ -534,7 +537,7 @@ public class MenuTests
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
             ["93-events"] = "events", ["96-events-scrolled"] = "events", ["94-event-detail"] = "event", ["98-garage"] = "garage",
             // "Save your Ride (Unsaved)" after rides on The Sprinter's Paradise, and LEVEL UP after a ride reward
-            ["14c-unsaved-ride"] = "unsaved ride", ["14d-unsaved-ride-2"] = "unsaved ride", ["16i-level-up"] = "level up",
+            ["09b-loading"] = "loading", ["14c-unsaved-ride"] = "unsaved ride", ["14d-unsaved-ride-2"] = "unsaved ride", ["16i-level-up"] = "level up",
         };
         foreach (var (name, screen) in expected)
         {

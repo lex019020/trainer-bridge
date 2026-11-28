@@ -162,7 +162,8 @@ sealed class OverlayForm : Form
         Badge(g, s, 112, 68, 20, "B", _switchColor, live);
 
         // the ERG / SIM switch and what B held does
-        string? caption = st.CanSwitch ? $"hold B {_holdSeconds} s: switch" : null;
+        // (no lasting "hold B" caption: only the countdown while B is held)
+        string? caption = null;
         if (st.Mode is "ERG" or "SIM")
         {
             PaintSwitch(g, s, seg, st);

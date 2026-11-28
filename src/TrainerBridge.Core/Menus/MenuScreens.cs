@@ -158,6 +158,15 @@ public static class MenuScreens
         Legend: new(420, 870));
 
     /// <summary>
+    /// MyWhoosh's loading splash (a forest road, the logo, "LOADING..." with a spinner) before a ride, after it and at
+    /// start-up: a screen with nothing to press, and not the ride either (no gear window; the buttons do nothing). The
+    /// picture never changes: probes on the two yellow signs, the sky and the dark forest either side.
+    /// </summary>
+    public static readonly MenuScreen Loading = new("loading",
+        [P(575, 640, 0xA49010), P(1555, 640, 0x99881E), P(1360, 80, 0xA3E1EE), P(40, 120, 0x25301F), P(1880, 640, 0x243524)],
+        []);
+
+    /// <summary>
     /// "Save your Ride (Unsaved)" over the home screen (seen after rides on UCI 2025 – The Sprinter's Paradise): a taller
     /// sheet than the ride summary, no route map, "Rewards claimed" and the buttons 34 px lower. Probes on the orange "!"
     /// of the title, Upload's yellow, the close cross and the dimmed home above and below the sheet. The cross is left out
@@ -476,7 +485,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
+        Loading, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];

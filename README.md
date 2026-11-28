@@ -73,7 +73,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
    **The gear window** shows what the buttons do: the big number is what "+" and B change now (the gear "12 / 24"; in
    a workout with ERG its intensity "100 %"; in the own ERG its power "185 W"), with the "+" and B badges beside it.
    **ERG / SIM switch: hold B for 3 seconds in a ride.** The window shows the switch: SIM | ERG with the active mode
-   highlighted, the B badge next to it and "hold B 3 s: switch" under it. Once B is held past 0.4 s (a press to shift
+   highlighted and the B badge next to it. Once B is held past 0.4 s (a press to shift
    shows nothing) the ring around that B fills and "keep holding: SIM in 1.1 s" counts down; when the ring is full it
    flashes green and the highlight slides over. It does the opposite of what MyWhoosh asks for:
    - in a workout with ERG: the gears on a flat road (the window shows "SIM  workout"); MyWhoosh's targets are
@@ -152,6 +152,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    `screen graph: …`, and `logs\shots` gets a screenshot (a new screen variant is added from it). A test makes sure
    that every item, back, main and held button of every screen has its entry in the graph (the password reset and
    the sign-up on the login screen lead to screens not seen yet: a screenshot is saved when they show).
+   MyWhoosh's **loading splash** (the forest road with the logo and "LOADING...", before and after a ride and at
+   start-up) is a known screen too: nothing to press, and not the ride (the gear window stays hidden, the buttons do
+   nothing); the graph expects it after Ride, Load, Participate, Upload and the like.
    `TrainerBridge.exe menu` — what the bridge sees now, where it came from and what it expects.
 8. **Auto setup.** After profile selection MyWhoosh shows the device connection screen; there **holding A**
    starts auto setup. If MyWhoosh is not connected to OpenBikeControl, the bridge presses its icon and Yes at once.
