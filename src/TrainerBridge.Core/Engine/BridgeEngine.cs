@@ -57,6 +57,10 @@ public sealed class BridgeEngine : IAsyncDisposable
     DateTime _lastCpLog;
     /// <summary>The last Control Point reply, repeated each second as an indication.</summary>
     byte[]? _lastCpReply;
+    /// <summary>The workout is over and MyWhoosh rides on: the road stays flat until the next ride (FlatAfterWorkout).</summary>
+    bool _flatAfterWorkout;
+    /// <summary>The simulation MyWhoosh sent last (its grade, while the bridge keeps the road flat after a workout).</summary>
+    SimParams _appSim = SimParams.Flat;
     /// <summary>Whether MyWhoosh's ERG targets have gone quiet while the rider pedals (then ERG is off: back to gears).</summary>
     readonly ErgSilence _ergSilence = new();
     /// <summary>The rider's ERG/SIM switch against MyWhoosh (B held in a ride).</summary>
@@ -273,6 +277,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     SetMode(AppMode.Idle);
                     _sim = SimParams.Flat;
                     ClearSwitch("a new ride");
+                    _flatAfterWorkout = false;
                     // MyWhoosh reconnects after a restart of the bridge too: the first time, keep the saved intensity.
                     _ergIntensity = _restoredIntensity ?? 100;
                     _restoredIntensity = null;
@@ -286,6 +291,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     SetMode(AppMode.Idle);
                     _sim = SimParams.Flat;
                     ClearSwitch("MyWhoosh reset the trainer");
+                    _flatAfterWorkout = false;
                     status = Ftms.StatusReset();
                     break;
                 case FtmsOp.SetTargetPower when data.Length >= 3:
@@ -295,9 +301,18 @@ public sealed class BridgeEngine : IAsyncDisposable
                     status = Ftms.StatusTargetPower(_ergTarget);
                     break;
                 case FtmsOp.SetIndoorBikeSimulation when data.Length >= 5:
-                    _sim = SimParams.Parse(data.AsSpan(1));
+                    var sim = SimParams.Parse(data.AsSpan(1));
+                    // the workout is over (or its ERG switched off) and MyWhoosh rides on with the route's grades: the
+                    // road stays flat, as in the workout, until the next ride
+                    if (_mode == AppMode.Erg && _cfg.FlatAfterWorkout && !_flatAfterWorkout)
+                    {
+                        _flatAfterWorkout = true;
+                        Log.Info("after the workout: a flat road until the next ride (MyWhoosh's grades are not used)");
+                    }
+                    _appSim = sim;
+                    _sim = _flatAfterWorkout ? SimParams.Flat : sim;
                     SetMode(AppMode.Sim);
-                    status = Ftms.StatusSimulation(_sim);
+                    status = Ftms.StatusSimulation(sim);
                     break;
                 case FtmsOp.SetTargetResistance when data.Length >= 2:
                     _resistance = data[1] / 10.0;
@@ -338,7 +353,9 @@ public sealed class BridgeEngine : IAsyncDisposable
         _model.Reset();
         _sentW = -1;
         if (_switch.Follow(mode == AppMode.Erg))
-            Notice($"switch off: MyWhoosh {(mode == AppMode.Erg ? "sends ERG targets" : "left ERG")} itself", "as MyWhoosh asks");
+            Notice($"switch off: MyWhoosh {(mode == AppMode.Erg ? "sends ERG targets" : "left ERG")} itself",
+                _flatAfterWorkout && mode == AppMode.Sim ? "workout over: flat road" : "as MyWhoosh asks");
+        else if (_flatAfterWorkout && mode == AppMode.Sim) _switchNotice = ("workout over: flat road", DateTime.UtcNow.AddSeconds(5));
     }
 
     void ClearSwitch(string why)
@@ -916,7 +933,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     _ => "none,,,,",
                 };
                 line = string.Join(",", DateTime.Now.ToString("HH:mm:ss"), ModeName, _gears.Gear, _gears.Ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
-                    _sim.GradePercent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), sent,
+                    (_flatAfterWorkout ? _appSim : _sim).GradePercent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), sent,
                     (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0);
                 line = line.Replace(';', ',');
             }
@@ -1055,7 +1072,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     bool OnGears => _switch.On ? _mode == AppMode.Erg : _mode is AppMode.Sim or AppMode.Idle;
 
     /// <summary>The mode for the log and status: MyWhoosh's, or what the rider's switch made of it.</summary>
-    string ModeName => !_switch.On ? _mode.ToString() : _mode == AppMode.Erg ? "ErgOnGears" : "OwnErg";
+    string ModeName => !_switch.On ? (_flatAfterWorkout && _mode == AppMode.Sim ? "SimFlatAfterWorkout" : _mode.ToString())
+        : _mode == AppMode.Erg ? "ErgOnGears" : "OwnErg";
 
     double ReportedSpeedKmh() => OnGears ? VirtualSpeedMps() * 3.6 : TrainerSpeedKmh();
 
@@ -1088,6 +1106,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 AppMode.Erg when _switch.On => ("SIM", $"workout  {SimWattsText()}", null, null),
                 _ when _switch.On && _dircon?.ClientCount > 0 => ("ERG", $"own ERG  now {ReportedPower()} W", _switch.OwnW.ToString(), "W"),
                 AppMode.Erg => ("ERG", $"target {_targetW} W", _ergIntensity.ToString(), "%"),
+                AppMode.Sim when _flatAfterWorkout => ("SIM", $"flat after workout  {SimWattsText()}", null, null),
                 AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {SimWattsText()}", null, null),
                 AppMode.Resistance => ("RES", $"res. {_resistance:0.0}", null, null),
                 _ when _dircon?.ClientCount > 0 => ("SIM", $"flat  {SimWattsText()}", null, (string?)null),
@@ -1123,7 +1142,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             var sb = new StringBuilder();
             sb.AppendLine($"TrainerBridge {Version}, up {(DateTime.UtcNow - _started):hh\\:mm\\:ss}");
-            sb.AppendLine($"mode {ModeName}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}, erg {_ergTarget} W x {_ergIntensity} %, own erg {_switch.OwnW} W{(_switch.On ? " (switch on)" : "")}");
+            sb.AppendLine($"mode {ModeName}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}{(_flatAfterWorkout ? $" (flat after the workout; MyWhoosh: {_appSim})" : "")}, erg {_ergTarget} W x {_ergIntensity} %, own erg {_switch.OwnW} W{(_switch.On ? " (switch on)" : "")}");
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}");

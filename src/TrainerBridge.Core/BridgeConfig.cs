@@ -144,6 +144,11 @@ public sealed class BridgeConfig
     /// </summary>
     public bool RideSwitch { get; set; } = true;
     public int OwnErgStepW { get; set; } = 10;
+    /// <summary>
+    /// After a workout (MyWhoosh leaves ERG and rides on with the route's grades) the road stays flat, as in the workout
+    /// ridden with the gears, until the next ride; false: the route's grades.
+    /// </summary>
+    public bool FlatAfterWorkout { get; set; } = true;
     /// <summary>How long B is held for the ERG / SIM switch (a ring around B in the gear window fills meanwhile).</summary>
     public int RideSwitchHoldMs { get; set; } = 3000;
 

@@ -84,6 +84,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    The short step of that B press (a gear, 5 %, 10 W) is taken back as soon as B is held past 0.4 s, so letting go
    before the 3 s does nothing at all. Holding B again
    returns to what MyWhoosh asks for, and so does a new ride or MyWhoosh switching ERG on or off by itself.
+   **After a workout** (MyWhoosh shows its summary and, once it is closed, rides on along the route with its grades)
+   the road stays flat, as in the workout ridden with the gears, until the next ride: "flat after workout" in the
+   window (`FlatAfterWorkout: false` — the route's grades instead). The same when ERG is switched off in a workout.
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right.
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
    MyWhoosh: there is neither a key nor an OpenBikeControl command for it); after the click the cursor moves to the
