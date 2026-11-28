@@ -26,8 +26,7 @@ public readonly record struct SliderMove(int Y, int Step, int? To = null);
 /// <see cref="ConfirmWith"/>: a held button that asks first; this other button confirms, any other cancels.
 /// </summary>
 public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, ObcPress? Obc = null, SliderMove? Slider = null,
-    int? Wheel = null, Area? WheelAt = null, string? Command = null, MenuKey? ConfirmWith = null, bool Twice = false,
-    bool Preview = false)
+    int? Wheel = null, Area? WheelAt = null, string? Command = null, MenuKey? ConfirmWith = null, bool Twice = false)
 {
     /// <summary>
     /// A strip at a list's edge that scrolls it: pressed on past the edge card, never a place for the frame (the list
@@ -36,7 +35,6 @@ public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, Ob
     public bool IsScroll => Name is "scroll >" or "< scroll" or "scroll down" or "scroll up";
 }
 // Twice: clicked twice in a row (a tab: MyWhoosh drops the first click on a tab bar, and choosing a tab again does nothing)
-// Preview: clicked as soon as the frame lands on it (a garage item: MyWhoosh shows it on the rider or the bike)
 
 /// <summary>What a device tile's colour says: blue = not connected, light = not connected (an optional sensor),
 /// green = connected, purple = on (Virtual Steering).</summary>
@@ -745,8 +743,9 @@ public static class MenuScreens
         for (int row = 0; row < rowsCount; row++)
             for (int c = 0; c < cols.Length; c++)
                 if (row < perCol[c].Count)
-                    cards.Add(new MenuTarget($"item {cards.Count + 1}", new Area(cols[c].X, perCol[c][row].Top, cols[c].W, perCol[c][row].Height),
-                        Preview: true));
+                    // (only "+" shows an item: clicked as the frame passed over it, the right column's card took the choice
+                    // on the way from the left column to Equip, and a left one could not be put on)
+                    cards.Add(new MenuTarget($"item {cards.Count + 1}", new Area(cols[c].X, perCol[c][row].Top, cols[c].W, perCol[c][row].Height)));
         return cards;
     }
 

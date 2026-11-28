@@ -452,18 +452,14 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     }
                     _lastScroll = (name, scroll.Name, DateTime.UtcNow, look);
                     _via = scroll.Name;
-                    string scrolled = Act(s, scroll);
-                    // the card that comes into the frame is shown too, once the list has stopped
-                    if (edge.Preview) PreviewWhenStopped(name, s, scroll);
-                    return $"{scrolled} (frame stays on {edge.Name})";
+                    return $"{Act(s, scroll)} (frame stays on {edge.Name})";
                 }
                 if (next is not { } to) return $"nothing {key.ToString().ToLowerInvariant()} of {s.Current?.Name ?? "-"}";
                 int ti = s.Targets.ToList().IndexOf(to);
                 _index[name] = ti;
                 _selected[name] = to.Name;
                 _pending = null;
-                // a garage item is shown on the rider or the bike as soon as the frame is on it
-                return to.Preview ? $"-> {to.Name}: {Act(s, to)} (preview)" : $"-> {to.Name}";
+                return $"-> {to.Name}";
             }
             case MenuKey.Next or MenuKey.Prev:
                 if (s.Targets.Count == 0) return "no items here";
@@ -559,36 +555,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
 
     static bool IsScroll(MenuTarget t) => t.IsScroll;
 
-    /// <summary>
-    /// After a scroll: the item that came into the frame is clicked (a garage item: shown on the rider or the bike) the
-    /// moment the list stops (two looks at it 50 ms apart alike), if the screen is still the same.
-    /// </summary>
-    void PreviewWhenStopped(string screenName, MenuState s, MenuTarget scroll)
-    {
-        _ = Task.Run(async () =>
-        {
-            var until = DateTime.UtcNow + TimeSpan.FromSeconds(1.5);
-            await Task.Delay(100);
-            string? before = null;
-            while (DateTime.UtcNow < until)
-            {
-                string look = ListLook(s, scroll);
-                if (before is not null && SameLook(before, look)) break;
-                before = look;
-                await Task.Delay(50);
-            }
-            string? result = null;
-            lock (_gate)
-            {
-                var s = Recognize();
-                if (s is null || s.Screen.Name != screenName || s.Current is not { Preview: true } item || !MyWhooshInFront) return;
-                result = Click(s, item);
-            }
-            Log.Info($"menu {screenName}: {result} (preview after the scroll)");
-            Changed?.Invoke(Last);
-            Clicked?.Invoke();
-        });
-    }
 
     string Tap(ObcPress press)
     {
