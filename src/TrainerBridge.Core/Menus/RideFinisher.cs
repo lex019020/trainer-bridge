@@ -43,7 +43,7 @@ public sealed class RideFinisher(MenuNavigator menus, ScreenWatcher watcher, Tim
         var st = watcher.Look();
         if (!st.MyWhooshInFront || st.Menu?.Screen is not { } screen) return;   // unknown: loading, a popup
         if (screen == MenuScreens.Home) { _requested = false; Log.Info("save and exit: done, home screen"); return; }
-        var wait = screen == MenuScreens.Summary || screen == MenuScreens.SummarySecondary ? _retry * 4 : _retry;
+        var wait = screen == MenuScreens.Summary || screen == MenuScreens.SummarySecondary || screen == MenuScreens.UnsavedRide ? _retry * 4 : _retry;
         if (_pressedOn == screen.Name && DateTime.UtcNow - _pressed < wait) return;  // its press is on the way
         string? what = Press(screen);
         if (what is null) return;
@@ -56,8 +56,8 @@ public sealed class RideFinisher(MenuNavigator menus, ScreenWatcher watcher, Tim
     {
         if (s == MenuScreens.Ride) return menus.OpenRideMenu() ? "Menu" : null;
         var target = s == MenuScreens.Paused ? s.Targets.First(t => t.Name == "End Ride")
-            : s == MenuScreens.WorkoutSummary || s == MenuScreens.Summary || s == MenuScreens.SummarySecondary
-              || s == MenuScreens.RideReward || s == MenuScreens.Milestone || s == MenuScreens.StreakIntro ? s.Main
+            : s == MenuScreens.WorkoutSummary || s == MenuScreens.Summary || s == MenuScreens.SummarySecondary || s == MenuScreens.UnsavedRide
+              || s == MenuScreens.RideReward || s == MenuScreens.LevelUp || s == MenuScreens.Milestone || s == MenuScreens.StreakIntro ? s.Main
             : s == MenuScreens.MyStreak ? s.Back
             : null;
         return target is not null && menus.ClickAt(target.Area, target.Name) ? target.Name : null;

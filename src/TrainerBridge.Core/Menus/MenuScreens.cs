@@ -157,6 +157,31 @@ public static class MenuScreens
         HoldB: new("save and exit", new Area(1296, 831, 423, 78), Command: SaveAndExit),
         Legend: new(420, 870));
 
+    /// <summary>
+    /// "Save your Ride (Unsaved)" over the home screen (seen after rides on UCI 2025 – The Sprinter's Paradise): a taller
+    /// sheet than the ride summary, no route map, "Rewards claimed" and the buttons 34 px lower. Probes on the orange "!"
+    /// of the title, Upload's yellow, the close cross and the dimmed home above and below the sheet. The cross is left out
+    /// (what it does to an unsaved ride is not known).
+    /// </summary>
+    public static readonly MenuScreen UnsavedRide = new("unsaved ride",
+        [P(66, 200, 0xDE6B28), P(1590, 860, 0xF7C808), P(1842, 202, 0x444D5F), P(1500, 120, 0xC9C9C9), P(1500, 1000, 0xC5C5C5)],
+        [T("Upload", 1355, 845, 395, 73), T("Discard", 942, 845, 393, 73)],
+        Main: T("Upload", 1355, 845, 395, 73),
+        HoldB: new("save and exit", new Area(1355, 845, 395, 73), Command: SaveAndExit),
+        Legend: new(480, 882));            // left of Discard / Upload, over "Rewards claimed"
+
+    /// <summary>
+    /// "LEVEL UP" after the ride reward: the new level in a white circle, the rewards (which differ by level) on the
+    /// dimmed home screen, "Tap anywhere to Claim". Probes on the green arrow after the title, the white circle either
+    /// side of the number and the dimmed home screen (the home screen itself is light grey there).
+    /// </summary>
+    public static readonly MenuScreen LevelUp = new("level up",
+        [P(1117, 355, 0x34C07D), P(900, 183, 0xFFFFFF), P(1020, 183, 0xFFFFFF), P(1700, 120, 0xB5B5B5)],
+        [T("Claim", 760, 985, 400, 50)],   // "Tap anywhere to Claim"
+        Back: T("Claim", 760, 985, 400, 50),
+        Main: T("Claim", 760, 985, 400, 50),
+        Legend: new(960, 1050));           // under "Tap anywhere to Claim"
+
     /// <summary>After an upload: the ride reward (XP, coins) over the home screen; a tap anywhere closes it.</summary>
     /// <summary>
     /// "Milestone Reached" (a streak of days and the like) after the ride reward: a badge and the rewards on the dimmed home
@@ -451,7 +476,7 @@ public static class MenuScreens
 
     public static readonly IReadOnlyList<MenuScreen> All =
     [
-        Discard, WorkoutSummary, Summary, SummarySecondary, RideReward, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
+        Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, Garage,
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
     ];

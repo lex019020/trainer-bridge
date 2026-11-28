@@ -30,7 +30,7 @@ public static class ScreenGraph
 
     const string Tiles = "trainer|secondary power|heart rate|cadence|speed / control|steering|power source|speed sensor|device *";
     static readonly string[] AnyDevices = ["devices", "devices (ride)"];
-    static readonly string[] Summaries = ["ride summary", "ride summary (secondary power)"];
+    static readonly string[] Summaries = ["ride summary", "ride summary (secondary power)", "unsaved ride"];
 
     public static readonly IReadOnlyList<ScreenEdge> Edges =
     [
@@ -128,11 +128,15 @@ public static class ScreenGraph
         // a workout's result shows over the ride by itself when the workout ends
         new("workout summary", "close|back", ["ride", "ride summary", "ride summary (secondary power)"]),
         new("workout summary", "Power Distribution|HR & Power Zones|Intervals", ["workout summary"]),
-        new("ride summary", "Upload", ["ride reward", "home"], Slow: true),
+        new("ride summary", "Upload", ["ride reward", "level up", "home"], Slow: true),
+        new("unsaved ride", "save and exit", ["unsaved ride", "ride reward", "level up", "home"], Slow: true),
+        new("unsaved ride", "Upload", ["ride reward", "level up", "home"], Slow: true),
+        new("unsaved ride", "Discard", ["yes / no"]),
+        new("level up", "Claim|back", ["home", "milestone", "level up"]),
         new("ride summary", "Discard", ["yes / no"]),
-        new("ride summary (secondary power)", "Upload", ["ride reward", "home"], Slow: true),
+        new("ride summary (secondary power)", "Upload", ["ride reward", "level up", "home"], Slow: true),
         new("ride summary (secondary power)", "Discard", ["yes / no"]),
-        new("ride reward", "close", ["home", "milestone"]),
+        new("ride reward", "close", ["home", "milestone", "level up"]),
         new("milestone", "Claim Rewards|back", ["home", "milestone", "streak intro", "my streak"]),
         new("streak intro", "‹ page|page ›", ["streak intro"]),
         new("streak intro", "close|back", ["my streak", "home"]),
