@@ -396,7 +396,7 @@ sealed class HintForm : Form
     DateTime _holdEndUtc;
     readonly System.Windows.Forms.Timer _holdTimer = new() { Interval = 16 };
     /// <summary>Nothing shows for a short press (most presses of a button that can also be held).</summary>
-    const int HoldQuietMs = 110, HoldFlashMs = 380, HoldFadeMs = 200;
+    const int HoldQuietMs = 220, HoldFlashMs = 380, HoldFadeMs = 200;
 
     public void SetHold(HoldProgress h)
     {

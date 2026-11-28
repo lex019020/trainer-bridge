@@ -70,9 +70,12 @@ gears will work, but the load may differ from the calculated one; you can adjust
    12.5 %; at 25 % and below the window shows a warning.
 5. In a workout (ERG), "+" and "B" change the intensity by ±5 % (from 50 to 150 %); the window shows
    "105 %  target … W". A new workout starts at 100 %. The gear and the intensity survive a restart of the bridge.
-   **ERG / SIM switch: hold B for 3 seconds in a ride.** The gear window shows the switch: SIM | ERG with the active
-   mode highlighted, and the B badge next to it, whose ring fills while you hold B ("hold B: SIM in 1.1 s" under it);
-   when the ring is full it flashes green and the highlight slides over. It does the opposite of what MyWhoosh asks for:
+   **The gear window** shows what the buttons do: the big number is what "+" and B change now (the gear "12 / 24"; in
+   a workout with ERG its intensity "100 %"; in the own ERG its power "185 W"), with the "+" and B badges beside it.
+   **ERG / SIM switch: hold B for 3 seconds in a ride.** The window shows the switch: SIM | ERG with the active mode
+   highlighted, the B badge next to it and "hold B 3 s: switch" under it. Once B is held past 0.4 s (a press to shift
+   shows nothing) the ring around that B fills and "keep holding: SIM in 1.1 s" counts down; when the ring is full it
+   flashes green and the highlight slides over. It does the opposite of what MyWhoosh asks for:
    - in a workout with ERG: the gears on a flat road (the window shows "SIM  workout"); MyWhoosh's targets are
      ignored until B is held again;
    - in free ride: the bridge's own ERG ("ERG  own 185 W"). It starts at the power you ride now (rounded to 5 W;

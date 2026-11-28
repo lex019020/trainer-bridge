@@ -1082,15 +1082,16 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         lock (_gate)
         {
-            var (mode, detail) = _mode switch
+            // the big number is what "+" / B change now: the gear, the workout's intensity, or the own ERG's power
+            var (mode, detail, value, unit) = _mode switch
             {
-                AppMode.Erg when _switch.On => ("SIM", $"workout  {SimWattsText()}"),
-                _ when _switch.On && _dircon?.ClientCount > 0 => ("ERG", $"own  {_switch.OwnW} W"),
-                AppMode.Erg => ("ERG", _ergIntensity == 100 ? $"target {_targetW} W" : $"{_ergIntensity} %  target {_targetW} W"),
-                AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {SimWattsText()}"),
-                AppMode.Resistance => ("RES", $"res. {_resistance:0.0}"),
-                _ when _dircon?.ClientCount > 0 => ("SIM", $"flat  {SimWattsText()}"),
-                _ => ("—", "trainer free"),
+                AppMode.Erg when _switch.On => ("SIM", $"workout  {SimWattsText()}", null, null),
+                _ when _switch.On && _dircon?.ClientCount > 0 => ("ERG", $"own ERG  now {ReportedPower()} W", _switch.OwnW.ToString(), "W"),
+                AppMode.Erg => ("ERG", $"target {_targetW} W", _ergIntensity.ToString(), "%"),
+                AppMode.Sim => ("SIM", $"{_sim.GradePercent:0.0} %  {SimWattsText()}", null, null),
+                AppMode.Resistance => ("RES", $"res. {_resistance:0.0}", null, null),
+                _ when _dircon?.ClientCount > 0 => ("SIM", $"flat  {SimWattsText()}", null, (string?)null),
+                _ => ("—", "trainer free", null, null),
             };
             string? warn = StartError
                 ?? (!_trainer.IsReady ? "no trainer link"
@@ -1112,7 +1113,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             var trainer = _trainer.IsReady ? LinkDot.On : LinkDot.Off;
             var app = _dircon?.ClientCount > 0 ? LinkDot.On : LinkDot.Off;
             return new OverlayState(_gears.Gear, _gears.Count, mode, detail, trainer, click, app, warn,
-                CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0);
+                CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0, Value: value, Unit: unit);
         }
     }
 

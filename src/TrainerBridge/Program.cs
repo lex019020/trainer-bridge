@@ -84,7 +84,7 @@ static class Program
             gear = 1 + t % 24;
             return new OverlayState(gear, 24, t % 10 < 5 ? "SIM" : "ERG", t % 10 < 5 ? "3.5 %  212 W" : "target 200 W",
                 LinkDot.On, (LinkDot)(t % 3), LinkDot.Off, t % 10 < 3 ? "Click battery 18 %" : null, CanSwitch: true);
-        }, "TopRight", Color.FromArgb(70, 120, 230));
+        }, "TopRight", Color.FromArgb(70, 120, 230), Color.FromArgb(60, 180, 90));
         var timer = new System.Windows.Forms.Timer { Interval = seconds * 1000 };
         timer.Tick += (_, _) => form.Close();
         timer.Start();
@@ -103,15 +103,15 @@ static class Program
         var states = new (OverlayState State, HoldProgress? Hold)[]
         {
             (new OverlayState(12, 24, "SIM", "1.5 %  145 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true), null),
-            (new OverlayState(12, 24, "ERG", "target 146 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true), null),
-            (new OverlayState(12, 24, "ERG", "target 146 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true),
+            (new OverlayState(12, 24, "ERG", "target 146 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "100", "%"), null),
+            (new OverlayState(12, 24, "ERG", "target 146 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "105", "%"),
                 new HoldProgress("B", HoldStage.Started, now.AddMilliseconds(-1700), 3000, "ERG / SIM")),
             (new OverlayState(12, 24, "SIM", "workout  145 W", LinkDot.On, LinkDot.On, LinkDot.On, "workout with gears", true),
                 new HoldProgress("B", HoldStage.Fired, now.AddMilliseconds(-3150), 3000, "ERG / SIM")),
-            (new OverlayState(12, 24, "ERG", "own  185 W", LinkDot.On, LinkDot.Reconnecting, LinkDot.On, null, true), null),
+            (new OverlayState(12, 24, "ERG", "own ERG  now 183 W", LinkDot.On, LinkDot.Reconnecting, LinkDot.On, null, true, "185", "W"), null),
             (new OverlayState(12, 24, "—", "trainer free", LinkDot.On, LinkDot.On, LinkDot.Off, "waiting for MyWhoosh", false), null),
         };
-        var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(70, 120, 230))).ToList();
+        var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(70, 120, 230), Color.FromArgb(60, 180, 90))).ToList();
         using var sheet = new Bitmap(shots.Sum(b => b.Width + 10), shots.Max(b => b.Height));
         using (var g = Graphics.FromImage(sheet))
         {

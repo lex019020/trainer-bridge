@@ -96,7 +96,8 @@ sealed class TrayContext : ApplicationContext
         if (cfg.ShowOverlay)
         {
             var switchColor = cfg.ClickButtonColors.TryGetValue("B", out var b) ? ScreenHints.ParseColor(b) : Color.FromArgb(160, 164, 170);
-            _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner, switchColor);
+            var upColor = cfg.ClickButtonColors.TryGetValue("+", out var plus) ? ScreenHints.ParseColor(plus) : Color.FromArgb(160, 164, 170);
+            _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner, switchColor, upColor);
             UpdateOverlayVisibility();
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
