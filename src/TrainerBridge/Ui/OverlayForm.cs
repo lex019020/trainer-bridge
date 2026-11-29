@@ -13,7 +13,7 @@ sealed class OverlayForm : Form
 {
     readonly Func<OverlayState> _state;
     readonly string _corner;
-    readonly Color _switchColor, _upColor;
+    readonly Color _switchColor, _upColor, _minusColor;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 200 };
     readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
     OverlayState? _last;
@@ -30,12 +30,14 @@ sealed class OverlayForm : Form
     DateTime _slideStart;
     const double SlideMs = 220;
 
-    public OverlayForm(Func<OverlayState> state, string corner, Color switchColor, Color upColor)
+    /// <param name="minusColor">The left Click's "−" (the step down while it is in use); the colour of "+" when null.</param>
+    public OverlayForm(Func<OverlayState> state, string corner, Color switchColor, Color upColor, Color? minusColor = null)
     {
         _state = state;
         _corner = corner;
         _switchColor = switchColor;
         _upColor = upColor;
+        _minusColor = minusColor ?? upColor;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -159,7 +161,8 @@ sealed class OverlayForm : Form
         g.DrawString(st.UnitText, small, grey, 12 * s, 86 * s);
         bool live = st.App == LinkDot.On;
         Badge(g, s, 112, 32, 20, "+", _upColor, live);
-        Badge(g, s, 112, 68, 20, "B", _switchColor, live);
+        // the step down: B, or the left Click's "−" while it is in use (B then only switches ERG / SIM)
+        Badge(g, s, 112, 68, 20, st.DownLetter, st.DownLetter == "B" ? _switchColor : _minusColor, live);
 
         // the ERG / SIM switch and what B held does
         // (no lasting "hold B" caption: only the countdown while B is held)
@@ -181,9 +184,19 @@ sealed class OverlayForm : Form
         if (st.Warning is { } w)
             g.DrawString(w, small, amber, new RectangleF(Col * s, 74 * s, Width - (Col + 4) * s, 20 * s));
 
-        Dot(g, s, Col, "trainer", st.Trainer);
-        Dot(g, s, Col + 62, "click", st.Click);
-        Dot(g, s, Col + 106, "app", st.App);
+        // the links in a row: with the left Click each puck has its own dot (amber while it reconnects after its RESET)
+        var dots = st.LeftClick is { } left
+            ? new[] { ("trainer", st.Trainer), ("right", st.Click), ("left", left), ("app", st.App) }
+            : [("trainer", st.Trainer), ("click", st.Click), ("app", st.App)];
+        // spread over the right column: the gaps take what the dots and words leave (at most 16, at least 2)
+        var widths = dots.Select(d => 9 + g.MeasureString(d.Item1, small, PointF.Empty, StringFormat.GenericTypographic).Width / s + 3).ToArray();
+        float gap = Math.Clamp((Wide - Col - 6 - widths.Sum()) / (dots.Length - 1), 2, 16);
+        float dx = Col;
+        for (int i = 0; i < dots.Length; i++)
+        {
+            Dot(g, s, dx, dots[i].Item1, dots[i].Item2);
+            dx += widths[i] + gap;
+        }
 
         void Dot(Graphics gr, float sc, float x, string label, LinkDot state)
         {
@@ -209,9 +222,9 @@ sealed class OverlayForm : Form
         using (var fill = new SolidBrush(Color.FromArgb(alpha, color))) g.FillEllipse(fill, cx - d / 2, cy - d / 2, d, d);
         bool light = (0.299 * color.R + 0.587 * color.G + 0.114 * color.B) / 255 > 0.62;
         using var text = new SolidBrush(Color.FromArgb(alpha, light ? Color.FromArgb(18, 18, 22) : Color.White));
-        using var font = new Font("Segoe UI Semibold", d * (letter == "+" ? 0.85f : 0.58f), FontStyle.Bold, GraphicsUnit.Pixel);
+        using var font = new Font("Segoe UI Semibold", d * (letter is "+" or "−" ? 0.85f : 0.58f), FontStyle.Bold, GraphicsUnit.Pixel);
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(letter, font, text, new RectangleF(cx - d / 2, cy - d / 2 + (letter == "+" ? -d * 0.06f : d * 0.03f), d, d), fmt);
+        g.DrawString(letter, font, text, new RectangleF(cx - d / 2, cy - d / 2 + (letter is "+" or "−" ? -d * 0.06f : d * 0.03f), d, d), fmt);
     }
 
     /// <summary>While B is held: where it switches to and how long is left.</summary>
@@ -305,9 +318,9 @@ sealed class OverlayForm : Form
     }
 
     /// <summary>The window drawn off screen in one state (overlay-preview).</summary>
-    public static Bitmap Preview(OverlayState st, HoldProgress? hold, Color switchColor, Color upColor)
+    public static Bitmap Preview(OverlayState st, HoldProgress? hold, Color switchColor, Color upColor, Color? minusColor = null)
     {
-        using var f = new OverlayForm(() => st, "TopRight", switchColor, upColor);
+        using var f = new OverlayForm(() => st, "TopRight", switchColor, upColor, minusColor);
         float s = f.DeviceDpi / 96f;
         f.Size = new Size((int)(Wide * s), (int)(High * s));
         f._last = st;

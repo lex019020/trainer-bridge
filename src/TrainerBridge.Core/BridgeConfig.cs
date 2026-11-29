@@ -129,6 +129,8 @@ public sealed class BridgeConfig
     public Dictionary<string, string> ClickButtonColors { get; set; } = new()
     {
         ["Y"] = "#2FA6B8", ["Z"] = "#D9472B", ["A"] = "#4CB060", ["B"] = "#C2407F", ["+"] = "#8E949C",
+        // the left Click: its "−" like "+", its arrow pad in one calm blue
+        ["−"] = "#8E949C", ["Arrows"] = "#5C7FB0",
     };
     /// <summary>
     /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh when no junction tiles are shown, held

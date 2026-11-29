@@ -1,5 +1,27 @@
 namespace TrainerBridge.Core;
 
+/// <summary>One puck's link as the hints and the gear window need it (Available: connected, or back soon from a planned RESET).</summary>
+public readonly record struct PuckLink(bool Configured, bool Connected, bool Available)
+{
+    public LinkDot Dot => Connected ? LinkDot.On : Available ? LinkDot.Reconnecting : LinkDot.Off;
+}
+
+/// <summary>
+/// "Click reconnecting…" while a puck comes back from its keep-alive RESET (a few seconds without presses): shown in
+/// MyWhoosh menus, where the gear window with its dots is hidden. With both pucks they are named Right and Left.
+/// </summary>
+public static class ClickNotices
+{
+    public static IReadOnlyList<string> Reconnecting(PuckLink right, PuckLink left)
+    {
+        var list = new List<string>();
+        bool both = right.Configured && left.Configured;
+        if (right.Configured && right.Dot == LinkDot.Reconnecting) list.Add(both ? "Right Click reconnecting…" : "Click reconnecting…");
+        if (left.Configured && left.Dot == LinkDot.Reconnecting) list.Add("Left Click reconnecting…");
+        return list;
+    }
+}
+
 /// <summary>What a button of the left Click v2 does.</summary>
 public enum LeftAction { None, MenuUp, MenuDown, MenuLeft, MenuRight, MenuBack, SteerLeft, SteerRight, GearDown }
 

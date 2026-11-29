@@ -120,8 +120,12 @@ static class Program
                 new HoldProgress("B", HoldStage.Fired, now.AddMilliseconds(-3150), 3000, "ERG / SIM")),
             (new OverlayState(12, 24, "ERG", "own ERG  now 183 W", LinkDot.On, LinkDot.Reconnecting, LinkDot.On, null, true, "185", "W"), null),
             (new OverlayState(12, 24, "—", "trainer free", LinkDot.On, LinkDot.On, LinkDot.Off, "waiting for MyWhoosh", false), null),
+            // both Clicks: "−" steps down, a dot per puck (the left one reconnecting after its RESET)
+            (new OverlayState(11, 24, "SIM", "1.5 %  145 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
+                LeftClick: LinkDot.Reconnecting, DownLetter: "−"), null),
         };
-        var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(70, 120, 230), Color.FromArgb(60, 180, 90))).ToList();
+        var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(194, 64, 127), Color.FromArgb(142, 148, 156),
+            Color.FromArgb(142, 148, 156))).ToList();
         using var sheet = new Bitmap(shots.Sum(b => b.Width + 10), shots.Max(b => b.Height));
         using (var g = Graphics.FromImage(sheet))
         {

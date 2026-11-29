@@ -122,7 +122,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    On screen: "+" on the selected item, Y / Z / A / B on the items the frame will move to; circles with an arc are
    buttons to hold; the legend in words (the cross laid out as a diamond, as on the Click) sits in a spot chosen for
    each screen: by the action buttons, on a free strip, or over something the bridge does not touch (in the garage,
-   as a column on the right). The gear window hides in menus.
+   as a column on the right). The gear window hides in menus, but not in the pause menu: the ride goes on behind it.
+   When the bridge presses MyWhoosh's power button (held Z, then A) the frame, the badges and the gear window go at
+   once, while MyWhoosh takes a few seconds to close.
    **The frame follows the button itself**: the bridge finds the button's real outline on the screen (pills, rounded
    cards, circles, outlined buttons, a selected tab round on one end only, the back button cut by the screen's corner)
    and draws an antialiased ring a few pixels around it with each corner's own radius. Where a button cannot be told
@@ -193,9 +195,14 @@ gears will work, but the load may differ from the calculated one; you can adjust
     the middle of the screen shows "MyWhoosh is closed. Hold: Y Start MyWhoosh". Hold Y, then press A to confirm
     (any other button cancels); the offer goes away after 30 s or once MyWhoosh runs.
 11. **The left Click v2** (optional, `LeftClickAddress`; the setup wizard finds it). In a MyWhoosh menu its arrows
-    move the frame in their direction and "−" goes back (the right Click still presses: "+", Y, the holds). In a ride
-    ← and → steer (at a junction they click the tile on that side, like Z and A), "−" is a step down like B (the gear,
-    the ERG intensity or the own ERG power); ↑ and ↓ are free for now. Without the Zwift app's unlock the left puck
+    move the frame in their direction and "−" goes back (the right Click still presses: "+", Y, the holds); the hints
+    then show the arrows (↑ ← → ↓ in blue) instead of Y / Z / A / B, and "−" on the back button. In a ride ← and →
+    steer (at a junction they click the tile on that side, like Z and A) and "−" is the step down (the gear, the ERG
+    intensity or the own ERG power): "+" on the right goes up, "−" on the left goes down, and B on the right only
+    switches ERG / SIM (held 3 s); the gear window shows "+" and "−". ↑ and ↓ are free for now. Once the left Click
+    has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
+    The gear window has a dot for each puck (right, left: amber while it reconnects); in a menu, where the gear window is
+    hidden, the legend says "Left Click reconnecting…" for those seconds. Without the Zwift app's unlock the left puck
     stops sending presses about 50 s after it connects (it says nothing, the presses just stop), so while MyWhoosh is
     connected the bridge restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s after each connection, at a pause in
     the presses: it is back in about 7 s, and presses in those seconds are lost. The Zwift unlock itself is signed by

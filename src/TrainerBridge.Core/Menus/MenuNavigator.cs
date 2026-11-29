@@ -168,6 +168,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     public event Action<MenuState?>? Changed;
     /// <summary>After a click into MyWhoosh: the screen is about to change (look again soon).</summary>
     public event Action? Clicked;
+    /// <summary>The bridge just pressed MyWhoosh's power button (it closes at once): the hints and the gear window go away.</summary>
+    public event Action? MyWhooshClosing;
     /// <summary>A held button asked for a bridge command (<see cref="MenuTarget.Command"/>), raised outside the lock.</summary>
     public event Action<string>? CommandRequested;
     string? _command;
@@ -631,6 +633,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         Pressed(s.Screen.Name, a);
         _clicks++;
         _via = t.Name;
+        if (t.Name == "close MyWhoosh") MyWhooshClosing?.Invoke();
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
     }
 

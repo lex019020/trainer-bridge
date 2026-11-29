@@ -280,6 +280,7 @@ sealed class ClickClient : BleLink, IClickDevice
             return;
         }
         if (LogFrames) return;
+        if (b.Length > 0 && b[0] == ZwiftClick.OpDeviceInfo && !_verbose) return;
         if (ZwiftClick.Status(b) is { } st) { if (_verbose) Log.Info($"{_tag}: status field {st.Field} mode {st.Mode}"); return; }
         if (ZwiftClick.IsChallenge(b)) { Log.Info($"{_tag}: unlock challenge (needs the Zwift app; ignored)"); return; }
         if (_verbose || (b.Length > 0 && b[0] != ZwiftClick.OpEmpty))

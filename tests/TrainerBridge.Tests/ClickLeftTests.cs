@@ -97,6 +97,24 @@ public class ClickLeftTests
     }
 
     [Fact]
+    public void APuckBackFromItsResetSaysSoInMenus()
+    {
+        var on = new PuckLink(true, Connected: true, Available: true);
+        var back = new PuckLink(true, Connected: false, Available: true);   // a planned RESET, a few seconds
+        var asleep = new PuckLink(true, Connected: false, Available: false);
+        PuckLink none = default;
+        Assert.Empty(ClickNotices.Reconnecting(on, on));
+        Assert.Empty(ClickNotices.Reconnecting(asleep, none));
+        // the right one alone is just "Click"
+        Assert.Equal(["Click reconnecting…"], ClickNotices.Reconnecting(back, none));
+        Assert.Equal(["Right Click reconnecting…", "Left Click reconnecting…"], ClickNotices.Reconnecting(back, back));
+        Assert.Equal(["Left Click reconnecting…"], ClickNotices.Reconnecting(on, back));
+        Assert.Equal(LinkDot.On, on.Dot);
+        Assert.Equal(LinkDot.Reconnecting, back.Dot);
+        Assert.Equal(LinkDot.Off, asleep.Dot);
+    }
+
+    [Fact]
     public void FramesInWords()
     {
         Assert.Equal("status field 93 mode 1: LOCKED", ZwiftClick.Describe(Status(93, 1)));

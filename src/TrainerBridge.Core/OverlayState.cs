@@ -8,9 +8,12 @@ public enum LinkDot { Off, Reconnecting, On }
 /// <param name="Value">The big number: what "+" / B change now (the gear; the workout's intensity in ERG; the own ERG's
 /// power). Null: the gear.</param>
 /// <param name="Unit">Under the big number: "/ 24" for the gear, "%" or "W".</param>
+/// <param name="LeftClick">The left Click's link (null: there is none, the dot is not drawn).</param>
+/// <param name="DownLetter">The button that steps down: B, or "−" while the left Click is in use.</param>
 public sealed record OverlayState(
     int Gear, int GearCount, string Mode, string Detail,
-    LinkDot Trainer, LinkDot Click, LinkDot App, string? Warning, bool CanSwitch = false, string? Value = null, string? Unit = null)
+    LinkDot Trainer, LinkDot Click, LinkDot App, string? Warning, bool CanSwitch = false, string? Value = null, string? Unit = null,
+    LinkDot? LeftClick = null, string DownLetter = "B")
 {
     public string BigText => Value ?? Gear.ToString();
     public string UnitText => Unit ?? $"/ {GearCount}";

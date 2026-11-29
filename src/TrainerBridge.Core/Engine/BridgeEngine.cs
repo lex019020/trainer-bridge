@@ -158,6 +158,18 @@ public sealed class BridgeEngine : IAsyncDisposable
     }
 
     public string? StartError { get; private set; }
+
+    /// <summary>
+    /// The left Click is set up (it connected at least once; it stays so through its RESETs and naps): its "−" steps
+    /// down, the right B only switches ERG / SIM, and the hints show its arrows.
+    /// </summary>
+    public bool LeftInUse => _left is { IsReady: true };
+
+    PuckLink RightLink => string.IsNullOrWhiteSpace(_cfg.ClickAddress) ? default : new(true, _click.IsConnected, _click.IsAvailable);
+    PuckLink LeftLink => _left is null ? default : new(true, _left.IsConnected, _left.IsAvailable);
+
+    /// <summary>"Left Click reconnecting…" and the like, while a puck comes back from its RESET (for the menu hints).</summary>
+    public IReadOnlyList<string> ClickNotices() => Core.ClickNotices.Reconnecting(RightLink, LeftLink);
     public bool AppConnected => _dircon?.ClientCount > 0;
     /// <summary>MyWhoosh junction tiles: find them, click one (also used by the badges and the control port).</summary>
     public JunctionChooser Junctions { get; }
@@ -497,7 +509,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>Menu actions run one after another, in the order of the presses.</summary>
     readonly SemaphoreSlim _menuQueue = new(1, 1);
 
-    void RunMenu(ClickButtons b, MenuKey key, string how = "")
+    void RunMenu(ClickButtons b, MenuKey key, string how = "", string who = "click")
     {
         _ = Task.Run(async () =>
         {
@@ -506,7 +518,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 var sw = Stopwatch.StartNew();
                 string result = Menus.Handle(key);
-                Log.Info($"click {b}{how}: menu {Watcher.State.Menu?.Screen.Name}: {result} ({sw.ElapsedMilliseconds} ms)");
+                Log.Info($"{who} {b}{how}: menu {Watcher.State.Menu?.Screen.Name}: {result} ({sw.ElapsedMilliseconds} ms)");
             }
             catch (Exception ex) { Log.Warn($"click {b}: menu: {ex.Message}"); }
             finally { _menuQueue.Release(); }
@@ -638,14 +650,14 @@ public sealed class BridgeEngine : IAsyncDisposable
                     {
                         LeftAction.MenuUp => MenuKey.Up, LeftAction.MenuDown => MenuKey.Down,
                         LeftAction.MenuLeft => MenuKey.Left, LeftAction.MenuRight => MenuKey.Right, _ => MenuKey.Back,
-                    }, " (left)");
+                    }, who: "left click");
                     break;
                 case LeftAction.SteerLeft or LeftAction.SteerRight:
                     LetterDown(LeftClick.SteerName(action)!);
                     break;
                 case LeftAction.GearDown:
                     Log.Info("left click −: a step down");
-                    OnClick(ClickButtons.B, canHold: false);
+                    OnClick(ClickButtons.B, canHold: false, bSteps: true);
                     break;
                 default:
                     Log.Info($"left click {b}: nothing assigned");
@@ -698,7 +710,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// </summary>
     void OnClick(ClickButtons pressed) => OnClick(pressed, canHold: true);
 
-    void OnClick(ClickButtons pressed, bool canHold)
+    /// <param name="bSteps">B is a step down: the left Click's "−" and the control port; null: unless the left Click is in use.</param>
+    void OnClick(ClickButtons pressed, bool canHold, bool? bSteps = null)
     {
         if (Launch?.Pressed(pressed) == true) return; // MyWhoosh is not running: the offer to start it takes the buttons
         if (MenuButtons(pressed)) return;
@@ -744,6 +757,12 @@ public sealed class BridgeEngine : IAsyncDisposable
                         ToggleSwitch();
                     }
                 });
+            }
+            // with the left Click in use its "−" steps down: B on the right only switches ERG / SIM (held)
+            if (!(bSteps ?? !LeftInUse) && pressed.HasFlag(ClickButtons.B))
+            {
+                pressed &= ~ClickButtons.B;
+                if (pressed == ClickButtons.None) { Log.Info("click B: no step (the left Click's − steps down)"); return; }
             }
             if (_switch.OwnErg(_mode == AppMode.Erg))
             {
@@ -796,7 +815,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         if (arg is "up" or "down")
         {
-            OnClick(arg == "up" ? ClickButtons.Plus : ClickButtons.B, canHold: false);
+            OnClick(arg == "up" ? ClickButtons.Plus : ClickButtons.B, canHold: false, bSteps: true);
             lock (_gate) return $"gear {_gears.Gear}, ERG intensity {_ergIntensity} %, own ERG {_switch.OwnW} W";
         }
         lock (_gate)
@@ -1210,7 +1229,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             var trainer = _trainer.IsReady ? LinkDot.On : LinkDot.Off;
             var app = _dircon?.ClientCount > 0 ? LinkDot.On : LinkDot.Off;
             return new OverlayState(_gears.Gear, _gears.Count, mode, detail, trainer, click, app, warn,
-                CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0, Value: value, Unit: unit);
+                CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0, Value: value, Unit: unit,
+                LeftClick: _left is null ? null : LeftLink.Dot, DownLetter: LeftInUse ? "−" : "B");
         }
     }
 

@@ -135,12 +135,19 @@ sealed class TrayContext : ApplicationContext
         {
             var switchColor = cfg.ClickButtonColors.TryGetValue("B", out var b) ? ScreenHints.ParseColor(b) : Color.FromArgb(160, 164, 170);
             var upColor = cfg.ClickButtonColors.TryGetValue("+", out var plus) ? ScreenHints.ParseColor(plus) : Color.FromArgb(160, 164, 170);
-            _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner, switchColor, upColor);
+            var minusColor = cfg.ClickButtonColors.TryGetValue("−", out var minus) ? ScreenHints.ParseColor(minus) : upColor;
+            _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner, switchColor, upColor, minusColor);
             UpdateOverlayVisibility();
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
         }
-        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer) _hints = new ScreenHints(cfg, platform.Screen);
+        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer)
+            _hints = new ScreenHints(cfg, platform.Screen) { LeftInUse = () => engine.LeftInUse, Notices = engine.ClickNotices };
+        // the hints follow the pucks: drawn again when one starts or ends reconnecting, or the left Click comes into use
+        _tick.Tick += (_, _) => Tick();
+        _tick.Start();
+        // the bridge pressed MyWhoosh's power button: everything goes at once (MyWhoosh takes a few seconds to go)
+        engine.Menus.MyWhooshClosing += () => _ui.Post(_ => StartClosing(), null);
         // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
         if (engine.Launch is { } launch) launch.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
         // a button held for an action: the ring around its badge fills (the ERG / SIM switch in the gear window)
@@ -153,8 +160,9 @@ sealed class TrayContext : ApplicationContext
         engine.Watcher.Changed += st => _ui.Post(_ =>
         {
             _hints?.Show(st);
-            // hide at once in a menu; show again only after 1.5 s without one (screens are not recognised mid-animation)
-            if (cfg.MenuNavigation && st.InMenu) _lastMenuUtc = DateTime.UtcNow;
+            // hide at once in a menu; show again only after 1.5 s without one (screens are not recognised mid-animation).
+            // The pause menu is still the ride (MyWhoosh rides on behind it): the gear window stays there.
+            if (cfg.MenuNavigation && st.InMenu && st.Menu?.Screen != Core.Menus.MenuScreens.Paused) _lastMenuUtc = DateTime.UtcNow;
             bool inMenu = DateTime.UtcNow - _lastMenuUtc < TimeSpan.FromSeconds(1.5);
             if (inMenu != _inMenu) { _inMenu = inMenu; UpdateOverlayVisibility(checkProcess: false); }
         }, null);
@@ -164,6 +172,38 @@ sealed class TrayContext : ApplicationContext
     readonly ScreenHints? _hints;
     bool _inMenu, _myWhooshRunning;
     DateTime _lastMenuUtc = DateTime.MinValue;
+    readonly System.Windows.Forms.Timer _tick = new() { Interval = 400 };
+    string _pucks = "";
+    /// <summary>Until when MyWhoosh is taken to be closing (the bridge pressed its power button): nothing of the bridge shows.</summary>
+    DateTime _closingUntil;
+    DateTime _closingChecked;
+
+    bool Closing => DateTime.UtcNow < _closingUntil;
+
+    void StartClosing()
+    {
+        _closingUntil = DateTime.UtcNow.AddSeconds(20);
+        Log.Info("MyWhoosh is closing: hints and gear window hidden");
+        _hints?.Suppress(true);
+        UpdateOverlayVisibility(checkProcess: false);
+    }
+
+    void Tick()
+    {
+        var key = $"{_engine.LeftInUse}|{string.Join("|", _engine.ClickNotices())}";
+        if (key != _pucks) { _pucks = key; _hints?.Refresh(); }
+        // closing: over once MyWhoosh is gone (or after 20 s, if it did not close)
+        if (_closingUntil != default && DateTime.UtcNow - _closingChecked > TimeSpan.FromSeconds(1))
+        {
+            _closingChecked = DateTime.UtcNow;
+            if (!Closing || !OtherApps.MyWhooshRunning())
+            {
+                _closingUntil = default;
+                _hints?.Suppress(false);
+                UpdateOverlayVisibility();
+            }
+        }
+    }
 
     /// <summary>
     /// The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise,
@@ -174,8 +214,8 @@ sealed class TrayContext : ApplicationContext
         if (_overlay is null || _overlay.IsDisposed) return;
         if (checkProcess) _myWhooshRunning = OtherApps.MyWhooshRunning();
         bool app = !_cfg.OverlayOnlyWithMyWhoosh || _engine.AppConnected || _myWhooshRunning;
-        bool show = app && !_inMenu;
-        string why = !app ? "MyWhoosh is not running" : _inMenu ? "MyWhoosh menu" : "MyWhoosh is running";
+        bool show = app && !_inMenu && !Closing;
+        string why = !app ? "MyWhoosh is not running" : Closing ? "MyWhoosh is closing" : _inMenu ? "MyWhoosh menu" : "MyWhoosh is running";
         if (show && !_overlay.Visible) { _overlay.Show(); Log.Info($"overlay shown ({why})"); }
         else if (!show && _overlay.Visible) { _overlay.Hide(); Log.Info($"overlay hidden ({why})"); }
     }
@@ -308,7 +348,7 @@ sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _visibility.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
+        if (disposing) { _visibility.Dispose(); _tick.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
         base.Dispose(disposing);
     }
 }

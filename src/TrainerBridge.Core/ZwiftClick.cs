@@ -40,6 +40,8 @@ public static class ZwiftClick
     public const byte OpEmpty = 0x15;
     public const byte OpVendor = 0xFF;
     public const byte OpReset = 0x18;
+    /// <summary>Device information the pucks send by themselves (after the handshake; the left one its battery voltage as text every 5 s).</summary>
+    public const byte OpDeviceInfo = 0x2A;
 
     // Button bits are 0 while pressed. Two published tables disagree for Z and "+", so both bits are accepted.
     const uint BitA = 0x10, BitB = 0x20, BitY = 0x40, BitZ = 0x80 | 0x100, BitPlus = 0x1000 | 0x2000;
@@ -109,6 +111,7 @@ public static class ZwiftClick
         if (IsHandshakeReply(frame)) return "handshake reply";
         if (Status(frame) is { } st) return $"status field {st.Field} mode {st.Mode}{(st is (93, 1) ? ": LOCKED" : "")}";
         if (IsChallenge(frame)) return "unlock challenge";
+        if (frame.Length > 0 && frame[0] == OpDeviceInfo) return "device info";
         if (frame.Length > 0 && frame[0] == OpEmpty) return "empty";
         return "?";
     }

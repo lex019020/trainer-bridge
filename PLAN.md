@@ -410,4 +410,11 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      back; in a ride ← → steer or pick the junction tile (the letter-button handling under the names `Left` / `Right`,
      built in 0x18 / 0x19), "−" is a step down like B; ↑ ↓ free. The setup wizard has a left Click box; `press
      up|down|left|right|minus` tests it remotely.
-   - Not done: badges for the left buttons in the menu hints, a use for ↑ ↓, the battery cost of a RESET every ~47 s.
+   - First ride with both (2026-11-29): the arrows walked worlds, routes, the pause menu, the ride summary and the
+     discard question; "−" stepped down; RESETs 7/7 and 8/8 (left back in 7.4–8.6 s, right 4.6–5.2 s). From it: while
+     the left Click is in use B no longer steps (the left "−" does, "+" stays on the right, B only switches ERG / SIM);
+     the hints show its arrows and "−" for back; the gear window shows "+" / "−" and a dot per puck; the menu legend says
+     when a puck reconnects; the pause menu keeps the gear window (the ride goes on); after the bridge presses MyWhoosh's
+     power button the hints and the gear window go at once (they stayed about 3 s and the gear window even came back for
+     a second); the pucks' device-info frames (0x2A, the left one's battery voltage every 5 s) no longer fill the log.
+   - Not done: a use for ↑ ↓, the battery cost of a RESET every ~47 s.
