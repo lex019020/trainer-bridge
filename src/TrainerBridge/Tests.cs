@@ -220,7 +220,7 @@ static class Tests
         var ours = new Dictionary<ulong, string>();
         foreach (var (address, tag) in new[] { (cfg.TrainerAddress, "trainer"), (cfg.ClickAddress, "click"), (cfg.PowerMeterAddress, "meter") })
             if (BleUtil.ParseAddress(address) is var v && v != 0) ours[v] = tag;
-        var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count, string kind)>();
+        var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count, string kind, string md)>();
         var w = new Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher
         {
             ScanningMode = Windows.Devices.Bluetooth.Advertisement.BluetoothLEScanningMode.Active,
@@ -228,10 +228,13 @@ static class Tests
         w.Received += (_, e) =>
         {
             string kind = Core.Setup.DeviceScan.Describe(Setup.DeviceScanner.Kind(e.Advertisement));
+            // manufacturer data (company : bytes): a Zwift puck is company 094A, so it shows even when the first byte
+            // is one the classifier does not know
+            string md = string.Join(" ", e.Advertisement.ManufacturerData.Select(m => $"{m.CompanyId:X4}:{Log.Hex(BleUtil.ToArray(m.Data))}"));
             seen.AddOrUpdate(e.BluetoothAddress,
-                _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1, kind),
+                _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1, kind, md),
                 (_, old) => (string.IsNullOrEmpty(old.name) ? e.Advertisement.LocalName : old.name, e.RawSignalStrengthInDBm, old.count + 1,
-                             old.kind.Length > 0 ? old.kind : kind));
+                             old.kind.Length > 0 ? old.kind : kind, string.IsNullOrEmpty(old.md) ? md : old.md));
         };
         Console.WriteLine($"Scanning {seconds} s: wake the trainer (pedal) and press a button on the Click...");
         w.Start();
@@ -239,7 +242,7 @@ static class Tests
         w.Stop();
         Log.Info($"{seen.Count} devices advertised in {seconds} s:");
         foreach (var (addr, v) in seen.OrderByDescending(x => x.Value.kind.Length > 0).ThenByDescending(x => x.Value.rssi))
-            Log.Info($"  {Format(addr)} {(ours.TryGetValue(addr, out var tag) ? $"[{tag}] " : "")}{(v.kind.Length > 0 ? $"<{v.kind}> " : "")}'{v.name}' rssi {v.rssi} x{v.count}");
+            Log.Info($"  {Format(addr)} {(ours.TryGetValue(addr, out var tag) ? $"[{tag}] " : "")}{(v.kind.Length > 0 ? $"<{v.kind}> " : "")}'{v.name}' rssi {v.rssi} x{v.count}{(v.md.Length > 0 ? $" md [{v.md}]" : "")}");
         foreach (var (addr, tag) in ours)
         {
             using var d = await Windows.Devices.Bluetooth.BluetoothLEDevice.FromBluetoothAddressAsync(addr);
