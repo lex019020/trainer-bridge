@@ -1,6 +1,7 @@
 using TrainerBridge.Core;
 using TrainerBridge.Core.Platform;
 using TrainerBridge.Platform;
+using TrainerBridge.Setup;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge;
@@ -8,16 +9,28 @@ namespace TrainerBridge;
 /// <summary>The bridge as a tray app with the gear overlay.</summary>
 static class BridgeApp
 {
+    const string MutexName = @"Local\TrainerBridge";
+
+    /// <summary>"run [--wait]": --wait (a restart) waits up to 20 s for the bridge that is still closing.</summary>
     public static int Run(string[] args)
     {
         Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "bridge", console: false);
         ApplicationConfiguration.Initialize();
-        using var mutex = new Mutex(true, @"Local\TrainerBridge", out bool first);
+        using var mutex = new Mutex(false, MutexName);
+        bool first;
+        try { first = mutex.WaitOne(args.Contains("--wait") ? TimeSpan.FromSeconds(20) : TimeSpan.Zero); }
+        catch (AbandonedMutexException) { first = true; }
         if (!first)
         {
             MessageBox.Show("Trainer Bridge is already running.", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
+        try { return RunOwned(); }
+        finally { mutex.ReleaseMutex(); }
+    }
+
+    static int RunOwned()
+    {
         while (OtherApps.Running() is { } other)
         {
             var r = MessageBox.Show($"Close {other}: it holds the Click and the trainer.\nThen press Retry.", "Trainer Bridge",
@@ -35,15 +48,11 @@ static class BridgeApp
         Log.Info($"TrainerBridge {Program.Version} starting; config {BridgeConfig.DefaultPath}");
         if (string.IsNullOrWhiteSpace(cfg.TrainerAddress))
         {
-            Log.Warn("no TrainerAddress in config.json");
-            MessageBox.Show(
-                "The trainer's Bluetooth address is not set.\n\n" +
-                "1. Wake the trainer (turn the pedals) and press a button on the Click.\n" +
-                "2. In a terminal: TrainerBridge.exe scan 15 lists FTMS trainers and Zwift Clicks.\n" +
-                $"3. Put the addresses into {BridgeConfig.DefaultPath}, for example:\n" +
-                "   { \"TrainerAddress\": \"F8:E4:E9:00:00:00\", \"ClickAddress\": \"CC:0A:DF:00:00:00\" }",
-                "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return 1;
+            // the first start: the setup wizard, then the bridge with what it saved
+            Log.Info("no TrainerAddress in config.json: setup");
+            if (!SetupForm.Run(cfg, running: false)) return 1;
+            cfg = BridgeConfig.Load();
+            if (string.IsNullOrWhiteSpace(cfg.TrainerAddress)) return 1;
         }
         Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
@@ -60,6 +69,34 @@ static class BridgeApp
         // Release the trainer before the process ends (off the UI thread: the engine's awaits must not need it).
         try { Task.Run(async () => await engine.DisposeAsync()).Wait(TimeSpan.FromSeconds(8)); }
         catch (Exception ex) { Log.Error("shutdown", ex); }
+        return 0;
+    }
+
+    /// <summary>
+    /// "setup" from a shortcut or a terminal: the wizard on its own; then the bridge is (re)started so the settings
+    /// take effect.
+    /// </summary>
+    public static int Setup()
+    {
+        Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "cli", console: false);
+        ApplicationConfiguration.Initialize();
+        BridgeConfig cfg;
+        try { cfg = BridgeConfig.Load(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Error in config.json: {ex.Message}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        bool running = Mutex.TryOpenExisting(MutexName, out var other);
+        other?.Dispose();
+        if (!SetupForm.Run(cfg, running)) return 1;
+        if (running)
+        {
+            if (MessageBox.Show("Restart Trainer Bridge now so the new settings take effect?", "Trainer Bridge",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 0;
+            ControlClient.Send("shutdown");
+        }
+        System.Diagnostics.Process.Start(Environment.ProcessPath!, "run --wait")?.Dispose();
         return 0;
     }
 }
@@ -83,6 +120,7 @@ sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("Gear +", null, (_, _) => _engine.Shift("up"));
         menu.Items.Add("Gear −", null, (_, _) => _engine.Shift("down"));
+        menu.Items.Add("Setup…", null, (_, _) => OpenSetup());
         menu.Items.Add("Open log", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit (release the trainer)", null, (_, _) => ExitThread());
@@ -145,6 +183,25 @@ sealed class TrayContext : ApplicationContext
     void SystemEvents_SessionEnding()
     {
         Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => { Log.Info("Windows session ending"); ExitThread(); };
+    }
+
+    bool _setupOpen;
+
+    /// <summary>The setup wizard from the tray; new settings need a restart (the devices are connected at start).</summary>
+    void OpenSetup()
+    {
+        if (_setupOpen) return;
+        _setupOpen = true;
+        try
+        {
+            if (!SetupForm.Run(_cfg, running: true)) return;
+            if (MessageBox.Show("Restart Trainer Bridge now so the new settings take effect?", "Trainer Bridge",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Log.Info("restarting after setup");
+            System.Diagnostics.Process.Start(Environment.ProcessPath!, "run --wait")?.Dispose();
+            ExitThread();
+        }
+        finally { _setupOpen = false; }
     }
 
     static void OpenLog()

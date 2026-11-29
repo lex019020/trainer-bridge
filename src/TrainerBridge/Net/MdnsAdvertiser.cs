@@ -83,7 +83,19 @@ sealed class MdnsAdvertiser : IMdnsAdvertiser
 
     public bool IsRunning => _proc is { HasExited: false };
 
-    /// <summary>The first operational Ethernet/Wi-Fi interface with an IPv4 address and a gateway (not virtual adapters).</summary>
+    /// <summary>A private (home network) IPv4 address.</summary>
+    static bool IsHome(IPAddress ip) => ip.GetAddressBytes() switch
+    {
+        [192, 168, ..] or [10, ..] => true,
+        [172, var b, ..] => b is >= 16 and <= 31,
+        _ => false,
+    };
+
+    /// <summary>
+    /// The operational Ethernet/Wi-Fi interface with an IPv4 address and a gateway (not virtual adapters) that MyWhoosh
+    /// on the home network can reach: a home address (192.168/16, 10/8, 172.16/12) before any other (a VPN adapter such
+    /// as a VPN's 26.x also looks like Ethernet with a gateway), wired before Wi-Fi; never a link-local 169.254 one.
+    /// </summary>
     public static (IPAddress? ip, string mac) PickLanAddress()
     {
         var candidates = NetworkInterface.GetAllNetworkInterfaces()
@@ -93,11 +105,13 @@ sealed class MdnsAdvertiser : IMdnsAdvertiser
                         && !n.Name.StartsWith("vEthernet", StringComparison.OrdinalIgnoreCase))
             .Select(n => (n, p: n.GetIPProperties()))
             .Where(x => x.p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork))
-            .OrderBy(x => x.n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 1 : 0);
-        foreach (var (n, p) in candidates)
+            .Select(x => (x.n, ip: x.p.UnicastAddresses.Select(u => u.Address)
+                .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && a.GetAddressBytes()[0..2] is not [169, 254])))
+            .Where(x => x.ip is not null)
+            .OrderBy(x => IsHome(x.ip!) ? 0 : 1)
+            .ThenBy(x => x.n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 1 : 0);
+        foreach (var (n, ip) in candidates)
         {
-            var ip = p.UnicastAddresses.Select(u => u.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a));
-            if (ip is null) continue;
             var mac = string.Join(":", n.GetPhysicalAddress().GetAddressBytes().Select(b => b.ToString("X2")));
             return (ip, mac);
         }

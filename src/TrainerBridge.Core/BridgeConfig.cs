@@ -199,7 +199,7 @@ public sealed class BridgeConfig
     /// <summary>Overlay position: TopLeft, TopRight, BottomLeft, BottomRight.</summary>
     public string OverlayCorner { get; set; } = "BottomLeft";
 
-    static readonly JsonSerializerOptions Json = new()
+    internal static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
         ReadCommentHandling = JsonCommentHandling.Skip,

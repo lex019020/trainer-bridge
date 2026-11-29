@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using TrainerBridge.Core;
+using TrainerBridge.Setup;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge;
@@ -16,6 +17,7 @@ static class Program
         var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "run";
         var rest = args.Skip(1).ToArray();
         if (cmd is "run") return BridgeApp.Run(rest);
+        if (cmd is "setup") return BridgeApp.Setup();
 
         AttachConsoleIfNeeded();
         Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "cli", console: true);
@@ -26,6 +28,8 @@ static class Program
                 "--version" or "version" => Print($"TrainerBridge {Version}"),
                 "overlay-test" => OverlayTest(rest),
                 "frames-preview" => FramePreview.Run(rest),
+                "setup-preview" => SetupPreview(rest),
+                "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
                 "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
@@ -60,6 +64,9 @@ static class Program
 
     const string Usage = """
         TrainerBridge [run]                 bridge with overlay (default)
+        TrainerBridge setup                 setup wizard (checks, trainer and Click, rider, MyWhoosh)
+        TrainerBridge setup-checks          what this computer needs, as text
+        TrainerBridge scan N                list Bluetooth trainers and Zwift controllers for N seconds
         TrainerBridge trainer-test info     read trainer features (read-only)
         TrainerBridge trainer-test watch N  print trainer data for N seconds (no commands)
         TrainerBridge trainer-test power W N --yes   hold W watts for N seconds, then release
@@ -121,6 +128,28 @@ static class Program
         }
         sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         return Print(path);
+    }
+
+    /// <summary>
+    /// Developer tool: "setup-preview dir" draws the setup wizard's pages off screen with sample checks and devices
+    /// (setup-1.png ... setup-4.png).
+    /// </summary>
+    static int SetupPreview(string[] a)
+    {
+        string dir = a.FirstOrDefault() ?? ".";
+        Directory.CreateDirectory(dir);
+        ApplicationConfiguration.Initialize();
+        var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01" };
+        using var form = new SetupForm(cfg, running: true, preview: true);
+        var pages = form.RenderPages();
+        for (int i = 0; i < pages.Count; i++)
+        {
+            var path = Path.Combine(dir, $"setup-{i + 1}.png");
+            pages[i].Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            pages[i].Dispose();
+            Console.WriteLine(path);
+        }
+        return 0;
     }
 
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>

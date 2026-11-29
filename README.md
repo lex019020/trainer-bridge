@@ -18,33 +18,29 @@ D500 V2 with a Zwift Cog and a right Zwift Click v2.
 
 You need:
 - Windows 10/11 with Bluetooth LE;
-- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (to build: the .NET 10 SDK);
-- **Bonjour** (an Apple service; it comes, for example, with iTunes or the Bonjour Print Services package):
-  MyWhoosh finds the bridge on the network through it;
+- **Bonjour** (an Apple service; it comes with the
+  [Bonjour Print Services](https://support.apple.com/en-us/106380) package or iTunes): MyWhoosh finds the bridge on
+  the network through it;
 - a trainer with FTMS (power and simulation control) and a right Zwift Click v2 (without it, ERG and gears
   from the tray menu still work).
 
-Build and first run:
+Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (one self-contained
+`TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe`. On the first start the setup
+wizard opens:
 
-```powershell
-dotnet publish src\TrainerBridge -c Release -o out
-out\TrainerBridge.exe scan 15     # wake the trainer (turn the pedals) and press a button on the Click
-```
+1. **This computer**: Bluetooth LE, Bonjour, BikeControl not running, MyWhoosh installed; for MyWhoosh on another
+   device (phone, tablet) also a private network and a firewall rule (a button; Windows asks for an administrator).
+2. **Trainer and Click**: a Bluetooth scan. Turn the pedals and press a button on the Click; the strongest trainer
+   and right Click are chosen, or double-click another one in the list, or type an address.
+3. **Rider**: rider and bike mass, start gear, the gear window's corner, reading the weight in MyWhoosh, automatic
+   device pairing in MyWhoosh, starting MyWhoosh from the Click.
+4. **MyWhoosh**: what to set there once (below), start with Windows and shortcuts.
 
-`scan` shows the FTMS trainers and Zwift controllers it found and prints the addresses for the settings. Put them in
-`%APPDATA%\TrainerBridge\config.json`:
+It saves `%APPDATA%\TrainerBridge\config.json` (only what differs from the defaults) and starts the bridge. Later the
+tray menu has **Setup…** (the bridge restarts to apply new devices), and `TrainerBridge.exe setup` opens it too.
 
-```json
-{
-  "TrainerAddress": "F8:E4:E9:00:00:00",
-  "ClickAddress": "CC:0A:DF:00:00:00",
-  "RiderMassKg": 75
-}
-```
-
-Then run `out\TrainerBridge.exe` (with no arguments it is the bridge with the window and the tray icon) and set up
-MyWhoosh (below). If Windows asks about network access for TrainerBridge, allow it for private networks.
-
+To build it yourself: the .NET 10 SDK, then `.\scripts\release.ps1` (the zip in `artifacts\`) or
+`dotnet publish src\TrainerBridge -c Release -o out` (needs the .NET 10 Desktop Runtime to run).
 The calibration of the gear mode (`TrainerSim*`, see "Settings") is tuned for the D500 V2. On another trainer the
 gears will work, but the load may differ from the calculated one; you can adjust it from the ride log `logs\ride-*.csv`.
 
@@ -218,7 +214,7 @@ Then, with the bridge running, in the device connection window:
 `%APPDATA%\TrainerBridge\config.json` — only what you need to change (all keys and default values are in
 `config.defaults.json` next to it; the bridge writes it on start).
 
-- `TrainerAddress`, `ClickAddress`, `PowerMeterAddress` — Bluetooth addresses (`TrainerBridge.exe scan`).
+- `TrainerAddress`, `ClickAddress`, `PowerMeterAddress` — Bluetooth addresses (the setup wizard, or `TrainerBridge.exe scan`).
 - `RiderMassKg` — the mass of the rider with the bike until MyWhoosh's weight is read, `BikeMassKg` — the bike
   (added to the weight read in MyWhoosh), `StartGear` — the gear after start (and for a rider seen the first time).
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
@@ -257,6 +253,8 @@ Logs: `%APPDATA%\TrainerBridge\logs\bridge-YYYY-MM-DD.log` (every MyWhoosh comma
 
 ```powershell
 TrainerBridge.exe                       # the bridge with the window and the tray
+TrainerBridge.exe setup                 # the setup wizard
+TrainerBridge.exe setup-checks          # what this computer needs, as text (also over SSH)
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge
 TrainerBridge.exe gear up|down|12       # change gear on the running bridge
@@ -291,6 +289,7 @@ If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds 
 .\scripts\laptop.ps1 -Run 'trainer-test info' # checks over SSH: trainer-test, click-test, meter-test, dircon-probe
 .\scripts\laptop.ps1 -Screenshot              # screenshot to .\screenshots
 .\scripts\laptop.ps1 -Shortcut                # desktop shortcut
+.\scripts\release.ps1 [-Publish]              # self-contained zip for another PC (-Publish: a GitHub release)
 ```
 
 Code layout: `src/TrainerBridge.Core` — everything not tied to the OS, including the engine

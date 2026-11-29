@@ -278,20 +278,23 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
    - for steep climbs: MTB-like 32 × 10-52 (0.62–3.2) or a custom `GearRatios` table.
    Real groupsets themselves don't go below 0.73, so for zone 1–2 at 10 %+ the main lever is softening the grade:
    Gradient in MyWhoosh (50 % — half) or the bridge's `GradeScale`; a preset could get its own `GradeScale` ("difficulty").
-3. **Installation and setup without the developer's computer.** Currently the bridge is built here and installed over SSH
-   (`scripts/laptop.ps1 -Deploy`), device addresses are found by `TrainerBridge.exe scan` and entered into `config.json`,
-   MyWhoosh is set up following the README.
-   Plan — a "Setup" wizard (a WinForms window, on first launch and from the tray menu):
-   - checks: the Bonjour service is running (`dns-sd.exe`), BikeControl is not running, the network profile is private, the firewall
-     rule (a button; the user confirms the UAC prompt);
-   - device discovery by BLE scan: FTMS trainers (0x1826), Zwift Click (manufacturer data 0x094A, 0x0A right /
-     0x0B left — "press a button on the Click"), optionally a power meter (0x1818); the selected addresses go to `config.json`;
-   - rider: mass, number of gears, starting gear, gear window corner;
-   - a MyWhoosh cheat sheet with pictures: Virtual Shifting Off, Direct Connect On, trainer/speed/cadence — Trainer Bridge,
-     power — the power meter, the OpenBikeControl icon → Yes in every session;
-   - a shortcut and autostart at Windows sign-in.
-   Delivery: a zip in GitHub Releases or a Velopack installer with auto-update.
-4. **Navigating MyWhoosh menus with the Click** (see below). Decided (2026-11-19): do it from screenshots, like the junctions
+3. **Installation and setup without the developer's computer** — done (2026-11-29, 0.2.0). `scripts\release.ps1` builds
+   one self-contained `TrainerBridge.exe` (no .NET needed) zipped in `artifacts\` (`-Publish`: a GitHub release with
+   it). The setup wizard (`Setup/SetupForm.cs`) opens on the first start (no trainer set), from the tray menu (Setup…,
+   then a restart) and with `TrainerBridge.exe setup`:
+   - checks (`SystemChecks`, also `setup-checks` as text): Bluetooth LE adapter on, Bonjour installed and running,
+     BikeControl not running, MyWhoosh (Store app; its app id becomes `MyWhooshLaunch`), the category of the network the
+     bridge announces itself on (MSFT_NetConnectionProfile of that interface) and a firewall rule for the exe (a button:
+     netsh as administrator, UAC); the last two only matter for MyWhoosh on another device;
+   - devices: an active BLE scan (`DeviceScan` in the core: kind from the advertisement, strongest per kind suggested),
+     trainer and right Click chosen in lists or typed; the left Click shows as not supported yet;
+   - rider: mass, bike, start gear, gear window corner, ReadRider, AutoConnect, LaunchOffer;
+   - MyWhoosh's one-time settings as text (no pictures yet), start at sign-in (HKCU Run), desktop and Start menu shortcuts;
+   - `ConfigFile` writes only the keys that differ from the defaults and keeps the rest of config.json.
+   Found on the way: on a PC with a VPN adapter (a VPN's 26.x looks like Ethernet with a gateway) the bridge announced
+   itself on the VPN address; now home addresses (192.168/16, 10/8, 172.16/12) come first.
+   Not done: pictures in the MyWhoosh step, an installer with auto-update (Velopack would need a token for a private
+   repository's releases).4. **Navigating MyWhoosh menus with the Click** (see below). Decided (2026-11-19): do it from screenshots, like the junctions
    (MyWhoosh accepts mouse clicks — confirmed 2026-11-19, work can start). Screenshots of the screens are needed: the user
    takes them with the Y button (`ScreenshotOnLetterButtons`). Off the ride, on a menu screen: "+"/"B" — the adjacent item
    (cursor there, a frame in the bridge's window if MyWhoosh doesn't highlight it itself), A — press, Z — back; tailored to specific screens.
@@ -374,8 +377,8 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
    - Done (2026-11-24): `Core/Menus` — screens by colors at probe points (18 screens, checked on screenshots),
      "+"/B — items, A — press, Y — the main button, Z — back, hold Y during a ride — pause menu, closing MyWhoosh
      with a double A; a frame and button circles with a legend at the bottom (the hints window is excluded from screenshots);
-     the gear window hides in menus. Not done: scrolling the workout grid beyond the first six cards,
-     the Gradient slider, the toggles inside the settings tabs.
+     the gear window hides in menus. Since then also: the workout grid scrolls, the Gradient slider and Gear Step have
+     presets and steps. Still not done: the other settings tabs and their switches (only General and Equipment).
 2. **Left-side Click v2.** Not used for now: without unlocking in the Zwift app (for 24 h) it stops
    sending presses after about a minute and sends the frame `FF 05 00 EA 05`/`FA 05`. BikeControl works around this with closed code
    ("restart every minute", RESET 0x18). Check: the left-side Click's address (Zwift advertising, the first byte of the manufacturer

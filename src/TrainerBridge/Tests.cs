@@ -214,7 +214,7 @@ static class Tests
         };
         w.Received += (_, e) =>
         {
-            string kind = Kind(e.Advertisement);
+            string kind = Core.Setup.DeviceScan.Describe(Setup.DeviceScanner.Kind(e.Advertisement));
             seen.AddOrUpdate(e.BluetoothAddress,
                 _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1, kind),
                 (_, old) => (string.IsNullOrEmpty(old.name) ? e.Advertisement.LocalName : old.name, e.RawSignalStrengthInDBm, old.count + 1,
@@ -244,28 +244,6 @@ static class Tests
         return 0;
 
         static string Format(ulong addr) => string.Join(":", Enumerable.Range(0, 6).Select(i => ((addr >> (8 * (5 - i))) & 0xFF).ToString("X2")));
-    }
-
-    /// <summary>What an advertisement looks like: FTMS trainer, power meter or a Zwift controller (manufacturer 0x094A).</summary>
-    static string Kind(Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisement ad)
-    {
-        foreach (var m in ad.ManufacturerData)
-        {
-            if (m.CompanyId != 0x094A || m.Data.Length < 1) continue;
-            var bytes = BleUtil.ToArray(m.Data);
-            return bytes[0] switch
-            {
-                0x0A => "Zwift Click v2 right",
-                0x0B => "Zwift Click v2 left",
-                0x09 => "Zwift Click",
-                0x02 or 0x03 => "Zwift Play",
-                0x07 or 0x08 => "Zwift Ride",
-                _ => $"Zwift 0x{bytes[0]:X2}",
-            };
-        }
-        if (ad.ServiceUuids.Contains(Uuids.Short(0x1826))) return "FTMS trainer";
-        if (ad.ServiceUuids.Contains(Uuids.Short(0x1818))) return "power meter";
-        return "";
     }
 
     static string? Option(string[] a, string name) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
