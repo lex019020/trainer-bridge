@@ -13,8 +13,8 @@ namespace TrainerBridge.Platform;
 sealed class WindowsPlatform(bool parkPointer = false, string myWhooshLaunch = "") : IPlatform
 {
     public ITrainerDevice CreateTrainer(string address) => new TrainerClient(address);
-    public IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds) =>
-        new ClickClient(address, keepAlive, keepAliveSeconds, verbose: false);
+    public IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, ClickSide side = ClickSide.Right) =>
+        new ClickClient(address, keepAlive, keepAliveSeconds, verbose: false, side);
     public IPowerMeterDevice CreatePowerMeter(string address) => new PowerMeterClient(address);
     public IMdnsAdvertiser CreateMdns() => new MdnsAdvertiser();
 

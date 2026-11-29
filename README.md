@@ -6,6 +6,8 @@ D500 V2 with a Zwift Cog and a right Zwift Click v2.
 
 - **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W).
 - **Free Ride**: 24 gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier.
+- **Left Zwift Click v2** (optional): its arrows move the frame in MyWhoosh menus and steer in a ride, "−" is easier.
+  Everything works with the right Click alone.
   The trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its parameters
   for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single command
   to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly linked
@@ -188,6 +190,14 @@ gears will work, but the load may differ from the calculated one; you can adjust
     keep-alive), so it falls asleep after about a minute. Press any of its buttons: when it wakes up and connects,
     the middle of the screen shows "MyWhoosh is closed. Hold: Y Start MyWhoosh". Hold Y, then press A to confirm
     (any other button cancels); the offer goes away after 30 s or once MyWhoosh runs.
+11. **The left Click v2** (optional, `LeftClickAddress`; the setup wizard finds it). In a MyWhoosh menu its arrows
+    move the frame in their direction and "−" goes back (the right Click still presses: "+", Y, the holds). In a ride
+    ← and → steer (at a junction they click the tile on that side, like Z and A), "−" is a step down like B (the gear,
+    the ERG intensity or the own ERG power); ↑ and ↓ are free for now. Without the Zwift app's unlock the left puck
+    stops sending presses about 50 s after it connects (it says nothing, the presses just stop), so while MyWhoosh is
+    connected the bridge restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s after each connection, at a pause in
+    the presses: it is back in about 7 s, and presses in those seconds are lost. The Zwift unlock itself is signed by
+    Zwift's server and cannot be done by the bridge.
 
 Do not run BikeControl at the same time as the bridge: the Click and the trainer accept only one connection.
 
@@ -236,6 +246,9 @@ Then, with the bridge running, in the device connection window:
   `OverlayOnlyWithMyWhoosh: false` — always show the window.
 - `ClickKeepAlive`: `Reset` (default, a RESET `ClickKeepAliveSeconds` = 50 s after the Click connects, only while
   MyWhoosh is connected) or `None` (the Click falls asleep after 66 s). Frequent reboots drain the Click's battery faster.
+- `LeftClickAddress` — the left Click v2 (empty: none); `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after
+  each connection, before it locks at about 50 s. Its ← → steer through `ClickObcButtons` / `ClickJunction` under the
+  names `Left` and `Right` (built in: 0x18 / 0x19 and the tile on that side).
 - `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
   Microsoft Store app by default, or a path to `MyWhoosh.exe`).
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
@@ -261,6 +274,8 @@ TrainerBridge.exe gear up|down|12       # change gear on the running bridge
 TrainerBridge.exe junction [left|straight|right]   # what is on screen / click a tile
 TrainerBridge.exe menu                  # which MyWhoosh screen the bridge recognized, its items and the selected one
 TrainerBridge.exe press +|b|a|y|z [ms]  # press a Click button (to test menus and junctions)
+TrainerBridge.exe press up|down|left|right|minus [ms]   # a left Click button
+TrainerBridge.exe click-test 90 --left ADDR --frames    # the left Click's frames, presses and RESETs
 TrainerBridge.exe click X Y / probe X Y # click a point in MyWhoosh / pixel color (mapping menus)
 TrainerBridge.exe log 50                # tail of the running bridge's log
 TrainerBridge.exe trainer-test info     # trainer capabilities (no load)

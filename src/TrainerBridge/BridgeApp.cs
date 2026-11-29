@@ -228,8 +228,8 @@ sealed class TrayContext : ApplicationContext
                 if (!Enum.TryParse<TurnDirection>(parts[1], ignoreCase: true, out var dir)) return "usage: junction [left|straight|right]";
                 return _engine.Junctions.Choose(dir).Result;
             case "press":
-                // act as a Click button (testing menus and junctions remotely): press +|b|a|y|z [hold ms]
-                if (parts.Length < 2) return "usage: press +|b|a|y|z [ms]";
+                // act as a Click button (testing menus and junctions remotely): press +|b|a|y|z|up|down|left|right|minus [hold ms]
+                if (parts.Length < 2) return "usage: press +|b|a|y|z|up|down|left|right|minus [ms]";
                 return _engine.PressButton(parts[1], parts.Length > 2 && int.TryParse(parts[2], out var hold) ? hold : 120);
             case "menu":
                 return _engine.Menus.Describe();
@@ -265,7 +265,7 @@ sealed class TrayContext : ApplicationContext
             case "shot":
                 try { return _platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
                 catch (Exception ex) { return "screenshot failed: " + ex.Message; }
-            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z [ms] | menu";
+            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z|up|down|left|right|minus [ms] | menu";
         }
     }
 

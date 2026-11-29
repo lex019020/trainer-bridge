@@ -1,0 +1,40 @@
+namespace TrainerBridge.Core;
+
+/// <summary>What a button of the left Click v2 does.</summary>
+public enum LeftAction { None, MenuUp, MenuDown, MenuLeft, MenuRight, MenuBack, SteerLeft, SteerRight, GearDown }
+
+/// <summary>
+/// The left Click v2 (four arrows and "−") next to the right one: in a MyWhoosh menu the arrows move the frame and
+/// "−" goes back; in a ride ← and → steer (or pick the junction tile on that side, like Z and A) and "−" shifts down
+/// like B (the gear, the ERG intensity or the own ERG power); ↑ and ↓ are free.
+/// </summary>
+public static class LeftClick
+{
+    /// <summary>The left puck's buttons, in the order presses are handled.</summary>
+    public static readonly ClickButtons[] Buttons = [ClickButtons.Up, ClickButtons.Down, ClickButtons.Left, ClickButtons.Right, ClickButtons.Minus];
+
+    public static LeftAction For(ClickButtons button, bool inMenu) => (button, inMenu) switch
+    {
+        (ClickButtons.Up, true) => LeftAction.MenuUp,
+        (ClickButtons.Down, true) => LeftAction.MenuDown,
+        (ClickButtons.Left, true) => LeftAction.MenuLeft,
+        (ClickButtons.Right, true) => LeftAction.MenuRight,
+        (ClickButtons.Minus, true) => LeftAction.MenuBack,
+        (ClickButtons.Left, false) => LeftAction.SteerLeft,
+        (ClickButtons.Right, false) => LeftAction.SteerRight,
+        (ClickButtons.Minus, false) => LeftAction.GearDown,
+        _ => LeftAction.None,
+    };
+
+    /// <summary>The name a steering button has among the letter buttons (ClickJunction, ClickObcButtons keys).</summary>
+    public static string? SteerName(LeftAction action) => action switch
+    {
+        LeftAction.SteerLeft => "Left",
+        LeftAction.SteerRight => "Right",
+        _ => null,
+    };
+
+    /// <summary>Built-in junction direction and OpenBikeControl button of the left puck's ← and → (config can override).</summary>
+    public static string? DefaultJunction(string name) => name is "Left" or "Right" ? name : null;
+    public static string? DefaultObc(string name) => name switch { "Left" => "0x18", "Right" => "0x19", _ => null };
+}

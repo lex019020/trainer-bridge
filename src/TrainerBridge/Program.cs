@@ -29,6 +29,7 @@ static class Program
                 "overlay-test" => OverlayTest(rest),
                 "frames-preview" => FramePreview.Run(rest),
                 "setup-preview" => SetupPreview(rest),
+                "set" => SetConfig(rest),
                 "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
@@ -66,6 +67,7 @@ static class Program
         TrainerBridge [run]                 bridge with overlay (default)
         TrainerBridge setup                 setup wizard (checks, trainer and Click, rider, MyWhoosh)
         TrainerBridge setup-checks          what this computer needs, as text
+        TrainerBridge set KEY VALUE         write one setting into config.json (the rest stays; restart to apply)
         TrainerBridge scan N                list Bluetooth trainers and Zwift controllers for N seconds
         TrainerBridge trainer-test info     read trainer features (read-only)
         TrainerBridge trainer-test watch N  print trainer data for N seconds (no commands)
@@ -129,6 +131,28 @@ static class Program
         }
         sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         return Print(path);
+    }
+
+    /// <summary>"set KEY VALUE": one setting (a string, number, true/false or enum name) into config.json, the rest kept.</summary>
+    static int SetConfig(string[] a)
+    {
+        if (a.Length < 2) return Print("usage: set KEY VALUE", 2);
+        var prop = typeof(BridgeConfig).GetProperty(a[0]);
+        if (prop is null || !prop.CanWrite) return Print($"no setting {a[0]}", 2);
+        string text = string.Join(' ', a.Skip(1));
+        object? value;
+        try
+        {
+            value = prop.PropertyType == typeof(string) ? text
+                : prop.PropertyType.IsEnum ? Enum.Parse(prop.PropertyType, text, ignoreCase: true)
+                : Convert.ChangeType(text, prop.PropertyType, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or ArgumentException)
+        {
+            return Print($"{prop.Name} takes {prop.PropertyType.Name}: {ex.Message}", 2);
+        }
+        Core.Setup.ConfigFile.Save(BridgeConfig.DefaultPath, new Dictionary<string, object?> { [prop.Name] = value });
+        return Print($"{prop.Name} = {text} in {BridgeConfig.DefaultPath} (restart the bridge to apply)");
     }
 
     /// <summary>

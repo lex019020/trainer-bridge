@@ -205,7 +205,9 @@ sealed class ClickClient : BleLink, IClickDevice
                         if (now - _lastPress < TimeSpan.FromSeconds(2) && up < latest) continue;
                         // nor while a button is held (the 3 s hold of the ERG / SIM switch would lose its release)
                         if (_lastMap is { } held && held != 0xFFFFFFFF && up < latest + TimeSpan.FromSeconds(_side == ClickSide.Left ? 0 : 4)) continue;
-                        if (!KeepAwakeWhen()) { _connectedAt = now; continue; } // let it sleep, saves its battery
+                        // let it sleep, saves its battery. The left puck keeps counting from its real connection:
+                        // connected a while (locked by now) when MyWhoosh comes, it gets its RESET at once
+                        if (!KeepAwakeWhen()) { if (_side == ClickSide.Right) _connectedAt = now; continue; }
                         if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rr))
                         {
                             _connectedAt = now; // asleep: Windows reconnects it on the next press

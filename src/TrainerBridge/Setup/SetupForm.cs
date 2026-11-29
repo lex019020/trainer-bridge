@@ -30,11 +30,11 @@ public sealed class SetupForm : Form
     readonly DeviceScan _scan;
     readonly ListView _list;
     readonly Dictionary<ulong, ListViewItem> _rows = new();
-    readonly ComboBox _trainer, _click;
+    readonly ComboBox _trainer, _click, _leftClick;
     readonly CheckBox _showAll;
     readonly Label _scanState;
     readonly System.Windows.Forms.Timer _scanTimer = new() { Interval = 500 };
-    bool _trainerTouched, _clickTouched;
+    bool _trainerTouched, _clickTouched, _leftTouched;
 
     // 3: rider
     readonly NumericUpDown _mass, _bike, _gear;
@@ -160,19 +160,27 @@ public sealed class SetupForm : Form
         var pick = Grid();
         _trainer = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
         _click = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
+        _leftClick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
         AddRow(pick, "Trainer (FTMS)", _trainer);
         AddRow(pick, "Zwift Click v2, right", _click);
+        AddRow(pick, "Zwift Click v2, left", _leftClick);
         p2.Controls.Add(pick);
         _trainer.TextUpdate += (_, _) => _trainerTouched = true;
         _trainer.SelectionChangeCommitted += (_, _) => _trainerTouched = true;
         _click.TextUpdate += (_, _) => _clickTouched = true;
         _click.SelectionChangeCommitted += (_, _) => _clickTouched = true;
+        _leftClick.TextUpdate += (_, _) => _leftTouched = true;
+        _leftClick.SelectionChangeCommitted += (_, _) => _leftTouched = true;
         if (cfg.TrainerAddress.Length > 0) Select(_trainer, new Choice(Norm(cfg.TrainerAddress), $"{Norm(cfg.TrainerAddress)}  (current setting)"));
         _click.Items.Add(new Choice("", "No Click (gears from the tray menu only)"));
         if (cfg.ClickAddress.Length > 0) Select(_click, new Choice(Norm(cfg.ClickAddress), $"{Norm(cfg.ClickAddress)}  (current setting)"));
         else _click.SelectedIndex = 0;
-        p2.Controls.Add(Wrapped("Double-click a device in the list to choose it, or type an address. The left Click v2 is not " +
-            "supported yet (without the Zwift app it stops after a minute).", gray: true));
+        _leftClick.Items.Add(new Choice("", "No left Click (optional)"));
+        if (cfg.LeftClickAddress.Length > 0) Select(_leftClick, new Choice(Norm(cfg.LeftClickAddress), $"{Norm(cfg.LeftClickAddress)}  (current setting)"));
+        else _leftClick.SelectedIndex = 0;
+        p2.Controls.Add(Wrapped("Double-click a device in the list to choose it, or type an address. The left Click is optional: " +
+            "its arrows move the frame in MyWhoosh menus and steer in a ride, \"−\" shifts down. Without the Zwift app it stops " +
+            "after about 50 s, so the bridge restarts it every 40 s (a few seconds without presses each time).", gray: true));
         _scanTimer.Tick += (_, _) => RefreshDevices();
 
         // 3: rider
@@ -258,6 +266,12 @@ public sealed class SetupForm : Form
                 "Bluetooth address (like F8:E4:E9:01:02:03).", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
+        if (_page == 1 && _leftClick.Text.Length > 0 && Address(_leftClick) is null && _leftClick.SelectedIndex != 0)
+        {
+            MessageBox.Show(this, "The left Click's address is not a Bluetooth address (like CC:0A:DF:01:02:03).", Text,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         if (_page == 1 && _click.Text.Length > 0 && Address(_click) is null && _click.SelectedIndex != 0)
         {
             MessageBox.Show(this, "The Click's address is not a Bluetooth address (like CC:0A:DF:01:02:03).", Text,
@@ -274,6 +288,7 @@ public sealed class SetupForm : Form
         {
             ["TrainerAddress"] = Address(_trainer) ?? "",
             ["ClickAddress"] = Address(_click) ?? "",
+            ["LeftClickAddress"] = Address(_leftClick) ?? "",
             ["RiderMassKg"] = (double)_mass.Value,
             ["BikeMassKg"] = (double)_bike.Value,
             ["StartGear"] = (int)_gear.Value,
@@ -391,7 +406,7 @@ public sealed class SetupForm : Form
         _list.BeginUpdate();
         foreach (var d in shown)
         {
-            string kind = d.Kind == DeviceKind.ClickLeft ? d.KindText + " (not supported yet)" : d.Kind == DeviceKind.Other ? "" : d.KindText;
+            string kind = d.Kind == DeviceKind.Other ? "" : d.KindText;
             string name = d.Name.Length > 0 ? d.Name : "—";
             string signal = $"{d.Rssi} dBm";
             if (!_rows.TryGetValue(d.Address, out var item))
@@ -414,6 +429,7 @@ public sealed class SetupForm : Form
 
         Offer(_trainer, DeviceKind.Trainer, _trainerTouched);
         Offer(_click, DeviceKind.ClickRight, _clickTouched);
+        Offer(_leftClick, DeviceKind.ClickLeft, _leftTouched);
     }
 
     /// <summary>Devices of the kind go into the box; the strongest is chosen while nothing was chosen by hand.</summary>
@@ -425,7 +441,7 @@ public sealed class SetupForm : Form
             box.Items.Add(new Choice(d.AddressText, $"{(d.Name.Length > 0 ? d.Name : d.KindText)}  ({d.AddressText})"));
         }
         if (touched || _scan.Best(kind) is not { } best) return;
-        bool nothing = box == _click ? box.SelectedIndex <= 0 : box.SelectedIndex < 0 && box.Text.Length == 0;
+        bool nothing = box == _click || box == _leftClick ? box.SelectedIndex <= 0 : box.SelectedIndex < 0 && box.Text.Length == 0;
         if (!nothing) return;
         var choice = box.Items.Cast<Choice>().First(c => c.Address.Equals(best.AddressText, StringComparison.OrdinalIgnoreCase));
         box.SelectedItem = choice;
@@ -434,12 +450,14 @@ public sealed class SetupForm : Form
     void TakeFromList()
     {
         if (_list.SelectedItems.Count == 0 || _list.SelectedItems[0].Tag is not SeenDevice d) return;
-        var box = d.Kind switch { DeviceKind.Trainer => _trainer, DeviceKind.ClickRight => _click, _ => null };
+        var box = d.Kind switch { DeviceKind.Trainer => _trainer, DeviceKind.ClickRight => _click, DeviceKind.ClickLeft => _leftClick, _ => null };
         if (box is null) return;
         var choice = box.Items.Cast<Choice>().FirstOrDefault(c => c.Address.Equals(d.AddressText, StringComparison.OrdinalIgnoreCase))
             ?? new Choice(d.AddressText, d.AddressText);
         Select(box, choice);
-        if (box == _trainer) _trainerTouched = true; else _clickTouched = true;
+        if (box == _trainer) _trainerTouched = true;
+        else if (box == _leftClick) _leftTouched = true;
+        else _clickTouched = true;
     }
 
     static string Norm(string address) => DeviceScan.Parse(address) is { } v ? DeviceScan.Format(v) : address.Trim();

@@ -20,6 +20,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     readonly IPlatform _platform;
     readonly ITrainerDevice _trainer;
     readonly IClickDevice _click;
+    /// <summary>The left Click v2, only when LeftClickAddress is set: everything works with the right one alone.</summary>
+    readonly IClickDevice? _left;
     readonly IPowerMeterDevice? _meter;
     readonly IMdnsAdvertiser _mdns;
     readonly GearBox _gears;
@@ -102,6 +104,9 @@ public sealed class BridgeEngine : IAsyncDisposable
         _platform = platform;
         _trainer = platform.CreateTrainer(cfg.TrainerAddress);
         _click = platform.CreateClick(cfg.ClickAddress, cfg.ClickKeepAlive, cfg.ClickKeepAliveSeconds);
+        // the left puck always needs its RESET (it locks about 50 s after connecting without the Zwift app)
+        if (!string.IsNullOrWhiteSpace(cfg.LeftClickAddress))
+            _left = platform.CreateClick(cfg.LeftClickAddress, ClickKeepAlive.Reset, cfg.LeftClickKeepAliveSeconds, ClickSide.Left);
         if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
         _mdns = platform.CreateMdns();
@@ -143,6 +148,13 @@ public sealed class BridgeEngine : IAsyncDisposable
         _click.Released += OnClickReleased;
         _trainer.ReadyChanged += r => Log.Info($"trainer {(r ? "connected" : "disconnected")}");
         _click.ReadyChanged += r => Log.Info($"click {(r ? "connected" : "asleep/disconnected")}");
+        if (_left is not null)
+        {
+            _left.KeepAwakeWhen = () => AppConnected;
+            _left.Pressed += OnLeftClick;
+            _left.Released += OnLeftClickReleased;
+            _left.ReadyChanged += r => Log.Info($"left click {(r ? "connected" : "asleep/disconnected")}");
+        }
     }
 
     public string? StartError { get; private set; }
@@ -216,6 +228,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         _tasks.Add(Task.Run(() => _trainer.RunAsync(ct)));
         _tasks.Add(Task.Run(() => _trainer.CommandLoopAsync(ct)));
         _tasks.Add(Task.Run(() => _click.RunAsync(ct)));
+        if (_left is not null) _tasks.Add(Task.Run(() => _left.RunAsync(ct)));
         if (_meter is not null) _tasks.Add(Task.Run(() => _meter.RunAsync(ct)));
         if (_cfg.MenuNavigation || _cfg.AutoConnect || (_cfg.JunctionClicks && _cfg.JunctionHints)) _tasks.Add(Task.Run(() => Watcher.RunAsync(ct)));
         if (_cfg.AutoConnect || _cfg.MenuNavigation)
@@ -411,9 +424,13 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>The junction direction of a letter button (or of the left puck's ← →: built in, config can override).</summary>
+    string? JunctionOf(string name) => _cfg.ClickJunction.TryGetValue(name, out var d) ? d : LeftClick.DefaultJunction(name);
+    string? ObcOf(string name) => _cfg.ClickObcButtons.TryGetValue(name, out var o) ? o : LeftClick.DefaultObc(name);
+
     void LetterDown(string name)
     {
-        if (!(_cfg.JunctionClicks && _cfg.ClickJunction.TryGetValue(name, out var dirText)
+        if (!(_cfg.JunctionClicks && JunctionOf(name) is { } dirText
               && Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var dir)))
         {
             if (_cfg.ScreenshotOnLetterButtons) _ = Task.Run(() => Shot(name));
@@ -578,7 +595,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     void LetterFallback(string name, bool down)
     {
         var done = new List<string>();
-        if (_cfg.ClickObcButtons.TryGetValue(name, out var obc) && TryParseByte(obc, out byte id))
+        if (ObcOf(name) is { } obc && TryParseByte(obc, out byte id))
         {
             _obc?.Button(id, down);
             done.Add($"obc 0x{id:X2} {(down ? "pressed" : "released")} -> {_obc?.ClientCount ?? 0} app(s)");
@@ -598,6 +615,61 @@ public sealed class BridgeEngine : IAsyncDisposable
         s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
             ? byte.TryParse(s.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out b)
             : byte.TryParse(s, out b);
+
+    /// <summary>Left puck buttons whose press went to a menu (their release does nothing more).</summary>
+    ClickButtons _leftInMenu;
+
+    /// <summary>
+    /// A press on the left Click v2: in a MyWhoosh menu the arrows move the frame and "−" goes back; in a ride ← and →
+    /// steer or pick the junction tile on that side (as Z and A do), "−" is a step down like B. See <see cref="LeftClick"/>.
+    /// </summary>
+    void OnLeftClick(ClickButtons pressed)
+    {
+        bool inMenu = _cfg.MenuNavigation && Watcher.State is { InMenu: true, Fresh: true };
+        foreach (var b in LeftClick.Buttons)
+        {
+            if (!pressed.HasFlag(b)) continue;
+            var action = LeftClick.For(b, inMenu);
+            switch (action)
+            {
+                case LeftAction.MenuUp or LeftAction.MenuDown or LeftAction.MenuLeft or LeftAction.MenuRight or LeftAction.MenuBack:
+                    lock (_letterLock) _leftInMenu |= b;
+                    RunMenu(b, action switch
+                    {
+                        LeftAction.MenuUp => MenuKey.Up, LeftAction.MenuDown => MenuKey.Down,
+                        LeftAction.MenuLeft => MenuKey.Left, LeftAction.MenuRight => MenuKey.Right, _ => MenuKey.Back,
+                    }, " (left)");
+                    break;
+                case LeftAction.SteerLeft or LeftAction.SteerRight:
+                    LetterDown(LeftClick.SteerName(action)!);
+                    break;
+                case LeftAction.GearDown:
+                    Log.Info("left click −: a step down");
+                    OnClick(ClickButtons.B, canHold: false);
+                    break;
+                default:
+                    Log.Info($"left click {b}: nothing assigned");
+                    break;
+            }
+        }
+    }
+
+    void OnLeftClickReleased(ClickButtons released)
+    {
+        foreach (var b in LeftClick.Buttons)
+        {
+            if (!released.HasFlag(b)) continue;
+            bool wasMenu;
+            lock (_letterLock)
+            {
+                wasMenu = _leftInMenu.HasFlag(b);
+                _leftInMenu &= ~b;
+            }
+            if (wasMenu) continue;
+            if (b == ClickButtons.Left) LetterUp("Left");
+            else if (b == ClickButtons.Right) LetterUp("Right");
+        }
+    }
 
     void OnClickReleased(ClickButtons released)
     {
@@ -745,13 +817,18 @@ public sealed class BridgeEngine : IAsyncDisposable
         ClickButtons b = name.ToUpperInvariant() switch
         {
             "+" or "PLUS" => ClickButtons.Plus, "B" => ClickButtons.B, "A" => ClickButtons.A,
-            "Y" => ClickButtons.Y, "Z" => ClickButtons.Z, _ => ClickButtons.None,
+            "Y" => ClickButtons.Y, "Z" => ClickButtons.Z,
+            // the left puck
+            "UP" => ClickButtons.Up, "DOWN" => ClickButtons.Down, "LEFT" => ClickButtons.Left, "RIGHT" => ClickButtons.Right,
+            "-" or "MINUS" => ClickButtons.Minus,
+            _ => ClickButtons.None,
         };
-        if (b == ClickButtons.None) return "usage: press +|b|a|y|z [ms]";
-        Log.Info($"control: press {b} for {holdMs} ms");
-        OnClick(b);
+        if (b == ClickButtons.None) return "usage: press +|b|a|y|z|up|down|left|right|minus [ms]";
+        bool left = Array.IndexOf(LeftClick.Buttons, b) >= 0;
+        Log.Info($"control: press {(left ? "left " : "")}{b} for {holdMs} ms");
+        if (left) OnLeftClick(b); else OnClick(b);
         Thread.Sleep(Math.Clamp(holdMs, 20, 5000));
-        OnClickReleased(b);
+        if (left) OnLeftClickReleased(b); else OnClickReleased(b);
         return $"pressed {b} for {holdMs} ms";
     }
 
@@ -1115,7 +1192,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             string? warn = StartError
                 ?? (!_trainer.IsReady ? "no trainer link"
                 : _dircon?.ClientCount == 0 ? "waiting for MyWhoosh"
-                : _click.BatteryPercent is { } pct && pct <= _cfg.ClickBatteryLowPercent ? $"Click battery {pct} %" : null);
+                : _click.BatteryPercent is { } pct && pct <= _cfg.ClickBatteryLowPercent ? $"Click battery {pct} %"
+                : _left?.BatteryPercent is { } lpct && lpct <= _cfg.ClickBatteryLowPercent ? $"left Click battery {lpct} %" : null);
             if (_switchNotice is { } sn)
             {
                 if (DateTime.UtcNow > sn.Until) _switchNotice = null;
@@ -1146,6 +1224,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}");
+            if (_left is not null)
+                sb.AppendLine($"left click: set up {_left.IsReady}, connected {_left.IsConnected}, RESETs {_left.ResetsRecovered}/{_left.ResetsSent}, battery {_left.BatteryPercent?.ToString() ?? "?"} %");
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
@@ -1175,6 +1255,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         if (_obc is not null) await _obc.DisposeAsync();
         _mdns.Dispose();
         await _click.DisposeAsync();
+        if (_left is not null) await _left.DisposeAsync();
         if (_meter is not null) await _meter.DisposeAsync();
         await _trainer.DisposeAsync();
         Log.Info("stopped");

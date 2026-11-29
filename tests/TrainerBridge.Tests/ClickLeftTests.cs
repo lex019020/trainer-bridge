@@ -55,6 +55,48 @@ public class ClickLeftTests
     }
 
     [Fact]
+    public void InMenusTheArrowsMoveTheFrameAndMinusGoesBack()
+    {
+        Assert.Equal(LeftAction.MenuUp, LeftClick.For(ClickButtons.Up, inMenu: true));
+        Assert.Equal(LeftAction.MenuDown, LeftClick.For(ClickButtons.Down, inMenu: true));
+        Assert.Equal(LeftAction.MenuLeft, LeftClick.For(ClickButtons.Left, inMenu: true));
+        Assert.Equal(LeftAction.MenuRight, LeftClick.For(ClickButtons.Right, inMenu: true));
+        Assert.Equal(LeftAction.MenuBack, LeftClick.For(ClickButtons.Minus, inMenu: true));
+    }
+
+    [Fact]
+    public void InARideLeftAndRightSteerMinusShiftsDownUpAndDownAreFree()
+    {
+        Assert.Equal(LeftAction.SteerLeft, LeftClick.For(ClickButtons.Left, inMenu: false));
+        Assert.Equal(LeftAction.SteerRight, LeftClick.For(ClickButtons.Right, inMenu: false));
+        Assert.Equal(LeftAction.GearDown, LeftClick.For(ClickButtons.Minus, inMenu: false));
+        Assert.Equal(LeftAction.None, LeftClick.For(ClickButtons.Up, inMenu: false));
+        Assert.Equal(LeftAction.None, LeftClick.For(ClickButtons.Down, inMenu: false));
+        // the right puck's buttons are not the left's business
+        Assert.Equal(LeftAction.None, LeftClick.For(ClickButtons.B, inMenu: false));
+        Assert.Equal(LeftAction.None, LeftClick.For(ClickButtons.Plus, inMenu: true));
+        // steering goes through the letter buttons' junction / OpenBikeControl handling under its own names
+        Assert.Equal("Left", LeftClick.SteerName(LeftAction.SteerLeft));
+        Assert.Equal("Right", LeftClick.SteerName(LeftAction.SteerRight));
+        Assert.Equal("Left", LeftClick.DefaultJunction("Left"));
+        Assert.Equal("0x18", LeftClick.DefaultObc("Left"));
+        Assert.Equal("0x19", LeftClick.DefaultObc("Right"));
+        Assert.Null(LeftClick.DefaultObc("Z"));         // the right puck's letters keep their config
+    }
+
+    [Fact]
+    public void TheLeftPuckIsOptional()
+    {
+        var cfg = new BridgeConfig();
+        Assert.Equal("", cfg.LeftClickAddress);
+        Assert.Equal(40, cfg.LeftClickKeepAliveSeconds);
+        // a RESET later than the lock (about 50 s) would come too late
+        cfg.LeftClickKeepAliveSeconds = 90;
+        cfg.Validate();
+        Assert.True(cfg.LeftClickKeepAliveSeconds + 5 < 50);
+    }
+
+    [Fact]
     public void FramesInWords()
     {
         Assert.Equal("status field 93 mode 1: LOCKED", ZwiftClick.Describe(Status(93, 1)));

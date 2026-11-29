@@ -379,7 +379,7 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      with a double A; a frame and button circles with a legend at the bottom (the hints window is excluded from screenshots);
      the gear window hides in menus. Since then also: the workout grid scrolls, the Gradient slider and Gear Step have
      presets and steps. Still not done: the other settings tabs and their switches (only General and Equipment).
-2. **Left-side Click v2.** Not used yet. What others found (2026-11-29, from the open sources: BikeControl's GPL history
+2. **Left-side Click v2** — in the bridge since 2026-11-29 (optional, `LeftClickAddress`). What others found (2026-11-29, from the open sources: BikeControl's GPL history
    and issue #68, OpenRide, OpenRadlr, zwiftboard, whoosh-connect):
    - Same service, characteristics and handshake as the right puck; manufacturer data starts with 0x0B. Buttons (0 =
      pressed): left 0x1, up 0x2, right 0x4, down 0x8, "−" 0x100 (another table says 0x200: both are read). The left puck
@@ -397,5 +397,17 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      pause. To measure on the laptop (the bridge may keep running): `scan 15` for the address, then
      `click-test 150 --left ADDR --keepalive none --frames` (the lock time and each button's bits),
      `... --reset-on-lock` (how long back), `click-test 300 --left ADDR --keepalive reset --every 40 --reset-on-lock`.
-   - Then: both pucks in the bridge (`LeftClickAddress`), what the arrows and "−" do (menus: the arrows move the frame;
-     rides: "−" a gear down, the arrows steer / Y-like actions), the battery cost of a RESET every ~45 s.
+   - Measured on the laptop (2026-11-29, the user's left puck): the buttons are exactly as above (left 0x1, up 0x2,
+     right 0x4, down 0x8, "−" 0x100; several at once too). It sends the unlock challenge twice (+3.5 s and +20 s) and
+     **no lock frame at all**: about 50 s after connecting the presses simply stop while the battery (`19 10 64`) and
+     voltage text frames (`2A …` "Batt. Volt. 2836 mV") go on. So a lock cannot be answered: the RESET has to come before
+     it. With a RESET 40 s after each connection (35 s, waiting for a pause, capped at 40) it ran 150 s with 189 presses,
+     3 RESETs, back in 6.5 / 7.4 / 7.2 s each time, never locked.
+   - In the bridge: a second `ClickClient` (side Left, keep-alive RESET at `LeftClickKeepAliveSeconds` = 40, at most 5 s
+     more for a pause) only when `LeftClickAddress` is set; with the right puck alone nothing changes. While MyWhoosh is
+     not connected it is left alone; its keep-alive counts from the real connection, so a puck connected (and locked)
+     before MyWhoosh came gets its RESET at once. Buttons (`LeftClick`): in a menu the arrows move the frame and "−" goes
+     back; in a ride ← → steer or pick the junction tile (the letter-button handling under the names `Left` / `Right`,
+     built in 0x18 / 0x19), "−" is a step down like B; ↑ ↓ free. The setup wizard has a left Click box; `press
+     up|down|left|right|minus` tests it remotely.
+   - Not done: badges for the left buttons in the menu hints, a use for ↑ ↓, the battery cost of a RESET every ~47 s.

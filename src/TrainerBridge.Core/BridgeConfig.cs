@@ -28,6 +28,17 @@ public sealed class BridgeConfig
     public string TrainerAddress { get; set; } = "";
     /// <summary>Right Zwift Click v2; empty = no Click (gears from the tray menu only).</summary>
     public string ClickAddress { get; set; } = "";
+    /// <summary>
+    /// Left Zwift Click v2 (four arrows and "−"); empty = none. In MyWhoosh menus the arrows move the frame and "−" goes
+    /// back; in a ride ← and → steer (or pick the junction tile on that side) and "−" shifts down like B.
+    /// </summary>
+    public string LeftClickAddress { get; set; } = "";
+    /// <summary>
+    /// Without the Zwift app's unlock the left puck stops sending presses about 50 s after it connects (it says nothing:
+    /// they just stop). A RESET this many seconds after it (re)connects keeps it going: it is back in about 7 s. While
+    /// buttons are pressed the RESET waits for a pause, at most 5 s more.
+    /// </summary>
+    public int LeftClickKeepAliveSeconds { get; set; } = 40;
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
     public string PowerMeterAddress { get; set; } = "";
     /// <summary>
@@ -240,6 +251,7 @@ public sealed class BridgeConfig
         MaxPowerW = Math.Clamp(MaxPowerW, 100, 1500);
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
         OwnErgStepW = Math.Clamp(OwnErgStepW, 1, 50);
+        LeftClickKeepAliveSeconds = Math.Clamp(LeftClickKeepAliveSeconds, 15, 44);
         RideSwitchHoldMs = Math.Clamp(RideSwitchHoldMs, 800, 6000);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
