@@ -166,7 +166,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01" };
         using var form = new SetupForm(cfg, running: true, preview: true);
-        var pages = form.RenderPages();
+        var pages = form.RenderPages(withDetails: true);
         for (int i = 0; i < pages.Count; i++)
         {
             var path = Path.Combine(dir, $"setup-{i + 1}.png");

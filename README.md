@@ -30,12 +30,14 @@ Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (o
 `TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe`. On the first start the setup
 wizard opens:
 
-1. **This computer**: Bluetooth LE, Bonjour, BikeControl not running, MyWhoosh installed; for MyWhoosh on another
-   device (phone, tablet) also a private network and a firewall rule (a button; Windows asks for an administrator).
-2. **Trainer and Click**: a Bluetooth scan. Turn the pedals and press a button on the Click; the strongest trainer
-   and right Click are chosen, or double-click another one in the list, or type an address.
-3. **Rider**: rider and bike mass, start gear, the gear window's corner, reading the weight in MyWhoosh, automatic
-   device pairing in MyWhoosh, starting MyWhoosh from the Click.
+1. **This computer**: Bluetooth, Apple Bonjour, no other trainer app open, MyWhoosh installed; for MyWhoosh on a
+   phone, tablet or another computer also the home network and Windows Firewall (shown calmly, with an Allow button).
+   Plain words only: the technical details are in the tooltips and in `TrainerBridge.exe setup-checks`.
+2. **Your trainer and Clicks**: turn the pedals and press a button on each Click; each line says "Found: <name>" or how
+   to wake the device, and a Click can be left out ("Don't use"). The left Click is optional. "Show details" opens
+   the list of devices and the boxes for picking another one or typing an address.
+3. **About you**: weight with the bike, bike weight, starting gear, where the gear window sits, using the weight from
+   MyWhoosh, connecting the devices in MyWhoosh, starting MyWhoosh from the Click.
 4. **MyWhoosh**: what to set there once (below), start with Windows and shortcuts.
 
 It saves `%APPDATA%\TrainerBridge\config.json` (only what differs from the defaults) and starts the bridge. Later the
