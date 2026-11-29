@@ -70,10 +70,16 @@ static class Tests
         return 0;
     }
 
-    /// <summary>click-test N [--keepalive none|handshake|battery|get] [--every S]: log presses and connection events.</summary>
+    /// <summary>
+    /// click-test N [--keepalive none|handshake|battery|get|reset] [--every S] [--left ADDRESS] [--reset-on-lock] [--frames]
+    /// [--send HEX,...]: log presses and connection events. --left: the left puck at that address (the bridge may keep
+    /// running: it holds only the right one); --reset-on-lock answers its lock with a RESET at once; --frames logs every
+    /// frame in words with the time since the puck connected.
+    /// </summary>
     public static async Task<int> ClickTest(string[] a)
     {
-        if (ControlClient.IsBridgeRunning()) { Console.WriteLine("The bridge is running; stop it first (TrainerBridge shutdown)."); return 2; }
+        string? left = Option(a, "--left");
+        if (left is null && ControlClient.IsBridgeRunning()) { Console.WriteLine("The bridge is running; stop it first (TrainerBridge shutdown)."); return 2; }
         if (OtherApps.Running() is { } other) { Console.WriteLine($"Close {other} first: the Click accepts one connection."); return 2; }
         var cfg = BridgeConfig.Load();
         int seconds = Arg(a, 0, 60);
@@ -90,15 +96,22 @@ static class Tests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         Console.CancelKeyPress += (_, ev) => { ev.Cancel = true; cts.Cancel(); };
         AdvertisementHub.Verbose = true;
-        await using var click = new ClickClient(cfg.ClickAddress, ka, every, verbose: true);
+        var side = left is null ? ClickSide.Right : ClickSide.Left;
+        await using var click = new ClickClient(left ?? cfg.ClickAddress, ka, every, verbose: true, side)
+        {
+            ResetOnLock = a.Contains("--reset-on-lock"),
+            LogFrames = a.Contains("--frames"),
+        };
         if (Option(a, "--send") is { } send)
             foreach (var hex in send.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 click.SendAfterHandshake.Add(Convert.FromHexString(hex.Replace("-", "")));
         var start = DateTime.UtcNow;
         click.Pressed += b => Log.Info($">>> PRESSED {b} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
         click.ReadyChanged += r => Log.Info($"click ready: {r} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
-        Log.Info($"click-test {seconds} s, keep-alive {ka} every {every} s; press + and B on the right Click");
+        Log.Info($"click-test {seconds} s, {side} puck, keep-alive {ka} every {every} s{(click.ResetOnLock ? ", RESET on a lock" : "")}; " +
+            (side == ClickSide.Left ? "press the arrows and − on the left Click" : "press + and B on the right Click"));
         try { await click.RunAsync(cts.Token); } catch (OperationCanceledException) { }
+        Log.Info($"click-test done: locks {click.Locks}, RESETs sent {click.ResetsSent}, came back {click.ResetsRecovered}");
         return 0;
     }
 

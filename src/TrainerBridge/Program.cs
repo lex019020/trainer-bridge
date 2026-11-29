@@ -71,7 +71,8 @@ static class Program
         TrainerBridge trainer-test watch N  print trainer data for N seconds (no commands)
         TrainerBridge trainer-test power W N --yes   hold W watts for N seconds, then release
         TrainerBridge trainer-test sim G N --yes     flat simulation with grade G % for N seconds
-        TrainerBridge click-test N [--keepalive none|handshake|battery|get] [--every S]
+        TrainerBridge click-test N [--keepalive none|handshake|battery|get|reset] [--every S]
+                                  [--left ADDRESS] [--reset-on-lock] [--frames]   (the left puck: lock experiments)
         TrainerBridge meter-test N          print power meter data for N seconds
         TrainerBridge overlay-test N        show the overlay with sample data
         TrainerBridge status | shutdown | gear up|down|N   talk to the running bridge

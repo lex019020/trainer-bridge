@@ -379,8 +379,23 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      with a double A; a frame and button circles with a legend at the bottom (the hints window is excluded from screenshots);
      the gear window hides in menus. Since then also: the workout grid scrolls, the Gradient slider and Gear Step have
      presets and steps. Still not done: the other settings tabs and their switches (only General and Equipment).
-2. **Left-side Click v2.** Not used for now: without unlocking in the Zwift app (for 24 h) it stops
-   sending presses after about a minute and sends the frame `FF 05 00 EA 05`/`FA 05`. BikeControl works around this with closed code
-   ("restart every minute", RESET 0x18). Check: the left-side Click's address (Zwift advertising, the first byte of the manufacturer
-   data is 0x0B), whether a RESET after the lock gives another minute of presses, how much is lost on the restart;
-   a second connection to the Click at the same time as the right side.
+2. **Left-side Click v2.** Not used yet. What others found (2026-11-29, from the open sources: BikeControl's GPL history
+   and issue #68, OpenRide, OpenRadlr, zwiftboard, whoosh-connect):
+   - Same service, characteristics and handshake as the right puck; manufacturer data starts with 0x0B. Buttons (0 =
+     pressed): left 0x1, up 0x2, right 0x4, down 0x8, "−" 0x100 (another table says 0x200: both are read). The left puck
+     may relay the right one's presses: only its own bits count.
+   - The lock: a few seconds after RideOn it sends an unlock challenge (`FF 03 00`, a P-256 key and a nonce); the Zwift
+     app has Zwift's server sign it (a private API with the Zwift account's token) and writes `FF 04 00` + the answer:
+     not something the bridge can do. Without it, about 48–52 s after connecting (firmware 1.2.0) it sends
+     `FF 05 00 EA 05 …` (protobuf field 93: { 1: its MAC as text, 2: mode }) with mode 1 and no more presses until a
+     RESET (0x18). `FA 05` (field 95) comes about 2 s after every connection from both pucks and is no lock: resetting on
+     it loops. Presses do not delay the lock.
+   - The way around: a RESET before the lock (BikeControl, closed code: about once a minute, 1–2 s without presses) or
+     right after it (OpenRide: back in 4–7 s, about 1 press in 21 lost). The right puck stays connected meanwhile.
+   - The bridge: `ZwiftClick` reads the left buttons, the status and the lock; `ClickClient` takes a side, a lock is
+     logged and with `ResetOnLock` answered with a RESET; the keep-alive RESET of the left waits at most 5 s for a
+     pause. To measure on the laptop (the bridge may keep running): `scan 15` for the address, then
+     `click-test 150 --left ADDR --keepalive none --frames` (the lock time and each button's bits),
+     `... --reset-on-lock` (how long back), `click-test 300 --left ADDR --keepalive reset --every 40 --reset-on-lock`.
+   - Then: both pucks in the bridge (`LeftClickAddress`), what the arrows and "−" do (menus: the arrows move the frame;
+     rides: "−" a gear down, the arrows steer / Y-like actions), the battery cost of a RESET every ~45 s.
