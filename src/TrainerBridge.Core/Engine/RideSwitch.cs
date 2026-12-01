@@ -74,8 +74,11 @@ public sealed class RideSwitch(int stepW, int maxW)
         return available.Contains(first) ? first : RideMode.Flat;
     }
 
-    /// <summary>This MyWhoosh mode has a mode chosen for it before.</summary>
-    public bool Remembers(App app) => Remembered.ContainsKey(Context(app));
+    /// <summary>
+    /// The mode now is the one chosen last for this MyWhoosh mode (not when that one is not there now: SIM chosen, and
+    /// MyWhoosh sends no grades, gives FLAT, and status said "chosen last time" for it).
+    /// </summary>
+    public bool Remembers(App app) => Remembered.TryGetValue(Context(app), out var last) && last == Mode(app);
 
     /// <summary>The bridge holds its own power now (ERG outside MyWhoosh's ERG workout).</summary>
     public bool OwnErg(App app) => Mode(app) == RideMode.Erg && !app.Erg;

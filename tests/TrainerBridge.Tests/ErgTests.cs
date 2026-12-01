@@ -54,6 +54,10 @@ public class ErgTests
         sw.Step(-1);
         Assert.Equal(195, sw.OwnW);
         Assert.Equal(RideMode.Sim, sw.Next(FreeRide, powerNowW: 190));
+        // SIM chosen, but MyWhoosh sends no grades (Gradient off, or before its first command): FLAT, not "as chosen"
+        Assert.Equal(RideMode.Flat, sw.Mode(Nothing));
+        Assert.False(sw.Remembers(Nothing));
+        Assert.True(sw.Remembers(FreeRide));
         sw.Next(FreeRide, 0);
         sw.Next(FreeRide, 0);                                            // ERG again while standing: the last own power
         Assert.Equal(195, sw.OwnW);
