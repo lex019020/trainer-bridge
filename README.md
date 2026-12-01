@@ -203,9 +203,12 @@ gears will work, but the load may differ from the calculated one; you can adjust
     has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
     The gear window has a dot for each puck (right, left: amber while it reconnects); in a menu, where the gear window is
     hidden, the legend says "Left Click reconnecting…" for those seconds. Without the Zwift app's unlock the left puck
-    stops sending presses about 50 s after it connects (it says nothing, the presses just stop), so while MyWhoosh is
-    connected the bridge restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s after each connection, at a pause in
-    the presses: it is back in about 7 s, and presses in those seconds are lost. The Zwift unlock itself is signed by
+    stops sending presses about 50 s after it connects (it says nothing, the presses just stop), so while MyWhoosh runs
+    (its menus before it connects to the bridge too) the bridge restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s
+    after each connection, at a pause in the presses: it is back in about 7 s, and presses in those seconds are lost. A
+    puck that has been connected longer when MyWhoosh starts gets its RESET at once. Two minutes after MyWhoosh is gone
+    the bridge lets the left Click go so that it falls asleep (connected, it never does and runs its battery down); once
+    MyWhoosh runs again a press wakes it, like the right one. The Zwift unlock itself is signed by
     Zwift's server and cannot be done by the bridge.
 
 Do not run BikeControl at the same time as the bridge: the Click and the trainer accept only one connection.

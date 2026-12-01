@@ -56,6 +56,13 @@ sealed class ClickClient : BleLink, IClickDevice
     /// <summary>The keep-alive RESET only runs while this says so (the bridge: while MyWhoosh is connected).</summary>
     public Func<bool> KeepAwakeWhen { get; set; } = () => true;
 
+    /// <summary>
+    /// False: the puck is let go so that it can fall asleep (the left one while MyWhoosh is not around: connected, it never
+    /// sleeps); true again: it is connected when it advertises (a press wakes it).
+    /// </summary>
+    public Func<bool> ConnectWhen { get; set; } = () => true;
+    protected override bool Wanted => ConnectWhen();
+
     /// <summary>Answer a lock (the left puck stopped sending presses) with a RESET at once.</summary>
     public bool ResetOnLock { get; set; }
     /// <summary>Log every frame in words with the time since the puck connected (test command).</summary>

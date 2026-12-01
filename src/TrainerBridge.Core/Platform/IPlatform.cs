@@ -78,6 +78,8 @@ public interface IClickDevice : IDeviceLink
     string BatterySource { get; }
     DateTime BatteryUtc { get; }
     Func<bool> KeepAwakeWhen { get; set; }
+    /// <summary>False: the puck is let go so that it can fall asleep; true: it is connected whenever it advertises.</summary>
+    Func<bool> ConnectWhen { get; set; }
     /// <summary>Buttons that went down (rising edges only).</summary>
     event Action<ClickButtons>? Pressed;
     event Action<ClickButtons>? Released;

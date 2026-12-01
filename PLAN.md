@@ -417,4 +417,10 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      when a puck reconnects; the pause menu keeps the gear window (the ride goes on); after the bridge presses MyWhoosh's
      power button the hints and the gear window go at once (they stayed about 3 s and the gear window even came back for
      a second); the pucks' device-info frames (0x2A, the left one's battery voltage every 5 s) no longer fill the log.
+   - 2026-12-01: "the left Click does not work" after MyWhoosh was started from the Click: the left puck had stayed
+     connected and locked for 44 h (no RESET while MyWhoosh was not connected; connected, it never sleeps; battery about
+     80 % → 43 %), and MyWhoosh connected to the bridge only 38 s after it started, so its menus had a locked puck until
+     the RESET right after that. Now its keep-alive runs while MyWhoosh runs (the process, looked at every 2 s), and 2 min
+     after MyWhoosh is gone the link is let go (`BleLink.Wanted`, `IClickDevice.ConnectWhen`) so the puck sleeps; with
+     MyWhoosh running again it is connected once a press wakes it.
    - Not done: a use for ↑ ↓, the battery cost of a RESET every ~47 s.

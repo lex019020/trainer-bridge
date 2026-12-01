@@ -86,6 +86,9 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>What the switch did, in the gear window for a few seconds.</summary>
     (string Text, DateTime Until)? _switchNotice;
     readonly DateTime _started = DateTime.UtcNow;
+    /// <summary>When MyWhoosh was last seen running (looked at every 2 s while there is a left Click).</summary>
+    DateTime _myWhooshSeenUtc = DateTime.MinValue, _myWhooshCheckedUtc;
+    bool MyWhooshSeenWithin(TimeSpan t) => DateTime.UtcNow - _myWhooshSeenUtc < t;
 
     /// <summary>A Click button is being held for an action, fired it, or was let go (for the hints' progress ring).</summary>
     public event Action<HoldProgress>? Hold;
@@ -150,7 +153,11 @@ public sealed class BridgeEngine : IAsyncDisposable
         _click.ReadyChanged += r => Log.Info($"click {(r ? "connected" : "asleep/disconnected")}");
         if (_left is not null)
         {
-            _left.KeepAwakeWhen = () => AppConnected;
+            // kept going (its RESET before the lock) while MyWhoosh runs, its menus before it connects to the bridge
+            // included; let go 2 min after MyWhoosh is gone so that it can sleep (connected, it never does: two days of
+            // that took its battery from about 80 % to 43 %)
+            _left.KeepAwakeWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromSeconds(5));
+            _left.ConnectWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2));
             _left.Pressed += OnLeftClick;
             _left.Released += OnLeftClickReleased;
             _left.ReadyChanged += r => Log.Info($"left click {(r ? "connected" : "asleep/disconnected")}");
@@ -892,6 +899,11 @@ public sealed class BridgeEngine : IAsyncDisposable
             try
             {
                 Launch?.Tick(_click.IsConnected);
+                if (_left is not null && DateTime.UtcNow - _myWhooshCheckedUtc > TimeSpan.FromSeconds(2))
+                {
+                    _myWhooshCheckedUtc = DateTime.UtcNow;
+                    if (_platform.MyWhoosh.IsRunning) _myWhooshSeenUtc = DateTime.UtcNow;
+                }
                 Tick(dt);
                 rideAcc += dt;
                 if (rideAcc >= 1) { rideAcc = 0; WriteRideLine(); }
@@ -1245,7 +1257,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}");
             if (_left is not null)
-                sb.AppendLine($"left click: set up {_left.IsReady}, connected {_left.IsConnected}, RESETs {_left.ResetsRecovered}/{_left.ResetsSent}, battery {_left.BatteryPercent?.ToString() ?? "?"} %");
+                sb.AppendLine($"left click: set up {_left.IsReady}, connected {_left.IsConnected}, RESETs {_left.ResetsRecovered}/{_left.ResetsSent}, battery {_left.BatteryPercent?.ToString() ?? "?"} %" +
+                    (_left.ConnectWhen() ? "" : ", let go (MyWhoosh is not running): a press wakes it once MyWhoosh runs"));
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
