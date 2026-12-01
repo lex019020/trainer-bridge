@@ -92,7 +92,7 @@ public sealed class BridgeConfig
     [JsonIgnore] public int FirstGear => StartGear > 0 ? Math.Clamp(StartGear, 1, GearRatios.Length) : GearTable.Nearest(GearRatios, GearTable.StartRatio);
     /// <summary>Holding "+" (right Click) or "−" (left Click) in a ride keeps stepping: after <see cref="GearRepeatDelayMs"/>, one step every <see cref="GearRepeatMs"/>.</summary>
     public bool GearRepeat { get; set; } = true;
-    public int GearRepeatDelayMs { get; set; } = 450;
+    public int GearRepeatDelayMs { get; set; } = 800;
     public int GearRepeatMs { get; set; } = 250;
     /// <summary>
     /// A shift settles over about this many seconds (the ratio moves as a real bike's speed would), 0 = at once.

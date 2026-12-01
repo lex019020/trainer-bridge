@@ -65,7 +65,7 @@ sealed class GearsPanel : UserControl
         var start = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 0) };
         start.Controls.AddRange([Caption("Start in gear"), _start, _startNote]);
         Add(start);
-        _repeat = Check("Hold + or − to keep shifting (one gear every quarter of a second)", cfg.GearRepeat);
+        _repeat = Check($"Hold + or − to keep shifting (after {cfg.GearRepeatDelayMs / 1000.0:0.0#} s, one gear every {cfg.GearRepeatMs / 1000.0:0.0#} s)", cfg.GearRepeat);
         _smooth = Check("Smooth shifts: the resistance changes over about a second, as a real bike speeds up", cfg.ShiftSmoothingS > 0);
         Add(_repeat);
         Add(_smooth);
