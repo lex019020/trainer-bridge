@@ -304,3 +304,14 @@ macOS version needs — [docs/macos.md](docs/macos.md).
 The Zwift Click and OpenBikeControl protocols were worked out from the open source code of BikeControl and
 qdomyos-zwift; the code here is original, their files were not copied (BikeControl has a non-commercial license,
 qdomyos-zwift is GPL-3.0).
+
+## License
+
+Trainer Bridge — copyright (C) 2026 lex019020. This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; see [LICENSE](LICENSE) for the full text.
+
+Not affiliated with or endorsed by Zwift, MyWhoosh or Decathlon (Van Rysel); their names and products belong to their
+owners and are mentioned only to say what this works with. The screenshots in `tests/TrainerBridge.Tests/Data` are
+small crops of MyWhoosh's screen, kept as test data for the junction detection.

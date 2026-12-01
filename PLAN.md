@@ -256,7 +256,7 @@ Not done / not checked:
 | Bridge restart | the gear (2 h) and the ERG intensity (30 min, on MyWhoosh's first reconnect) in `state.json` | the gear was restored |
 | Badges above tiles | a circle in the button's color (Z red-orange, Y turquoise, A green) on the top edge of each tile, dimmed on the selected one (`JunctionHints`) | on screenshots; not yet seen while riding |
 | Click charge | only from 0x19 messages (Battery Level is always 100 %), in steps of 12.5 % | 37 % → 25 % |
-| Collaboration | device addresses only in `config.json` (`scan` suggests them), the laptop name in `scripts/laptop.host`, README for a newcomer, `docs/macos.md` | the repository is private, a collaborator by invitation |
+| Collaboration | device addresses only in `config.json` (`scan` suggests them), the laptop name in `scripts/laptop.host`, README for a newcomer, `docs/macos.md` | the repository was private with a collaborator by invitation; public under GPL-3.0 since 2026-12-01 |
 | Platform interfaces | the engine and junctions in the core (`Engine/BridgeEngine.cs`, `JunctionChooser`), the OS through `Platform/IPlatform.cs`; `WindowsPlatform` is the implementation | behavior on the laptop unchanged; junction tests on a fake screen and mouse |
 
 Analysis of the 2026-11-14 ride (30 min of pedaling, free ride): on grades from 4 % up it is gear 1 almost all the time,
