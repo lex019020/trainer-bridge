@@ -268,7 +268,8 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
 
 1. **Check and calibrate the gears** while riding: the shift, the feel on the flat and on climbs, comparison with `Power`;
    a one-hour ride and log analysis (`scripts/laptop.ps1 -Summary`). Turns by mouse click are checked; badges — look at them while riding.
-2. **Groupset presets** (setting `Groupset`, default `Zwift24` — as now). Ratios
+2. **Groupset presets** — superseded by "Gears: what the rides show, and the plan (2026-12-01)" below (gear
+   tables from easiest / hardest / count); real groupsets stay an idea for later. The first idea (setting `Groupset`, default `Zwift24` — as now). Ratios
    are computed from the chainrings and the cassette, with two chainrings — in order without repeats (like synchronized shifting), "+"/"B" —
    one step at a time; the gear window could show "50×17" instead of the number. Candidates (easiest – hardest):
    - road: Shimano 105/Ultegra 12s 50/34 × 11-34 (1.00–4.55), 52/36 × 11-30 (1.20–4.73);
@@ -278,20 +279,23 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
    - for steep climbs: MTB-like 32 × 10-52 (0.62–3.2) or a custom `GearRatios` table.
    Real groupsets themselves don't go below 0.73, so for zone 1–2 at 10 %+ the main lever is softening the grade:
    Gradient in MyWhoosh (50 % — half) or the bridge's `GradeScale`; a preset could get its own `GradeScale` ("difficulty").
-3. **Installation and setup without the developer's computer.** Currently the bridge is built here and installed over SSH
-   (`scripts/laptop.ps1 -Deploy`), device addresses are found by `TrainerBridge.exe scan` and entered into `config.json`,
-   MyWhoosh is set up following the README.
-   Plan — a "Setup" wizard (a WinForms window, on first launch and from the tray menu):
-   - checks: the Bonjour service is running (`dns-sd.exe`), BikeControl is not running, the network profile is private, the firewall
-     rule (a button; the user confirms the UAC prompt);
-   - device discovery by BLE scan: FTMS trainers (0x1826), Zwift Click (manufacturer data 0x094A, 0x0A right /
-     0x0B left — "press a button on the Click"), optionally a power meter (0x1818); the selected addresses go to `config.json`;
-   - rider: mass, number of gears, starting gear, gear window corner;
-   - a MyWhoosh cheat sheet with pictures: Virtual Shifting Off, Direct Connect On, trainer/speed/cadence — Trainer Bridge,
-     power — the power meter, the OpenBikeControl icon → Yes in every session;
-   - a shortcut and autostart at Windows sign-in.
-   Delivery: a zip in GitHub Releases or a Velopack installer with auto-update.
-4. **Navigating MyWhoosh menus with the Click** (see below). Decided (2026-11-19): do it from screenshots, like the junctions
+3. **Installation and setup without the developer's computer** — done (2026-11-29, 0.2.0). `scripts\release.ps1` builds
+   one self-contained `TrainerBridge.exe` (no .NET needed) zipped in `artifacts\` (`-Publish`: a GitHub release with
+   it). The setup wizard (`Setup/SetupForm.cs`) opens on the first start (no trainer set), from the tray menu (Setup…,
+   then a restart) and with `TrainerBridge.exe setup`:
+   - checks (`SystemChecks`, also `setup-checks` as text): Bluetooth LE adapter on, Bonjour installed and running,
+     BikeControl not running, MyWhoosh (Store app; its app id becomes `MyWhooshLaunch`), the category of the network the
+     bridge announces itself on (MSFT_NetConnectionProfile of that interface) and a firewall rule for the exe (a button:
+     netsh as administrator, UAC); the last two only matter for MyWhoosh on another device;
+   - devices: an active BLE scan (`DeviceScan` in the core: kind from the advertisement, strongest per kind suggested),
+     trainer and right Click chosen in lists or typed; the left Click shows as not supported yet;
+   - rider: mass, bike, start gear, gear window corner, ReadRider, AutoConnect, LaunchOffer;
+   - MyWhoosh's one-time settings as text (no pictures yet), start at sign-in (HKCU Run), desktop and Start menu shortcuts;
+   - `ConfigFile` writes only the keys that differ from the defaults and keeps the rest of config.json.
+   Found on the way: on a PC with a VPN adapter (a VPN's 26.x looks like Ethernet with a gateway) the bridge announced
+   itself on the VPN address; now home addresses (192.168/16, 10/8, 172.16/12) come first.
+   Not done: pictures in the MyWhoosh step, an installer with auto-update (Velopack would need a token for a private
+   repository's releases).4. **Navigating MyWhoosh menus with the Click** (see below). Decided (2026-11-19): do it from screenshots, like the junctions
    (MyWhoosh accepts mouse clicks — confirmed 2026-11-19, work can start). Screenshots of the screens are needed: the user
    takes them with the Y button (`ScreenshotOnLetterButtons`). Off the ride, on a menu screen: "+"/"B" — the adjacent item
    (cursor there, a frame in the bridge's window if MyWhoosh doesn't highlight it itself), A — press, Z — back; tailored to specific screens.
@@ -374,10 +378,152 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
    - Done (2026-11-24): `Core/Menus` — screens by colors at probe points (18 screens, checked on screenshots),
      "+"/B — items, A — press, Y — the main button, Z — back, hold Y during a ride — pause menu, closing MyWhoosh
      with a double A; a frame and button circles with a legend at the bottom (the hints window is excluded from screenshots);
-     the gear window hides in menus. Not done: scrolling the workout grid beyond the first six cards,
-     the Gradient slider, the toggles inside the settings tabs.
-2. **Left-side Click v2.** Not used for now: without unlocking in the Zwift app (for 24 h) it stops
-   sending presses after about a minute and sends the frame `FF 05 00 EA 05`/`FA 05`. BikeControl works around this with closed code
-   ("restart every minute", RESET 0x18). Check: the left-side Click's address (Zwift advertising, the first byte of the manufacturer
-   data is 0x0B), whether a RESET after the lock gives another minute of presses, how much is lost on the restart;
-   a second connection to the Click at the same time as the right side.
+     the gear window hides in menus. Since then also: the workout grid scrolls, the Gradient slider and Gear Step have
+     presets and steps. Still not done: the other settings tabs and their switches (only General and Equipment).
+2. **Left-side Click v2** — in the bridge since 2026-11-29 (optional, `LeftClickAddress`). What others found (2026-11-29, from the open sources: BikeControl's GPL history
+   and issue #68, OpenRide, OpenRadlr, zwiftboard, whoosh-connect):
+   - Same service, characteristics and handshake as the right puck; manufacturer data starts with 0x0B. Buttons (0 =
+     pressed): left 0x1, up 0x2, right 0x4, down 0x8, "−" 0x100 (another table says 0x200: both are read). The left puck
+     may relay the right one's presses: only its own bits count.
+   - The lock: a few seconds after RideOn it sends an unlock challenge (`FF 03 00`, a P-256 key and a nonce); the Zwift
+     app has Zwift's server sign it (a private API with the Zwift account's token) and writes `FF 04 00` + the answer:
+     not something the bridge can do. Without it, about 48–52 s after connecting (firmware 1.2.0) it sends
+     `FF 05 00 EA 05 …` (protobuf field 93: { 1: its MAC as text, 2: mode }) with mode 1 and no more presses until a
+     RESET (0x18). `FA 05` (field 95) comes about 2 s after every connection from both pucks and is no lock: resetting on
+     it loops. Presses do not delay the lock.
+   - The way around: a RESET before the lock (BikeControl, closed code: about once a minute, 1–2 s without presses) or
+     right after it (OpenRide: back in 4–7 s, about 1 press in 21 lost). The right puck stays connected meanwhile.
+   - The bridge: `ZwiftClick` reads the left buttons, the status and the lock; `ClickClient` takes a side, a lock is
+     logged and with `ResetOnLock` answered with a RESET; the keep-alive RESET of the left waits at most 5 s for a
+     pause. To measure on the laptop (the bridge may keep running): `scan 15` for the address, then
+     `click-test 150 --left ADDR --keepalive none --frames` (the lock time and each button's bits),
+     `... --reset-on-lock` (how long back), `click-test 300 --left ADDR --keepalive reset --every 40 --reset-on-lock`.
+   - Measured on the laptop (2026-11-29, the user's left puck): the buttons are exactly as above (left 0x1, up 0x2,
+     right 0x4, down 0x8, "−" 0x100; several at once too). It sends the unlock challenge twice (+3.5 s and +20 s) and
+     **no lock frame at all**: about 50 s after connecting the presses simply stop while the battery (`19 10 64`) and
+     voltage text frames (`2A …` "Batt. Volt. 2836 mV") go on. So a lock cannot be answered: the RESET has to come before
+     it. With a RESET 40 s after each connection (35 s, waiting for a pause, capped at 40) it ran 150 s with 189 presses,
+     3 RESETs, back in 6.5 / 7.4 / 7.2 s each time, never locked.
+   - In the bridge: a second `ClickClient` (side Left, keep-alive RESET at `LeftClickKeepAliveSeconds` = 40, at most 5 s
+     more for a pause) only when `LeftClickAddress` is set; with the right puck alone nothing changes. While MyWhoosh is
+     not connected it is left alone; its keep-alive counts from the real connection, so a puck connected (and locked)
+     before MyWhoosh came gets its RESET at once. Buttons (`LeftClick`): in a menu the arrows move the frame and "−" goes
+     back; in a ride ← → steer or pick the junction tile (the letter-button handling under the names `Left` / `Right`,
+     built in 0x18 / 0x19), "−" is a step down like B; ↑ ↓ free. The setup wizard has a left Click box; `press
+     up|down|left|right|minus` tests it remotely.
+   - First ride with both (2026-11-29): the arrows walked worlds, routes, the pause menu, the ride summary and the
+     discard question; "−" stepped down; RESETs 7/7 and 8/8 (left back in 7.4–8.6 s, right 4.6–5.2 s). From it: while
+     the left Click is in use B no longer steps (the left "−" does, "+" stays on the right, B only switches ERG / SIM);
+     the hints show its arrows and "−" for back; the gear window shows "+" / "−" and a dot per puck; the menu legend says
+     when a puck reconnects; the pause menu keeps the gear window (the ride goes on); after the bridge presses MyWhoosh's
+     power button the hints and the gear window go at once (they stayed about 3 s and the gear window even came back for
+     a second); the pucks' device-info frames (0x2A, the left one's battery voltage every 5 s) no longer fill the log.
+   - 2026-12-01: "the left Click does not work" after MyWhoosh was started from the Click: the left puck had stayed
+     connected and locked for 44 h (no RESET while MyWhoosh was not connected; connected, it never sleeps; battery about
+     80 % → 43 %), and MyWhoosh connected to the bridge only 38 s after it started, so its menus had a locked puck until
+     the RESET right after that. Now its keep-alive runs while MyWhoosh runs (the process, looked at every 2 s), and 2 min
+     after MyWhoosh is gone the link is let go (`BleLink.Wanted`, `IClickDevice.ConnectWhen`) so the puck sleeps; with
+     MyWhoosh running again it is connected once a press wakes it.
+   - Not done: a use for ↑ ↓, the battery cost of a RESET every ~47 s.
+
+### Ride modes (2026-12-01)
+
+SIM | FLAT | ERG instead of the ERG / SIM switch (the user: FLAT in free ride too, as in workouts; all modes in
+workouts; then: not a fixed default but the mode chosen last for that MyWhoosh mode on that account). `RideSwitch`
+remembers the mode per `RideContext` (FreeRide, Workout, AfterWorkout) in the riding account's `RiderState.Modes`
+(`BridgeState.Modes` while no rider is known), swapped in when MyWhoosh shows another rider; the first time: ERG in a
+workout, SIM in free ride, FLAT after a workout; a ride before MyWhoosh sends anything uses free ride's, FLAT for a
+SIM without grades. B held 3 s goes SIM → FLAT → ERG → SIM and is remembered at once. Going into a workout, out of
+one, or the first command of a ride says the mode when it is not the first-time one ("workout: FLAT as last time"). SIM is
+there only while MyWhoosh sends grades: during its ERG workout it sends none, so there the switch is ERG ↔ FLAT and SIM
+is grey (switching ERG off in MyWhoosh gives grades: SIM can be chosen then). ERG outside a workout is the own power.
+The gear window's pill has three segments (white, blue, amber) and the countdown names the next mode. Ride CSV / status
+mode names: Sim, Flat, FlatInWorkout, FlatAfterWorkout, Erg, OwnErg, Idle, Resistance.
+
+### A second rider's evening (2026-12-01)
+
+A second rider (her own MyWhoosh profile, Gradient off: flat with gears) rode ~2 h with both Clicks. What went wrong:
+- Hold Y on the profile screen opened profile 1 although the frame was on profile 2; MyWhoosh was closed and started
+  again twice. Now hold Y there opens the framed profile.
+- On the OpenBikeControl question the bridge had opened by itself, her "+" came 0.25 s before the bridge's Yes and
+  chose No (no steering until later). Now the Click presses do nothing in menus while the auto setup presses
+  (`MenuNavigator.Busy`).
+- After the trainer dropped off Bluetooth for a minute, hold A in the pause menu ran the auto setup; Secondary Power
+  found two crank power meters (POWERCRANK L / R), the list was left open, and her "+" paired the first: from then
+  MyWhoosh took power and cadence from it (82–91 W on the screen while the trainer measured 101–106 W). Now the list is closed when several
+  devices fit.
+- Trying to fix that she pressed "Forget this device?" → Yes on the trainer tile twice: MyWhoosh dropped the bridge,
+  but kept its DirCon connection open and left the bridge out of its lists, so only a restart of the bridge let it be
+  paired again. Now a device screen without a power source while MyWhoosh has been connected 20 s or more closes the
+  connection (`AutoConnect.ForgotBridge`, `DirConServer.CloseClients`).
+- The device screen of a ride showed a second header (clean-up icon at 1811, the other icons 110 px left) after "back"
+  on a device list: unknown, so the Clicks steered there and nothing could be reached. Now known
+  (`MenuScreens.DevicesInRideCleanUp`, same name "devices (ride)").
+- The trainer's link dropped twice (18:33, about a minute; 18:55, about 40 s), both while the left Click (battery 6 %)
+  reconnected after a keep-alive RESET, once with three failed set-ups. Earlier days had such drops too, about one per
+  long ride, mostly with no Click event near them (2026-11-18, 19, 24, 26: none within 25 s; 11-28: after the right
+  Click's failed set-up). Not changed: the D500's link drops by itself now and then; a low left Click fails its
+  reconnects more often. Recovery (30–60 s of connect / disconnect on Windows) is the part worth a look with the trainer.
+
+### Gears: what the rides show, and the plan (2026-12-01)
+
+The user: "the steps seem too big, small gears are missing, and above 14 I hardly shifted". From the ride CSVs of
+2026-11-14 … 12-01 (rows with ≥ 40 rpm and ≥ 20 W in the gear modes: the user ~5.6 h, the second rider ~1.9 h):
+
+| | |
+|---|---|
+| Where the user rides | 71 % of the time on −2…1 %, mostly gears 11–12 (52 % of all time: ratio 2.22–2.40, ~91 rpm, 130–150 W) |
+| Climbs | 5–8 %: median gear 2, 57 % of the time in gears 1–2; 8–12 %: gear 1 82 % of the time at 70 rpm; 12 %+: always gear 1, 57 rpm (30 % of all gear-1 time below 70 rpm) |
+| The top | gears 15–24 (10 of 24): 3 % of the time; 18–24: 0.4 % |
+| Shifting | ~180 shifts an hour; half of the shift groups are 2+ steps at once, 135 of 4+ (up to 16): from the flat gear to the climbing one ~10 gears are crossed |
+| One step | at the same cadence +22 % / −14 % power (median of ~300 shifts) |
+| The second rider (Gradient off: flat) | gears 10–14 93 % of the time, 12–13 most |
+
+Why one step is so big: on the flat the power grows about as ratio^2.5 (air), so Zwift's 8–9 % steps in the middle
+are +22 % power; 6.9 % steps would still be ~+20 %, a ~10 % power step needs a 3.5–4 % ratio step. And the virtual
+speed follows the gear at once (no inertia of rider and bike): after a shift the same cadence asks for the new speed's
+power right away, while on a road the speed stays for a moment and the cadence changes instead.
+
+Candidate tables (75 kg, CdA ~0.4; "12 %" = the easiest gear at 12 % and 150 W, "top" = the hardest at 95 rpm):
+
+| Table | Gears | Steps | 12 % at 150 W | 15 % at 150 W | Top | In 0.75–3.03 (gears 1–15 now) |
+|---|---|---|---|---|---|---|
+| Zwift (now) | 24, 0.75–5.49 | 6–16 %, 16 % at the bottom | 62 rpm | 50 rpm | 66 km/h | 15 |
+| Climbing | 24, 0.50–3.50 | 8.8 % | 93 rpm | 75 rpm | 42 km/h | 17 (+5 below, 2 above) |
+| Fine | 30, 0.50–3.50 | 6.9 % | 93 rpm | 75 rpm | 42 km/h | 21 (+6 below, 3 above) |
+
+The plan:
+1. **Tables from three numbers**: easiest, hardest, how many (equal steps). Presets "Zwift" (as now), "Climbing",
+   "Fine", and "Custom" (the three numbers); `GearRatios` (a list) stays for anything else. Config `Gears` (preset
+   name) or `GearEasiest` / `GearHardest` / `GearCount`; applied without a restart.
+2. **A simple page**: "Gears" in the setup wizard and the tray menu. The presets as three choices, each with what it
+   means in riding terms, computed with the rider's weight: "a 12 % climb at 150 W: 93 rpm", "fastest at 95 rpm:
+   42 km/h", "one step: +20 % power on the flat". "Custom": easiest and hardest as sliders, steps fine / normal /
+   coarse, the same sentences updating. Optional: the gears as a strip, shaded where the rides were (from the CSVs).
+3. **Gears survive a change**: the remembered gear (per rider, and the start gear) is kept by ratio, the nearest one
+   in the new table (`state.json` gets the ratio next to the number).
+4. **Softer shifts** (to try on the bike): the resistance follows a shift over 1–2 s, as the speed of a real bike
+   would, instead of at once (`ShiftSmoothing`: 0 / 1 / 2 s); check in the CSV how the power moves after a shift.
+5. **More gears, the same presses**: holding "+" or "−" in a ride keeps stepping (every ~0.25 s), so a jump of
+   several gears is one hold. B held stays the mode switch; "+" held and the left "−" held are free now.
+6. Later, if needed: a table per MyWhoosh account (the second rider's range differs), the global one by default.
+
+Done (2026-12-01, the same evening), items 1–5:
+- `GearPreset` Zwift / Climbing / Fine / Custom, `GearTable.Even` (equal steps, rounded to 0.001), `CountFor`,
+  `Nearest` (on a log scale). `BridgeConfig.Gears`, `GearEasiest`, `GearHardest`, `GearCount`; `GearRatios` is filled
+  from them on load (`ApplyGears`) unless config.json has a list of its own (`OwnRatios`: anything but the Zwift table,
+  which is also the property's default). `StartGear` 0 = the gear nearest 2.40 (`FirstGear`).
+- The Gears window (`Setup/GearsPanel.cs`, `GearsForm.cs`: tray → Gears…, and on the wizard's "About you" page): the
+  four choices, each with `GearInfo.Describe` for the rider's weight (12 % at 150 W in gear 1, the top at 95 rpm, one
+  step on the flat), the custom one as easiest / hardest / steps fine 6 % · normal 9 % · coarse 12 %, a strip of the
+  gears (log scale, the start gear, the table in use now in grey), the start gear (kept by ratio when the table
+  changes), hold to repeat, smooth shifts. Save applies it to the running bridge at once (`ApplyGearTable`: the gear
+  nearest the ratio ridden). `gears-preview` draws it.
+- `state.json` keeps the gear's ratio next to its number (`BridgeState.GearRatio`, `RiderState.GearRatio`); an older
+  file's number is read as a gear of the Zwift table.
+- Hold "+" (right) or "−" (left) in a ride: after `GearRepeatDelayMs` 500 (half a second: the user is fine with it) a step every `GearRepeatMs` 250 (gear, own ERG
+  power or the workout's intensity, whatever the button does there), until let go, a menu, the puck dropping, nothing
+  more to change, or 40 steps.
+- `ShiftSmoothingS` (0 = off; the window's checkbox sets 1 s): the ratio ridden (`RatioNow`, `ShiftSmoother`) moves to
+  the gear's exponentially on a log scale, every 250 ms tick; the trainer's grade and the speed sent to MyWhoosh follow
+  it. Not yet ridden: to compare on the bike with it off.

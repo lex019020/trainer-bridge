@@ -42,6 +42,13 @@ abstract class BleLink : IAsyncDisposable
     protected virtual TimeSpan? ActivityTimeout => null;
     protected virtual DateTime LastActivityUtc => DateTime.UtcNow;
 
+    /// <summary>
+    /// False: the device is not needed now. The link is let go (the device can fall asleep) and not made again until
+    /// this says true; then the bridge waits for the device to advertise (a press wakes a Click).
+    /// </summary>
+    protected virtual bool Wanted => true;
+    const string NotNeeded = "not needed now";
+
     /// <summary>Sets up services, subscriptions and handshakes on a freshly connected device. False = try again later.</summary>
     protected abstract Task<bool> SetupAsync(BluetoothLEDevice dev, CancellationToken ct);
 
@@ -131,12 +138,18 @@ abstract class BleLink : IAsyncDisposable
         {
             try
             {
-                if (_waitForAdvertisement) await WaitAvailableAsync(ct);
+                if (!Wanted)
+                {
+                    Log.Info($"{Label}: {NotNeeded}, left alone (it can sleep)");
+                    while (!Wanted) await Task.Delay(1000, ct);
+                    Log.Info($"{Label}: needed again");
+                }
+                if (_waitForAdvertisement && !await WaitAvailableAsync(ct)) continue;
                 if (await ConnectOnceAsync(ct))
                 {
                     delay = TimeSpan.FromSeconds(1);
                     var reason = await WaitLostAsync(ct);
-                    Log.Warn($"{Label}: link lost ({reason}), reconnecting");
+                    if (reason != NotNeeded) Log.Warn($"{Label}: link lost ({reason}), reconnecting");
                 }
                 else if (_waitForAdvertisement) delay = TimeSpan.FromMilliseconds(300); // retry while it still advertises
             }
@@ -153,18 +166,20 @@ abstract class BleLink : IAsyncDisposable
     /// (a connection Windows completed after the bridge gave up on it, or one another app such as MyWhoosh holds);
     /// Windows lets several apps share it, so the bridge then attaches to that connection instead of waiting forever.
     /// </summary>
-    async Task WaitAvailableAsync(CancellationToken ct)
+    /// <returns>False when the device stopped being needed meanwhile.</returns>
+    async Task<bool> WaitAvailableAsync(CancellationToken ct)
     {
         bool announce = true;
         while (true)
         {
-            if (await AdvertisementHub.WaitSeenAsync(_address, Label, TimeSpan.FromSeconds(5), announce, ct)) return;
+            if (await AdvertisementHub.WaitSeenAsync(_address, Label, TimeSpan.FromSeconds(5), announce, ct)) return true;
+            if (!Wanted) return false;
             announce = false;
             using var probe = await BluetoothLEDevice.FromBluetoothAddressAsync(_address).AsTask(ct);
             if (probe?.ConnectionStatus == BluetoothConnectionStatus.Connected)
             {
                 Log.Warn($"{Label}: connected at the system level without the bridge (left-over connection or another app), attaching");
-                return;
+                return true;
             }
         }
     }
@@ -176,6 +191,7 @@ abstract class BleLink : IAsyncDisposable
             var done = await Task.WhenAny(_lost.Task, Task.Delay(2000, ct));
             ct.ThrowIfCancellationRequested();
             if (done == _lost.Task) return await _lost.Task;
+            if (!Wanted) return NotNeeded;
             if (ActivityTimeout is { } t && DateTime.UtcNow - LastActivityUtc > t) return $"no data for {t.TotalSeconds:0} s";
         }
     }

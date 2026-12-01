@@ -1,6 +1,7 @@
 using TrainerBridge.Core;
 using TrainerBridge.Core.Platform;
 using TrainerBridge.Platform;
+using TrainerBridge.Setup;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge;
@@ -8,16 +9,28 @@ namespace TrainerBridge;
 /// <summary>The bridge as a tray app with the gear overlay.</summary>
 static class BridgeApp
 {
+    const string MutexName = @"Local\TrainerBridge";
+
+    /// <summary>"run [--wait]": --wait (a restart) waits up to 20 s for the bridge that is still closing.</summary>
     public static int Run(string[] args)
     {
         Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "bridge", console: false);
         ApplicationConfiguration.Initialize();
-        using var mutex = new Mutex(true, @"Local\TrainerBridge", out bool first);
+        using var mutex = new Mutex(false, MutexName);
+        bool first;
+        try { first = mutex.WaitOne(args.Contains("--wait") ? TimeSpan.FromSeconds(20) : TimeSpan.Zero); }
+        catch (AbandonedMutexException) { first = true; }
         if (!first)
         {
             MessageBox.Show("Trainer Bridge is already running.", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
+        try { return RunOwned(); }
+        finally { mutex.ReleaseMutex(); }
+    }
+
+    static int RunOwned()
+    {
         while (OtherApps.Running() is { } other)
         {
             var r = MessageBox.Show($"Close {other}: it holds the Click and the trainer.\nThen press Retry.", "Trainer Bridge",
@@ -35,17 +48,13 @@ static class BridgeApp
         Log.Info($"TrainerBridge {Program.Version} starting; config {BridgeConfig.DefaultPath}");
         if (string.IsNullOrWhiteSpace(cfg.TrainerAddress))
         {
-            Log.Warn("no TrainerAddress in config.json");
-            MessageBox.Show(
-                "The trainer's Bluetooth address is not set.\n\n" +
-                "1. Wake the trainer (turn the pedals) and press a button on the Click.\n" +
-                "2. In a terminal: TrainerBridge.exe scan 15 lists FTMS trainers and Zwift Clicks.\n" +
-                $"3. Put the addresses into {BridgeConfig.DefaultPath}, for example:\n" +
-                "   { \"TrainerAddress\": \"F8:E4:E9:00:00:00\", \"ClickAddress\": \"CC:0A:DF:00:00:00\" }",
-                "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return 1;
+            // the first start: the setup wizard, then the bridge with what it saved
+            Log.Info("no TrainerAddress in config.json: setup");
+            if (!SetupForm.Run(cfg, running: false)) return 1;
+            cfg = BridgeConfig.Load();
+            if (string.IsNullOrWhiteSpace(cfg.TrainerAddress)) return 1;
         }
-        Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
+        Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.FirstGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
         var platform = new WindowsPlatform(parkPointer: cfg.HidePointer, myWhooshLaunch: cfg.MyWhooshLaunch);
         var engine = new BridgeEngine(cfg, platform);
@@ -60,6 +69,34 @@ static class BridgeApp
         // Release the trainer before the process ends (off the UI thread: the engine's awaits must not need it).
         try { Task.Run(async () => await engine.DisposeAsync()).Wait(TimeSpan.FromSeconds(8)); }
         catch (Exception ex) { Log.Error("shutdown", ex); }
+        return 0;
+    }
+
+    /// <summary>
+    /// "setup" from a shortcut or a terminal: the wizard on its own; then the bridge is (re)started so the settings
+    /// take effect.
+    /// </summary>
+    public static int Setup()
+    {
+        Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "cli", console: false);
+        ApplicationConfiguration.Initialize();
+        BridgeConfig cfg;
+        try { cfg = BridgeConfig.Load(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Error in config.json: {ex.Message}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        bool running = Mutex.TryOpenExisting(MutexName, out var other);
+        other?.Dispose();
+        if (!SetupForm.Run(cfg, running)) return 1;
+        if (running)
+        {
+            if (MessageBox.Show("Restart Trainer Bridge now so the new settings take effect?", "Trainer Bridge",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 0;
+            ControlClient.Send("shutdown");
+        }
+        System.Diagnostics.Process.Start(Environment.ProcessPath!, "run --wait")?.Dispose();
         return 0;
     }
 }
@@ -83,6 +120,8 @@ sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("Gear +", null, (_, _) => _engine.Shift("up"));
         menu.Items.Add("Gear −", null, (_, _) => _engine.Shift("down"));
+        menu.Items.Add("Gears…", null, (_, _) => { if (Setup.GearsForm.Run(_cfg)) _engine.ApplyGearTable(); });
+        menu.Items.Add("Setup…", null, (_, _) => OpenSetup());
         menu.Items.Add("Open log", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit (release the trainer)", null, (_, _) => ExitThread());
@@ -97,12 +136,19 @@ sealed class TrayContext : ApplicationContext
         {
             var switchColor = cfg.ClickButtonColors.TryGetValue("B", out var b) ? ScreenHints.ParseColor(b) : Color.FromArgb(160, 164, 170);
             var upColor = cfg.ClickButtonColors.TryGetValue("+", out var plus) ? ScreenHints.ParseColor(plus) : Color.FromArgb(160, 164, 170);
-            _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner, switchColor, upColor);
+            var minusColor = cfg.ClickButtonColors.TryGetValue("−", out var minus) ? ScreenHints.ParseColor(minus) : upColor;
+            _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner, switchColor, upColor, minusColor);
             UpdateOverlayVisibility();
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
         }
-        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer) _hints = new ScreenHints(cfg, platform.Screen);
+        if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer)
+            _hints = new ScreenHints(cfg, platform.Screen) { LeftInUse = () => engine.LeftInUse, Notices = engine.ClickNotices };
+        // the hints follow the pucks: drawn again when one starts or ends reconnecting, or the left Click comes into use
+        _tick.Tick += (_, _) => Tick();
+        _tick.Start();
+        // the bridge pressed MyWhoosh's power button: everything goes at once (MyWhoosh takes a few seconds to go)
+        engine.Menus.MyWhooshClosing += () => _ui.Post(_ => StartClosing(), null);
         // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
         if (engine.Launch is { } launch) launch.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
         // a button held for an action: the ring around its badge fills (the ERG / SIM switch in the gear window)
@@ -115,8 +161,9 @@ sealed class TrayContext : ApplicationContext
         engine.Watcher.Changed += st => _ui.Post(_ =>
         {
             _hints?.Show(st);
-            // hide at once in a menu; show again only after 1.5 s without one (screens are not recognised mid-animation)
-            if (cfg.MenuNavigation && st.InMenu) _lastMenuUtc = DateTime.UtcNow;
+            // hide at once in a menu; show again only after 1.5 s without one (screens are not recognised mid-animation).
+            // The pause menu is still the ride (MyWhoosh rides on behind it): the gear window stays there.
+            if (cfg.MenuNavigation && st.InMenu && st.Menu?.Screen != Core.Menus.MenuScreens.Paused) _lastMenuUtc = DateTime.UtcNow;
             bool inMenu = DateTime.UtcNow - _lastMenuUtc < TimeSpan.FromSeconds(1.5);
             if (inMenu != _inMenu) { _inMenu = inMenu; UpdateOverlayVisibility(checkProcess: false); }
         }, null);
@@ -126,6 +173,38 @@ sealed class TrayContext : ApplicationContext
     readonly ScreenHints? _hints;
     bool _inMenu, _myWhooshRunning;
     DateTime _lastMenuUtc = DateTime.MinValue;
+    readonly System.Windows.Forms.Timer _tick = new() { Interval = 400 };
+    string _pucks = "";
+    /// <summary>Until when MyWhoosh is taken to be closing (the bridge pressed its power button): nothing of the bridge shows.</summary>
+    DateTime _closingUntil;
+    DateTime _closingChecked;
+
+    bool Closing => DateTime.UtcNow < _closingUntil;
+
+    void StartClosing()
+    {
+        _closingUntil = DateTime.UtcNow.AddSeconds(20);
+        Log.Info("MyWhoosh is closing: hints and gear window hidden");
+        _hints?.Suppress(true);
+        UpdateOverlayVisibility(checkProcess: false);
+    }
+
+    void Tick()
+    {
+        var key = $"{_engine.LeftInUse}|{string.Join("|", _engine.ClickNotices())}";
+        if (key != _pucks) { _pucks = key; _hints?.Refresh(); }
+        // closing: over once MyWhoosh is gone (or after 20 s, if it did not close)
+        if (_closingUntil != default && DateTime.UtcNow - _closingChecked > TimeSpan.FromSeconds(1))
+        {
+            _closingChecked = DateTime.UtcNow;
+            if (!Closing || !OtherApps.MyWhooshRunning())
+            {
+                _closingUntil = default;
+                _hints?.Suppress(false);
+                UpdateOverlayVisibility();
+            }
+        }
+    }
 
     /// <summary>
     /// The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise,
@@ -136,8 +215,8 @@ sealed class TrayContext : ApplicationContext
         if (_overlay is null || _overlay.IsDisposed) return;
         if (checkProcess) _myWhooshRunning = OtherApps.MyWhooshRunning();
         bool app = !_cfg.OverlayOnlyWithMyWhoosh || _engine.AppConnected || _myWhooshRunning;
-        bool show = app && !_inMenu;
-        string why = !app ? "MyWhoosh is not running" : _inMenu ? "MyWhoosh menu" : "MyWhoosh is running";
+        bool show = app && !_inMenu && !Closing;
+        string why = !app ? "MyWhoosh is not running" : Closing ? "MyWhoosh is closing" : _inMenu ? "MyWhoosh menu" : "MyWhoosh is running";
         if (show && !_overlay.Visible) { _overlay.Show(); Log.Info($"overlay shown ({why})"); }
         else if (!show && _overlay.Visible) { _overlay.Hide(); Log.Info($"overlay hidden ({why})"); }
     }
@@ -145,6 +224,25 @@ sealed class TrayContext : ApplicationContext
     void SystemEvents_SessionEnding()
     {
         Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => { Log.Info("Windows session ending"); ExitThread(); };
+    }
+
+    bool _setupOpen;
+
+    /// <summary>The setup wizard from the tray; new settings need a restart (the devices are connected at start).</summary>
+    void OpenSetup()
+    {
+        if (_setupOpen) return;
+        _setupOpen = true;
+        try
+        {
+            if (!SetupForm.Run(_cfg, running: true)) return;
+            if (MessageBox.Show("Restart Trainer Bridge now so the new settings take effect?", "Trainer Bridge",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Log.Info("restarting after setup");
+            System.Diagnostics.Process.Start(Environment.ProcessPath!, "run --wait")?.Dispose();
+            ExitThread();
+        }
+        finally { _setupOpen = false; }
     }
 
     static void OpenLog()
@@ -171,8 +269,8 @@ sealed class TrayContext : ApplicationContext
                 if (!Enum.TryParse<TurnDirection>(parts[1], ignoreCase: true, out var dir)) return "usage: junction [left|straight|right]";
                 return _engine.Junctions.Choose(dir).Result;
             case "press":
-                // act as a Click button (testing menus and junctions remotely): press +|b|a|y|z [hold ms]
-                if (parts.Length < 2) return "usage: press +|b|a|y|z [ms]";
+                // act as a Click button (testing menus and junctions remotely): press +|b|a|y|z|up|down|left|right|minus [hold ms]
+                if (parts.Length < 2) return "usage: press +|b|a|y|z|up|down|left|right|minus [ms]";
                 return _engine.PressButton(parts[1], parts.Length > 2 && int.TryParse(parts[2], out var hold) ? hold : 120);
             case "menu":
                 return _engine.Menus.Describe();
@@ -208,7 +306,7 @@ sealed class TrayContext : ApplicationContext
             case "shot":
                 try { return _platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
                 catch (Exception ex) { return "screenshot failed: " + ex.Message; }
-            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z [ms] | menu";
+            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z|up|down|left|right|minus [ms] | menu";
         }
     }
 
@@ -251,7 +349,7 @@ sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _visibility.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
+        if (disposing) { _visibility.Dispose(); _tick.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
         base.Dispose(disposing);
     }
 }

@@ -11,8 +11,8 @@ public interface IPlatform
 {
     /// <summary>The FTMS trainer. <paramref name="address"/> is what the user put into config.json (may be empty).</summary>
     ITrainerDevice CreateTrainer(string address);
-    /// <summary>The right Zwift Click v2; empty address = no Click (the link never connects).</summary>
-    IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds);
+    /// <summary>A Zwift Click v2 puck (the right one unless <paramref name="side"/> says left); empty address = no Click.</summary>
+    IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, ClickSide side = ClickSide.Right);
     /// <summary>A Cycling Power meter on the bike.</summary>
     IPowerMeterDevice CreatePowerMeter(string address);
     /// <summary>Bonjour/mDNS registration of the DirCon and OpenBikeControl services.</summary>
@@ -62,8 +62,9 @@ public interface ITrainerDevice : IDeviceLink
 }
 
 /// <summary>
-/// Right Zwift Click v2: handshake, button edges, battery (0x19 notifications), keep-alive RESET while
-/// <see cref="KeepAwakeWhen"/> says so (see ZwiftClick and docs/macos.md for the protocol and its quirks).
+/// A Zwift Click v2 puck: handshake, button edges, battery (0x19 notifications), keep-alive RESET while
+/// <see cref="KeepAwakeWhen"/> says so (see ZwiftClick and docs/macos.md for the protocol and its quirks). The left
+/// puck needs its RESET before it locks, about 50 s after connecting.
 /// </summary>
 public interface IClickDevice : IDeviceLink
 {
@@ -77,6 +78,8 @@ public interface IClickDevice : IDeviceLink
     string BatterySource { get; }
     DateTime BatteryUtc { get; }
     Func<bool> KeepAwakeWhen { get; set; }
+    /// <summary>False: the puck is let go so that it can fall asleep; true: it is connected whenever it advertises.</summary>
+    Func<bool> ConnectWhen { get; set; }
     /// <summary>Buttons that went down (rising edges only).</summary>
     event Action<ClickButtons>? Pressed;
     event Action<ClickButtons>? Released;

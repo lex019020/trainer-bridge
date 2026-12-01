@@ -21,7 +21,7 @@ public class GearsTests
     public void StartGearOnTheFlatIsAnEasyRide()
     {
         var m = new GearPowerModel(Cfg);
-        double p = m.RawPower(90, Cfg.GearRatios[Cfg.StartGear - 1], SimParams.Flat);
+        double p = m.RawPower(90, Cfg.GearRatios[Cfg.FirstGear - 1], SimParams.Flat);
         Assert.InRange(p, 90, 200); // gear 12 at 90 rpm is about 27 km/h
     }
 
@@ -129,5 +129,89 @@ public class TrainerSimGearsTests
         Assert.InRange(TrainerPower(v, g12), 110, 180);  // about 28 km/h virtual
         Assert.InRange(TrainerPower(v, g16), 260, 380);  // about 37 km/h virtual
         Assert.Equal(TrainerSimGears.SentCw, g12.CwKgPerM);
+    }
+
+    [Fact]
+    public void TablesAreMadeFromThreeNumbersAndThePresets()
+    {
+        var even = GearTable.Even(0.5, 3.5, 24);
+        Assert.Equal(24, even.Length);
+        Assert.Equal(0.5, even[0]);
+        Assert.Equal(3.5, even[^1]);
+        Assert.InRange(GearTable.StepPercent(even), 8.7, 8.9);               // equal steps of 8.8 %
+        for (int i = 1; i < even.Length; i++) Assert.InRange(even[i] / even[i - 1], 1.086, 1.090);
+        Assert.Same(GearTable.Default, GearTable.For(GearPreset.Zwift, 1, 2, 3));
+        Assert.Equal(30, GearTable.For(GearPreset.Fine, 0, 0, 0).Length);
+        Assert.Equal(GearTable.Even(0.6, 4, 20), GearTable.For(GearPreset.Custom, 0.6, 4, 20));
+        Assert.Equal(24, GearTable.CountFor(0.5, 3.5, 8.8));
+        Assert.Equal(30, GearTable.CountFor(0.5, 3.5, 6.9));
+        // out of range numbers are held in
+        var odd = GearTable.Even(0.01, 0.02, 500);
+        Assert.Equal(60, odd.Length);
+        Assert.True(odd[0] >= GearTable.MinRatio && odd[^1] > odd[0]);
+    }
+
+    [Fact]
+    public void TheGearNearestARatioIsFoundOnALogScale()
+    {
+        Assert.Equal(12, GearTable.Nearest(GearTable.Default, 2.40));
+        Assert.Equal(1, GearTable.Nearest(GearTable.Default, 0.3));
+        Assert.Equal(24, GearTable.Nearest(GearTable.Default, 9));
+        var climbing = GearTable.For(GearPreset.Climbing, 0, 0, 0);
+        Assert.Equal(20, GearTable.Nearest(climbing, 2.40));                  // 2.50: the flat gear there
+        // a table change keeps the ratio ridden
+        var box = new GearBox(GearTable.Default, 12);
+        box.Replace(climbing);
+        Assert.Equal(24, box.Count);
+        Assert.Equal(20, box.Gear);
+        box.Replace(GearTable.Default);
+        Assert.Equal(12, box.Gear);
+    }
+
+    [Fact]
+    public void TheConfigFillsTheRatiosFromTheGearsUnlessItHasItsOwnList()
+    {
+        var cfg = new BridgeConfig { Gears = GearPreset.Climbing };
+        cfg.Validate();
+        Assert.False(cfg.OwnRatios);
+        Assert.Equal(GearTable.For(GearPreset.Climbing, 0, 0, 0), cfg.GearRatios);
+        Assert.Equal(0, cfg.StartGear);
+        Assert.Equal(20, cfg.FirstGear);                                       // nearest 2.40 when no start gear is set
+        cfg.Gears = GearPreset.Zwift;
+        cfg.ApplyGears();
+        Assert.Equal(12, cfg.FirstGear);
+
+        var own = new BridgeConfig { Gears = GearPreset.Climbing, GearRatios = [1.0, 2.0, 3.0], StartGear = 9 };
+        own.Validate();
+        Assert.True(own.OwnRatios);
+        Assert.Equal([1.0, 2.0, 3.0], own.GearRatios);
+        Assert.Equal(3, own.StartGear);                                        // held in the list
+    }
+
+    [Fact]
+    public void WhatATableMeansIsWorkedOutForTheRider()
+    {
+        var cfg = new BridgeConfig();
+        // the user's rides: gear 1 (0.75) on 12 % at ~150 W gave ~57-62 rpm; 0.50 gives ~93
+        Assert.InRange(GearInfo.ClimbRpm(0.75, 12, 150, 75, cfg), 58, 66);
+        Assert.InRange(GearInfo.ClimbRpm(0.50, 12, 150, 75, cfg), 88, 99);
+        Assert.InRange(GearInfo.SpeedKmh(3.5, 95, cfg), 40, 44);
+        Assert.InRange(GearInfo.FlatStepPercent(GearTable.Default, 75, cfg), 18, 30);   // the logs: +22 % a step
+        Assert.True(GearInfo.FlatStepPercent(GearTable.For(GearPreset.Fine, 0, 0, 0), 75, cfg) < GearInfo.FlatStepPercent(GearTable.Default, 75, cfg));
+        Assert.Contains("24 gears 0.50–3.50", GearInfo.Describe(GearTable.For(GearPreset.Climbing, 0, 0, 0), 75, cfg));
+    }
+
+    [Fact]
+    public void ASmoothShiftSettlesInAboutTwoTimeConstants()
+    {
+        var s = new ShiftSmoother();
+        Assert.Equal(2.40, s.Advance(2.40, 0.25, 1));                         // the first value: at once
+        double after = s.Advance(2.61, 0.25, 1);
+        Assert.InRange(after, 2.43, 2.46);                                     // a quarter of a second: ~22 % of the way
+        for (int i = 0; i < 7; i++) s.Advance(2.61, 0.25, 1);
+        Assert.InRange(s.Now, 2.57, 2.61);                                     // 2 s: ~86 %
+        for (int i = 0; i < 20; i++) s.Advance(2.61, 0.25, 1);
+        Assert.Equal(2.61, s.Now);                                             // there (snapped)
+        Assert.Equal(2.82, s.Advance(2.82, 0.25, 0));                          // off: at once
     }
 }

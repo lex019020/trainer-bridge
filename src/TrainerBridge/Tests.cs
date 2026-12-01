@@ -70,10 +70,16 @@ static class Tests
         return 0;
     }
 
-    /// <summary>click-test N [--keepalive none|handshake|battery|get] [--every S]: log presses and connection events.</summary>
+    /// <summary>
+    /// click-test N [--keepalive none|handshake|battery|get|reset] [--every S] [--left ADDRESS] [--reset-on-lock] [--frames]
+    /// [--send HEX,...]: log presses and connection events. --left: the left puck at that address (the bridge may keep
+    /// running: it holds only the right one); --reset-on-lock answers its lock with a RESET at once; --frames logs every
+    /// frame in words with the time since the puck connected.
+    /// </summary>
     public static async Task<int> ClickTest(string[] a)
     {
-        if (ControlClient.IsBridgeRunning()) { Console.WriteLine("The bridge is running; stop it first (TrainerBridge shutdown)."); return 2; }
+        string? left = Option(a, "--left");
+        if (left is null && ControlClient.IsBridgeRunning()) { Console.WriteLine("The bridge is running; stop it first (TrainerBridge shutdown)."); return 2; }
         if (OtherApps.Running() is { } other) { Console.WriteLine($"Close {other} first: the Click accepts one connection."); return 2; }
         var cfg = BridgeConfig.Load();
         int seconds = Arg(a, 0, 60);
@@ -90,15 +96,22 @@ static class Tests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         Console.CancelKeyPress += (_, ev) => { ev.Cancel = true; cts.Cancel(); };
         AdvertisementHub.Verbose = true;
-        await using var click = new ClickClient(cfg.ClickAddress, ka, every, verbose: true);
+        var side = left is null ? ClickSide.Right : ClickSide.Left;
+        await using var click = new ClickClient(left ?? cfg.ClickAddress, ka, every, verbose: true, side)
+        {
+            ResetOnLock = a.Contains("--reset-on-lock"),
+            LogFrames = a.Contains("--frames"),
+        };
         if (Option(a, "--send") is { } send)
             foreach (var hex in send.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 click.SendAfterHandshake.Add(Convert.FromHexString(hex.Replace("-", "")));
         var start = DateTime.UtcNow;
         click.Pressed += b => Log.Info($">>> PRESSED {b} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
         click.ReadyChanged += r => Log.Info($"click ready: {r} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
-        Log.Info($"click-test {seconds} s, keep-alive {ka} every {every} s; press + and B on the right Click");
+        Log.Info($"click-test {seconds} s, {side} puck, keep-alive {ka} every {every} s{(click.ResetOnLock ? ", RESET on a lock" : "")}; " +
+            (side == ClickSide.Left ? "press the arrows and − on the left Click" : "press + and B on the right Click"));
         try { await click.RunAsync(cts.Token); } catch (OperationCanceledException) { }
+        Log.Info($"click-test done: locks {click.Locks}, RESETs sent {click.ResetsSent}, came back {click.ResetsRecovered}");
         return 0;
     }
 
@@ -207,18 +220,21 @@ static class Tests
         var ours = new Dictionary<ulong, string>();
         foreach (var (address, tag) in new[] { (cfg.TrainerAddress, "trainer"), (cfg.ClickAddress, "click"), (cfg.PowerMeterAddress, "meter") })
             if (BleUtil.ParseAddress(address) is var v && v != 0) ours[v] = tag;
-        var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count, string kind)>();
+        var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count, string kind, string md)>();
         var w = new Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher
         {
             ScanningMode = Windows.Devices.Bluetooth.Advertisement.BluetoothLEScanningMode.Active,
         };
         w.Received += (_, e) =>
         {
-            string kind = Kind(e.Advertisement);
+            string kind = Core.Setup.DeviceScan.Describe(Setup.DeviceScanner.Kind(e.Advertisement));
+            // manufacturer data (company : bytes): a Zwift puck is company 094A, so it shows even when the first byte
+            // is one the classifier does not know
+            string md = string.Join(" ", e.Advertisement.ManufacturerData.Select(m => $"{m.CompanyId:X4}:{Log.Hex(BleUtil.ToArray(m.Data))}"));
             seen.AddOrUpdate(e.BluetoothAddress,
-                _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1, kind),
+                _ => (e.Advertisement.LocalName, e.RawSignalStrengthInDBm, 1, kind, md),
                 (_, old) => (string.IsNullOrEmpty(old.name) ? e.Advertisement.LocalName : old.name, e.RawSignalStrengthInDBm, old.count + 1,
-                             old.kind.Length > 0 ? old.kind : kind));
+                             old.kind.Length > 0 ? old.kind : kind, string.IsNullOrEmpty(old.md) ? md : old.md));
         };
         Console.WriteLine($"Scanning {seconds} s: wake the trainer (pedal) and press a button on the Click...");
         w.Start();
@@ -226,7 +242,7 @@ static class Tests
         w.Stop();
         Log.Info($"{seen.Count} devices advertised in {seconds} s:");
         foreach (var (addr, v) in seen.OrderByDescending(x => x.Value.kind.Length > 0).ThenByDescending(x => x.Value.rssi))
-            Log.Info($"  {Format(addr)} {(ours.TryGetValue(addr, out var tag) ? $"[{tag}] " : "")}{(v.kind.Length > 0 ? $"<{v.kind}> " : "")}'{v.name}' rssi {v.rssi} x{v.count}");
+            Log.Info($"  {Format(addr)} {(ours.TryGetValue(addr, out var tag) ? $"[{tag}] " : "")}{(v.kind.Length > 0 ? $"<{v.kind}> " : "")}'{v.name}' rssi {v.rssi} x{v.count}{(v.md.Length > 0 ? $" md [{v.md}]" : "")}");
         foreach (var (addr, tag) in ours)
         {
             using var d = await Windows.Devices.Bluetooth.BluetoothLEDevice.FromBluetoothAddressAsync(addr);
@@ -244,28 +260,6 @@ static class Tests
         return 0;
 
         static string Format(ulong addr) => string.Join(":", Enumerable.Range(0, 6).Select(i => ((addr >> (8 * (5 - i))) & 0xFF).ToString("X2")));
-    }
-
-    /// <summary>What an advertisement looks like: FTMS trainer, power meter or a Zwift controller (manufacturer 0x094A).</summary>
-    static string Kind(Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisement ad)
-    {
-        foreach (var m in ad.ManufacturerData)
-        {
-            if (m.CompanyId != 0x094A || m.Data.Length < 1) continue;
-            var bytes = BleUtil.ToArray(m.Data);
-            return bytes[0] switch
-            {
-                0x0A => "Zwift Click v2 right",
-                0x0B => "Zwift Click v2 left",
-                0x09 => "Zwift Click",
-                0x02 or 0x03 => "Zwift Play",
-                0x07 or 0x08 => "Zwift Ride",
-                _ => $"Zwift 0x{bytes[0]:X2}",
-            };
-        }
-        if (ad.ServiceUuids.Contains(Uuids.Short(0x1826))) return "FTMS trainer";
-        if (ad.ServiceUuids.Contains(Uuids.Short(0x1818))) return "power meter";
-        return "";
     }
 
     static string? Option(string[] a, string name) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }

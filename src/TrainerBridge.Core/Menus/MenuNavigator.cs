@@ -168,6 +168,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     public event Action<MenuState?>? Changed;
     /// <summary>After a click into MyWhoosh: the screen is about to change (look again soon).</summary>
     public event Action? Clicked;
+    /// <summary>The bridge just pressed MyWhoosh's power button (it closes at once): the hints and the gear window go away.</summary>
+    public event Action? MyWhooshClosing;
     /// <summary>A held button asked for a bridge command (<see cref="MenuTarget.Command"/>), raised outside the lock.</summary>
     public event Action<string>? CommandRequested;
     string? _command;
@@ -224,7 +226,11 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                         _selected[s.Name] = near.Name;
                     }
                 }
-                state = new MenuState(s, targets, targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1), _pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
+                int at = targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1);
+                // choosing a profile: holding Y opens the framed one (the hints show it there too; see HandleTargets)
+                if (s.Name == MenuScreens.SelectProfile.Name && targets.Count > 0 && targets[at].Name.StartsWith("profile "))
+                    s = s with { Main = targets[at] };
+                state = new MenuState(s, targets, at, _pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
             }
             Last = state;
             _lastUtc = DateTime.UtcNow;
@@ -261,6 +267,24 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         && Math.Abs(a.X + a.W - b.X - b.W) <= SteadyPx && Math.Abs(a.Y + a.H - b.Y - b.H) <= SteadyPx;
 
     /// <summary>Does what <paramref name="key"/> means on the current screen; returns what happened, for the log.</summary>
+    volatile string? _busyWho;
+
+    /// <summary>
+    /// The bridge presses through MyWhoosh by itself (the auto setup: icon → Yes, tile → Pair): until the result is
+    /// disposed the Click presses in menus are not done, so that none answers its question first (2026-12-01: "+" chose
+    /// No in the OpenBikeControl question a quarter of a second before the bridge's Yes).
+    /// </summary>
+    public IDisposable Busy(string who)
+    {
+        _busyWho = who;
+        return new BusyScope(this);
+    }
+
+    sealed class BusyScope(MenuNavigator nav) : IDisposable
+    {
+        public void Dispose() => nav._busyWho = null;
+    }
+
     public string Handle(MenuKey key)
     {
         string result;
@@ -274,6 +298,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 ? Last : Recognize();
             if (s is null || !s.Screen.IsMenu) return "not in a menu";
             if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
+            if (_busyWho is { } busy) return $"not done: the {busy} is pressing";
             _clicks = 0;
             _command = null;
             _via = null;
@@ -516,6 +541,10 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 return Click(s, shortcut);
             default:
                 _pending = null;
+                // choosing a profile: the framed one (Y held opened the first profile while the frame was on the second,
+                // and MyWhoosh was closed and started again twice, 2026-12-01)
+                if (s.Screen.Name == MenuScreens.SelectProfile.Name && s.Current is { } framed && framed.Name.StartsWith("profile "))
+                    return Click(s, framed);
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
         }
     }
@@ -631,6 +660,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         Pressed(s.Screen.Name, a);
         _clicks++;
         _via = t.Name;
+        if (t.Name == "close MyWhoosh") MyWhooshClosing?.Invoke();
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
     }
 

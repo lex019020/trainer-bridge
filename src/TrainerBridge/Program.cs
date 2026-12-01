@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using TrainerBridge.Core;
+using TrainerBridge.Setup;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge;
@@ -16,6 +17,7 @@ static class Program
         var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "run";
         var rest = args.Skip(1).ToArray();
         if (cmd is "run") return BridgeApp.Run(rest);
+        if (cmd is "setup") return BridgeApp.Setup();
 
         AttachConsoleIfNeeded();
         Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "cli", console: true);
@@ -26,6 +28,10 @@ static class Program
                 "--version" or "version" => Print($"TrainerBridge {Version}"),
                 "overlay-test" => OverlayTest(rest),
                 "frames-preview" => FramePreview.Run(rest),
+                "setup-preview" => SetupPreview(rest),
+                "gears-preview" => GearsPreview(rest),
+                "set" => SetConfig(rest),
+                "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
                 "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
@@ -60,11 +66,16 @@ static class Program
 
     const string Usage = """
         TrainerBridge [run]                 bridge with overlay (default)
+        TrainerBridge setup                 setup wizard (checks, trainer and Click, rider, MyWhoosh)
+        TrainerBridge setup-checks          what this computer needs, as text
+        TrainerBridge set KEY VALUE         write one setting into config.json (the rest stays; restart to apply)
+        TrainerBridge scan N                list Bluetooth trainers and Zwift controllers for N seconds
         TrainerBridge trainer-test info     read trainer features (read-only)
         TrainerBridge trainer-test watch N  print trainer data for N seconds (no commands)
         TrainerBridge trainer-test power W N --yes   hold W watts for N seconds, then release
         TrainerBridge trainer-test sim G N --yes     flat simulation with grade G % for N seconds
-        TrainerBridge click-test N [--keepalive none|handshake|battery|get] [--every S]
+        TrainerBridge click-test N [--keepalive none|handshake|battery|get|reset] [--every S]
+                                  [--left ADDRESS] [--reset-on-lock] [--frames]   (the left puck: lock experiments)
         TrainerBridge meter-test N          print power meter data for N seconds
         TrainerBridge overlay-test N        show the overlay with sample data
         TrainerBridge status | shutdown | gear up|down|N   talk to the running bridge
@@ -110,8 +121,19 @@ static class Program
                 new HoldProgress("B", HoldStage.Fired, now.AddMilliseconds(-3150), 3000, "ERG / SIM")),
             (new OverlayState(12, 24, "ERG", "own ERG  now 183 W", LinkDot.On, LinkDot.Reconnecting, LinkDot.On, null, true, "185", "W"), null),
             (new OverlayState(12, 24, "—", "trainer free", LinkDot.On, LinkDot.On, LinkDot.Off, "waiting for MyWhoosh", false), null),
+            // both Clicks: "−" steps down, a dot per puck (the left one reconnecting after its RESET)
+            (new OverlayState(11, 24, "SIM", "1.5 %  145 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
+                LeftClick: LinkDot.Reconnecting, DownLetter: "−"), null),
+            // FLAT in free ride, and in a workout (no SIM there: MyWhoosh sends no grades with its ERG on)
+            (new OverlayState(11, 24, "FLAT", "0 %  132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
+                LeftClick: LinkDot.On, DownLetter: "−", NextMode: "ERG"), null),
+            (new OverlayState(12, 24, "FLAT", "workout  140 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
+                SimAvailable: false, NextMode: "ERG"), new HoldProgress("B", HoldStage.Started, now.AddMilliseconds(-1900), 3000, "ERG / SIM")),
+            (new OverlayState(12, 24, "ERG", "target 180 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "100", "%",
+                SimAvailable: false, NextMode: "FLAT"), null),
         };
-        var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(70, 120, 230), Color.FromArgb(60, 180, 90))).ToList();
+        var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(194, 64, 127), Color.FromArgb(142, 148, 156),
+            Color.FromArgb(142, 148, 156))).ToList();
         using var sheet = new Bitmap(shots.Sum(b => b.Width + 10), shots.Max(b => b.Height));
         using (var g = Graphics.FromImage(sheet))
         {
@@ -121,6 +143,63 @@ static class Program
         }
         sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         return Print(path);
+    }
+
+    /// <summary>"set KEY VALUE": one setting (a string, number, true/false or enum name) into config.json, the rest kept.</summary>
+    static int SetConfig(string[] a)
+    {
+        if (a.Length < 2) return Print("usage: set KEY VALUE", 2);
+        var prop = typeof(BridgeConfig).GetProperty(a[0]);
+        if (prop is null || !prop.CanWrite) return Print($"no setting {a[0]}", 2);
+        string text = string.Join(' ', a.Skip(1));
+        object? value;
+        try
+        {
+            value = prop.PropertyType == typeof(string) ? text
+                : prop.PropertyType.IsEnum ? Enum.Parse(prop.PropertyType, text, ignoreCase: true)
+                : Convert.ChangeType(text, prop.PropertyType, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or ArgumentException)
+        {
+            return Print($"{prop.Name} takes {prop.PropertyType.Name}: {ex.Message}", 2);
+        }
+        Core.Setup.ConfigFile.Save(BridgeConfig.DefaultPath, new Dictionary<string, object?> { [prop.Name] = value });
+        return Print($"{prop.Name} = {text} in {BridgeConfig.DefaultPath} (restart the bridge to apply)");
+    }
+
+    /// <summary>
+    /// Developer tool: "setup-preview dir" draws the setup wizard's pages off screen with sample checks and devices
+    /// (setup-1.png ... setup-4.png).
+    /// </summary>
+    static int SetupPreview(string[] a)
+    {
+        string dir = a.FirstOrDefault() ?? ".";
+        Directory.CreateDirectory(dir);
+        ApplicationConfiguration.Initialize();
+        var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01" };
+        using var form = new SetupForm(cfg, running: true, preview: true);
+        var pages = form.RenderPages(withDetails: true);
+        for (int i = 0; i < pages.Count; i++)
+        {
+            var path = Path.Combine(dir, $"setup-{i + 1}.png");
+            pages[i].Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            pages[i].Dispose();
+            Console.WriteLine(path);
+        }
+        return 0;
+    }
+
+    /// <summary>Developer tool: "gears-preview file.png [preset]" draws the Gears window off screen.</summary>
+    static int GearsPreview(string[] a)
+    {
+        string file = a.FirstOrDefault() ?? "gears.png";
+        ApplicationConfiguration.Initialize();
+        var cfg = new BridgeConfig();
+        if (a.Length > 1 && Enum.TryParse<GearPreset>(a[1], ignoreCase: true, out var preset)) { cfg.Gears = preset; cfg.ApplyGears(); }
+        using var form = new GearsForm(cfg);
+        using var bmp = form.Render();
+        bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        return Print(file);
     }
 
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>

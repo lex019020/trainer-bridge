@@ -1,0 +1,13 @@
+#!/bin/sh
+# main takes changes only through pull requests. GitHub's branch protection needs GitHub Pro for a private
+# repository, so this hook keeps a push to main from leaving this computer instead.
+# Turn it on once per clone:   git config core.hooksPath .githooks
+# A deliberate exception:      ALLOW_MAIN_PUSH=1 git push ...
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = "refs/heads/main" ] && [ "$ALLOW_MAIN_PUSH" != "1" ]; then
+        echo "pre-push: main takes changes through pull requests only: push a branch and open a PR" >&2
+        echo "          (gh pr create), or set ALLOW_MAIN_PUSH=1 for a deliberate exception." >&2
+        exit 1
+    fi
+done
+exit 0

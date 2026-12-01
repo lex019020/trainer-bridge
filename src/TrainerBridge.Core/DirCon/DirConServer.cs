@@ -74,6 +74,17 @@ public sealed class DirConServer : IAsyncDisposable
 
     public bool AnySubscribed(Guid uuid) => _sessions.Values.Any(s => s.IsSubscribed(uuid));
 
+    /// <summary>
+    /// Closes every client's connection and returns how many there were: MyWhoosh keeps its connection open after it
+    /// forgot the bridge, and lists the bridge again only once it is closed.
+    /// </summary>
+    public int CloseClients()
+    {
+        var all = _sessions.Values.ToList();
+        foreach (var s in all) s.Close();
+        return all.Count;
+    }
+
     public async ValueTask DisposeAsync()
     {
         _cts.Cancel();

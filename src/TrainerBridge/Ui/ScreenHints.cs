@@ -109,10 +109,32 @@ sealed class ScreenHints : IDisposable
         return Color.FromArgb(60, 60, 70);
     }
 
-    Color ColorOf(string letter) => _colors.TryGetValue(letter, out var c) ? c : Color.FromArgb(160, 164, 170);
+    Color ColorOf(string letter) => _colors.TryGetValue(letter, out var c) ? c
+        : Arrows.Contains(letter) && _colors.TryGetValue("Arrows", out var a) ? a
+        : Color.FromArgb(160, 164, 170);
+
+    /// <summary>The left Click's arrow buttons as they are drawn on badges.</summary>
+    static readonly string[] Arrows = ["↑", "←", "→", "↓"];
 
     ScreenState _last = ScreenState.Empty;
     LaunchStage _launch;
+    bool _suppressed;
+
+    /// <summary>The left Click is in use: its arrows move the frame and "−" goes back (badges instead of Y/Z/A/B).</summary>
+    public Func<bool> LeftInUse { get; set; } = () => false;
+    /// <summary>Lines added to the legend: a puck reconnecting after its RESET (the gear window is hidden in menus).</summary>
+    public Func<IReadOnlyList<string>> Notices { get; set; } = () => [];
+
+    /// <summary>Call on the UI thread: draw the last screen again (a puck's state or the left Click changed).</summary>
+    public void Refresh() => Show(_last);
+
+    /// <summary>Call on the UI thread: nothing on the screen (MyWhoosh is closing after the bridge pressed its power button).</summary>
+    public void Suppress(bool on)
+    {
+        if (_suppressed == on) return;
+        _suppressed = on;
+        Show(_last);
+    }
 
     /// <summary>Call on the UI thread.</summary>
     public void Show(ScreenState st)
@@ -135,7 +157,8 @@ sealed class ScreenHints : IDisposable
         var badges = new List<HintBadge>();
         Shape? frame = null;
         Rectangle? panel = null;
-        if (_launch != LaunchStage.None)
+        if (_suppressed && _launch == LaunchStage.None) { }   // MyWhoosh is closing: nothing
+        else if (_launch != LaunchStage.None)
         {
             var bounds = Screen.PrimaryScreen!.Bounds;
             double sx = bounds.Width / (double)MenuScreens.Width, sy = bounds.Height / (double)MenuScreens.Height;
@@ -143,7 +166,7 @@ sealed class ScreenHints : IDisposable
                 ? new List<(string, string, bool)> { ("", "MyWhoosh is closed.", false), ("", "Hold:", false), ("Y", "Start MyWhoosh", true) }
                 : [("A", "Confirm: Start MyWhoosh", false), ("", "Any other button cancels", false)];
             panel = Legend(legend, new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 2), origin, sx, sy,
-                Math.Max(32, (int)(44 * sy)), badges);
+                Math.Max(32, (int)(44 * sy)), badges, arrows: false);
         }
         else if (_junctions && st.MyWhooshInFront && st.Tiles.Count > 0)
             foreach (var t in st.Tiles.Where(t => _letters.ContainsKey(t.Direction)))
@@ -182,6 +205,8 @@ sealed class ScreenHints : IDisposable
         var screen = Screen.PrimaryScreen!.Bounds;
         var legend = new List<(string Letter, string Text, bool Hold)>();
         bool obc = m.Screen.Obc is not null;
+        // with the left Click its arrows move the frame and "−" goes back (Y/Z/A/B and "+" held still do, unadvertised)
+        bool left = LeftInUse();
 
         if (!obc && m.Current is { } cur)
         {
@@ -199,7 +224,10 @@ sealed class ScreenHints : IDisposable
             // where each arrow button takes the frame
             var marked = new Dictionary<MenuTarget, int>();
             bool anyArrow = false;
-            foreach (var (letter, dir) in new[] { ("Y", MenuKey.Up), ("Z", MenuKey.Left), ("A", MenuKey.Right), ("B", MenuKey.Down) })
+            var moves = left
+                ? new[] { ("↑", MenuKey.Up), ("←", MenuKey.Left), ("→", MenuKey.Right), ("↓", MenuKey.Down) }
+                : [("Y", MenuKey.Up), ("Z", MenuKey.Left), ("A", MenuKey.Right), ("B", MenuKey.Down)];
+            foreach (var (letter, dir) in moves)
             {
                 // (no letter where that press scrolls the list: the frame stays and the list moves)
                 if (m.Scrolls(dir)) continue;
@@ -227,7 +255,17 @@ sealed class ScreenHints : IDisposable
         // one button per action: where back and the main button are the same (Resume Ride, close) only Y is shown, and
         // on a screen with a single item (LEVEL UP's Claim, the reward's close) holds that do what "+" does are left out
         var holds = new List<(string Letter, MenuTarget Target, string Text)>();
-        if (m.Screen.Back is { } back && m.Screen.Main?.Name != back.Name) holds.Add(("+", back, "Back"));
+        if (m.Screen.Back is { } back && m.Screen.Main?.Name != back.Name)
+        {
+            if (left)
+            {
+                // the left Click's "−" goes back with a short press
+                var br = R(back);
+                badges.Add(new HintBadge(br.Right, br.Top, d, "−", ColorOf("−"), false));
+                legend.Add(("−", "Back", false));
+            }
+            else holds.Add(("+", back, "Back"));
+        }
         foreach (var (letter, key) in new[] { ("Y", MenuKey.Main), ("Z", MenuKey.HoldZ), ("A", MenuKey.HoldA), ("B", MenuKey.HoldB) })
             if (m.Screen.Hold(key) is { } t) holds.Add((letter, t, Nice(t.Name)));
         if (m.Targets.Count == 1 && !obc) holds.RemoveAll(h => h.Target.Name == m.Targets[0].Name);
@@ -268,9 +306,12 @@ sealed class ScreenHints : IDisposable
             legend.Add(("", "Any other button cancels", false));
         }
 
+        // a puck coming back from its RESET: its presses are lost for a few seconds
+        foreach (var notice in Notices()) legend.Add(("", notice, false));
+
         // the legend at the place chosen for the screen (MenuScreen.Legend; the bottom edge if it has none)
         Rectangle? panel = legend.Count == 0 ? null
-            : Legend(legend, m.Screen.Legend ?? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height), origin, m.ScaleX, m.ScaleY, d, badges);
+            : Legend(legend, m.Screen.Legend ?? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height), origin, m.ScaleX, m.ScaleY, d, badges, left);
 
         // keep badges on the screen (the back arrow sits in the corner)
         for (int i = 0; i < badges.Count; i++)
@@ -308,7 +349,7 @@ sealed class ScreenHints : IDisposable
     /// column centred at <paramref name="place"/> (reference pixels), kept inside MyWhoosh and the screen.
     /// </summary>
     Rectangle Legend(List<(string Letter, string Text, bool Hold)> legend, LegendPlace place, Point origin, double sx, double sy,
-        int d, List<HintBadge> badges)
+        int d, List<HintBadge> badges, bool arrows)
     {
         var screen = Screen.PrimaryScreen!.Bounds;
         int ld = Math.Max(30, d);
@@ -349,10 +390,12 @@ sealed class ScreenHints : IDisposable
             if (letter == Diamond)
             {
                 int cx = x + 3 * ds / 2;
-                badges.Add(new HintBadge(cx, y - ds, ds, "Y", ColorOf("Y"), false));
-                badges.Add(new HintBadge(cx - ds, y, ds, "Z", ColorOf("Z"), false));
-                badges.Add(new HintBadge(cx + ds, y, ds, "A", ColorOf("A"), false));
-                badges.Add(new HintBadge(cx, y + ds, ds, "B", ColorOf("B"), false));
+                // the arrows as a diamond, like on the puck: the left Click's pad, or Y/Z/A/B on the right one
+                var (up, lf, rt, dn) = arrows ? ("↑", "←", "→", "↓") : ("Y", "Z", "A", "B");
+                badges.Add(new HintBadge(cx, y - ds, ds, up, ColorOf(up), false));
+                badges.Add(new HintBadge(cx - ds, y, ds, lf, ColorOf(lf), false));
+                badges.Add(new HintBadge(cx + ds, y, ds, rt, ColorOf(rt), false));
+                badges.Add(new HintBadge(cx, y + ds, ds, dn, ColorOf(dn), false));
                 if (text.Length > 0) badges.Add(new HintBadge(x + 3 * ds + 6 - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
             }
             else if (letter.Length == 0)
@@ -667,7 +710,7 @@ sealed class HintForm : Form
             using var ring = new Pen(b.Dim ? Color.FromArgb(110, 110, 120) : Color.White, Math.Max(1.5f, b.Diameter / 16f));
             float inset = ring.Width / 2 + 0.5f;
             g.DrawEllipse(ring, r.X + inset, r.Y + inset, r.Width - 2 * inset, r.Height - 2 * inset);
-            using var font = new Font("Segoe UI Semibold", b.Diameter * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var font = new Font("Segoe UI Semibold", b.Diameter * (b.Letter == "−" ? 0.7f : 0.5f), FontStyle.Bold, GraphicsUnit.Pixel);
             bool light = (0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B) / 255 > 0.62;
             using var text = new SolidBrush(light ? Color.FromArgb(25, 25, 30) : b.Dim ? Color.FromArgb(185, 185, 195) : Color.White);
             g.DrawString(b.Letter, font, text, new RectangleF(r.X, r.Y + b.Diameter * 0.03f, r.Width, r.Height), fmt);

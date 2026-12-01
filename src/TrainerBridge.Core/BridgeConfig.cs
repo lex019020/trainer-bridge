@@ -28,6 +28,17 @@ public sealed class BridgeConfig
     public string TrainerAddress { get; set; } = "";
     /// <summary>Right Zwift Click v2; empty = no Click (gears from the tray menu only).</summary>
     public string ClickAddress { get; set; } = "";
+    /// <summary>
+    /// Left Zwift Click v2 (four arrows and "−"); empty = none. In MyWhoosh menus the arrows move the frame and "−" goes
+    /// back; in a ride ← and → steer (or pick the junction tile on that side) and "−" shifts down like B.
+    /// </summary>
+    public string LeftClickAddress { get; set; } = "";
+    /// <summary>
+    /// Without the Zwift app's unlock the left puck stops sending presses about 50 s after it connects (it says nothing:
+    /// they just stop). A RESET this many seconds after it (re)connects keeps it going: it is back in about 7 s. While
+    /// buttons are pressed the RESET waits for a pause, at most 5 s more.
+    /// </summary>
+    public int LeftClickKeepAliveSeconds { get; set; } = 40;
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
     public string PowerMeterAddress { get; set; } = "";
     /// <summary>
@@ -57,10 +68,37 @@ public sealed class BridgeConfig
     /// <summary>Multiplier for the grade MyWhoosh sends (its own Gradient setting is applied before that).</summary>
     public double GradeScale { get; set; } = 1.0;
 
-    /// <summary>Wheel revolutions per crank revolution for each virtual gear (Zwift-like 24 gears).</summary>
+    /// <summary>
+    /// The gear table: Zwift (24 gears 0.75–5.49, as before), Climbing (24 gears 0.50–3.50), Fine (30 gears
+    /// 0.50–3.50), or Custom (<see cref="GearEasiest"/> to <see cref="GearHardest"/> in <see cref="GearCount"/> gears).
+    /// </summary>
+    public GearPreset Gears { get; set; } = GearPreset.Zwift;
+    /// <summary>Custom gears: the easiest ratio (wheel revolutions per crank revolution).</summary>
+    public double GearEasiest { get; set; } = 0.50;
+    /// <summary>Custom gears: the hardest ratio.</summary>
+    public double GearHardest { get; set; } = 3.50;
+    /// <summary>Custom gears: how many, in equal steps.</summary>
+    public int GearCount { get; set; } = 24;
+    /// <summary>
+    /// The ratios in use, easiest first. Set in config.json, a list of your own instead of <see cref="Gears"/>;
+    /// otherwise filled from <see cref="Gears"/> when loaded (<see cref="ApplyGears"/>).
+    /// </summary>
     public double[] GearRatios { get; set; } = GearTable.Default;
-    /// <summary>1-based gear the bridge starts in.</summary>
-    public int StartGear { get; set; } = 12;
+    /// <summary>config.json has a list of ratios of its own: <see cref="Gears"/> is not used.</summary>
+    [JsonIgnore] public bool OwnRatios { get; private set; }
+    /// <summary>1-based gear the bridge starts in; 0: the gear nearest 2.40 (the Zwift table's 12).</summary>
+    public int StartGear { get; set; }
+    /// <summary>The gear to start in (and for a rider seen the first time).</summary>
+    [JsonIgnore] public int FirstGear => StartGear > 0 ? Math.Clamp(StartGear, 1, GearRatios.Length) : GearTable.Nearest(GearRatios, GearTable.StartRatio);
+    /// <summary>Holding "+" (right Click) or "−" (left Click) in a ride keeps stepping: after <see cref="GearRepeatDelayMs"/>, one step every <see cref="GearRepeatMs"/>.</summary>
+    public bool GearRepeat { get; set; } = true;
+    public int GearRepeatDelayMs { get; set; } = 500;
+    public int GearRepeatMs { get; set; } = 250;
+    /// <summary>
+    /// A shift settles over about this many seconds (the ratio moves as a real bike's speed would), 0 = at once.
+    /// Time constant of the change: after it ~63 % of the step is there, after twice it ~86 %.
+    /// </summary>
+    public double ShiftSmoothingS { get; set; }
     public GearMode GearMode { get; set; } = GearMode.TrainerSim;
     /// <summary>
     /// TrainerSim: the trainer's own gear with the Zwift Cog, wheel revolutions per crank revolution (D500 V2: its
@@ -118,6 +156,8 @@ public sealed class BridgeConfig
     public Dictionary<string, string> ClickButtonColors { get; set; } = new()
     {
         ["Y"] = "#2FA6B8", ["Z"] = "#D9472B", ["A"] = "#4CB060", ["B"] = "#C2407F", ["+"] = "#8E949C",
+        // the left Click: its "−" like "+", its arrow pad in one calm blue
+        ["−"] = "#8E949C", ["Arrows"] = "#5C7FB0",
     };
     /// <summary>
     /// Click letter buttons (A, Y, Z) as OpenBikeControl buttons for MyWhoosh when no junction tiles are shown, held
@@ -139,8 +179,8 @@ public sealed class BridgeConfig
     public int ErgIntensityMin { get; set; } = 50;
     public int ErgIntensityMax { get; set; } = 150;
     /// <summary>
-    /// B held in a ride switches ERG/SIM against MyWhoosh: a workout with the gears, or free ride with the bridge's own
-    /// ERG power, which each "+" / B changes by <see cref="OwnErgStepW"/>.
+    /// B held in a ride goes to the next ride mode: SIM (MyWhoosh's grades), FLAT (0 %, the gears), ERG (the workout's
+    /// targets, or in free ride the bridge's own power, which each "+" / "−" changes by <see cref="OwnErgStepW"/>).
     /// </summary>
     public bool RideSwitch { get; set; } = true;
     public int OwnErgStepW { get; set; } = 10;
@@ -149,7 +189,7 @@ public sealed class BridgeConfig
     /// ridden with the gears, until the next ride; false: the route's grades.
     /// </summary>
     public bool FlatAfterWorkout { get; set; } = true;
-    /// <summary>How long B is held for the ERG / SIM switch (a ring around B in the gear window fills meanwhile).</summary>
+    /// <summary>How long B is held for the next ride mode (a ring around B in the gear window fills meanwhile).</summary>
     public int RideSwitchHoldMs { get; set; } = 3000;
 
     public int MinPowerW { get; set; } = 30;
@@ -199,7 +239,7 @@ public sealed class BridgeConfig
     /// <summary>Overlay position: TopLeft, TopRight, BottomLeft, BottomRight.</summary>
     public string OverlayCorner { get; set; } = "BottomLeft";
 
-    static readonly JsonSerializerOptions Json = new()
+    internal static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
@@ -235,16 +275,31 @@ public sealed class BridgeConfig
 
     public void Validate()
     {
-        if (GearRatios is null || GearRatios.Length == 0) GearRatios = GearTable.Default;
-        StartGear = Math.Clamp(StartGear, 1, GearRatios.Length);
+        GearEasiest = Math.Clamp(GearEasiest, GearTable.MinRatio, GearTable.MaxRatio / 1.2);
+        GearHardest = Math.Clamp(GearHardest, GearEasiest * 1.2, GearTable.MaxRatio);
+        GearCount = (int)Math.Clamp(GearCount, GearTable.MinCount, GearTable.MaxCount);
+        // a list of its own in config.json (anything but the Zwift table, which is also the property's default)
+        OwnRatios = GearRatios is { Length: > 0 } && !GearRatios.SequenceEqual(GearTable.Default);
+        ApplyGears();
+        StartGear = StartGear <= 0 ? 0 : Math.Clamp(StartGear, 1, GearRatios.Length);
+        GearRepeatDelayMs = Math.Clamp(GearRepeatDelayMs, 150, 2000);
+        GearRepeatMs = Math.Clamp(GearRepeatMs, 80, 1000);
+        ShiftSmoothingS = Math.Clamp(ShiftSmoothingS, 0, 5);
         MaxPowerW = Math.Clamp(MaxPowerW, 100, 1500);
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
         OwnErgStepW = Math.Clamp(OwnErgStepW, 1, 50);
+        LeftClickKeepAliveSeconds = Math.Clamp(LeftClickKeepAliveSeconds, 15, 44);
         RideSwitchHoldMs = Math.Clamp(RideSwitchHoldMs, 800, 6000);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
         if (BikeMassKg is < 0 or > 40) BikeMassKg = 11;
         if (WheelCircumferenceM is < 1 or > 3) WheelCircumferenceM = 2.105;
+    }
+
+    /// <summary>Fills <see cref="GearRatios"/> from <see cref="Gears"/> (after a change of the gear settings), unless config.json has its own list.</summary>
+    public void ApplyGears()
+    {
+        if (!OwnRatios) GearRatios = GearTable.For(Gears, GearEasiest, GearHardest, GearCount);
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);

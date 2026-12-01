@@ -9,9 +9,21 @@ public enum ClickButtons
     A = 4,
     Y = 8,
     Z = 16,
+    // the left puck: a pad of four arrows and "−"
+    Left = 32,
+    Up = 64,
+    Right = 128,
+    Down = 256,
+    Minus = 512,
 }
 
-/// <summary>Zwift Click v2, right puck, without the Zwift unlock: handshake and button frames.</summary>
+public enum ClickSide { Right, Left }
+
+/// <summary>
+/// Zwift Click v2 without the Zwift unlock: handshake and button frames. Both pucks speak the same; the left one stops
+/// sending presses about 48 s after it connects unless the Zwift app has unlocked it (a challenge only Zwift's server
+/// can sign), until a RESET.
+/// </summary>
 public static class ZwiftClick
 {
     public static readonly Guid Service = Uuids.Short(0xFC82);
@@ -26,9 +38,16 @@ public static class ZwiftClick
     public const byte OpControllerNotification = 0x23;
     public const byte OpBattery = 0x19;
     public const byte OpEmpty = 0x15;
+    public const byte OpVendor = 0xFF;
+    public const byte OpReset = 0x18;
+    /// <summary>Device information the pucks send by themselves (after the handshake; the left one its battery voltage as text every 5 s).</summary>
+    public const byte OpDeviceInfo = 0x2A;
 
     // Button bits are 0 while pressed. Two published tables disagree for Z and "+", so both bits are accepted.
     const uint BitA = 0x10, BitB = 0x20, BitY = 0x40, BitZ = 0x80 | 0x100, BitPlus = 0x1000 | 0x2000;
+    // The left puck (checked on hardware by others): the arrows, and "−" as 0x100 or 0x200 (the tables disagree again).
+    // Read with its own mask: the right's Z mask would take its "−" for Z.
+    const uint BitLeft = 0x1, BitUp = 0x2, BitRight = 0x4, BitDown = 0x8, BitMinus = 0x100 | 0x200;
 
     public static bool IsHandshakeReply(ReadOnlySpan<byte> b) => b.Length >= 6 && b[..6].SequenceEqual(Handshake.AsSpan(0, 6));
 
@@ -44,6 +63,57 @@ public static class ZwiftClick
     {
         if (frame.Length < 2 || frame[0] != OpBattery) return null;
         return Protobuf.Varint(frame[1..], field: 2) is { } v ? (int)v : null;
+    }
+
+    /// <summary>The pressed buttons of one puck.</summary>
+    public static ClickButtons Pressed(uint buttonMap, ClickSide side) => side == ClickSide.Left ? PressedLeft(buttonMap) : Pressed(buttonMap);
+
+    public static ClickButtons PressedLeft(uint buttonMap)
+    {
+        uint down = ~buttonMap;
+        var r = ClickButtons.None;
+        if ((down & BitLeft) != 0) r |= ClickButtons.Left;
+        if ((down & BitUp) != 0) r |= ClickButtons.Up;
+        if ((down & BitRight) != 0) r |= ClickButtons.Right;
+        if ((down & BitDown) != 0) r |= ClickButtons.Down;
+        if ((down & BitMinus) != 0) r |= ClickButtons.Minus;
+        return r;
+    }
+
+    /// <summary>
+    /// A status frame (vendor message 05: <c>FF 05 00</c> and a protobuf with field 93 or 95 holding the puck's MAC as
+    /// text in field 1 and a mode in field 2): the field and the mode, or null. Field 95 comes about 2 s after every
+    /// connection from both pucks; field 93 with mode 1 is the left puck's lock.
+    /// </summary>
+    public static (int Field, int Mode)? Status(ReadOnlySpan<byte> frame)
+    {
+        if (frame.Length < 4 || frame[0] != OpVendor || frame[1] != 0x05) return null;
+        var msg = frame[3..];
+        foreach (int field in new[] { 93, 95 })
+            if (Protobuf.Bytes(msg, field) is { } inner) return (field, (int)(Protobuf.Varint(inner, 2) ?? 0));
+        return null;
+    }
+
+    /// <summary>The left puck stopped sending presses: only a RESET (0x18) brings them back.</summary>
+    public static bool IsLock(ReadOnlySpan<byte> frame) => Status(frame) is (93, 1);
+
+    /// <summary>
+    /// The unlock challenge (<c>FF 03 00</c>, a key and a nonce) the left puck sends a few seconds after connecting: the
+    /// Zwift app has Zwift's server sign it and writes the answer back (<c>FF 04 00</c>).
+    /// </summary>
+    public static bool IsChallenge(ReadOnlySpan<byte> frame) => frame.Length >= 3 && frame[0] == OpVendor && frame[1] == 0x03;
+
+    /// <summary>A frame in words, for the test log.</summary>
+    public static string Describe(ReadOnlySpan<byte> frame, ClickSide side = ClickSide.Right)
+    {
+        if (ButtonMap(frame) is { } map) return $"buttons 0x{map:X8} [{Pressed(map, side)}]";
+        if (Battery(frame) is { } pct) return $"battery {pct} %";
+        if (IsHandshakeReply(frame)) return "handshake reply";
+        if (Status(frame) is { } st) return $"status field {st.Field} mode {st.Mode}{(st is (93, 1) ? ": LOCKED" : "")}";
+        if (IsChallenge(frame)) return "unlock challenge";
+        if (frame.Length > 0 && frame[0] == OpDeviceInfo) return "device info";
+        if (frame.Length > 0 && frame[0] == OpEmpty) return "empty";
+        return "?";
     }
 
     public static ClickButtons Pressed(uint buttonMap)
@@ -90,6 +160,30 @@ public sealed class ClickEdgeDetector
 /// <summary>Just enough protobuf to read varint fields.</summary>
 public static class Protobuf
 {
+    /// <summary>The first length-delimited field (a nested message, bytes or text) with this number, or null.</summary>
+    public static byte[]? Bytes(ReadOnlySpan<byte> msg, int field)
+    {
+        int p = 0;
+        while (p < msg.Length)
+        {
+            if (!ReadVarint(msg, ref p, out var key)) return null;
+            int f = (int)(key >> 3), wire = (int)(key & 7);
+            switch (wire)
+            {
+                case 0: if (!ReadVarint(msg, ref p, out _)) return null; break;
+                case 1: p += 8; break;
+                case 2:
+                    if (!ReadVarint(msg, ref p, out var len) || p + (long)len > msg.Length) return null;
+                    if (f == field) return msg.Slice(p, (int)len).ToArray();
+                    p += (int)len;
+                    break;
+                case 5: p += 4; break;
+                default: return null;
+            }
+        }
+        return null;
+    }
+
     public static ulong? Varint(ReadOnlySpan<byte> msg, int field)
     {
         int p = 0;

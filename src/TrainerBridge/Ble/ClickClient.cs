@@ -6,9 +6,15 @@ using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Ble;
 
-/// <summary>Zwift Click v2 right puck: handshake, button press events, reconnect when it wakes up again.</summary>
+/// <summary>
+/// A Zwift Click v2 puck: handshake, button press events, reconnect when it wakes up again. The left puck locks about
+/// 48 s after it connects (no more presses until a RESET): the keep-alive RESET comes before that, and a lock that
+/// comes anyway can be answered with one at once (<see cref="ResetOnLock"/>).
+/// </summary>
 sealed class ClickClient : BleLink, IClickDevice
 {
+    readonly ClickSide _side;
+    readonly string _tag;
     readonly ClickKeepAlive _keepAlive;
     readonly TimeSpan _keepAliveEvery;
     readonly bool _verbose;
@@ -37,9 +43,11 @@ sealed class ClickClient : BleLink, IClickDevice
     public int ResetsSent { get; private set; }
     public int ResetsRecovered { get; private set; }
 
-    public ClickClient(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, bool verbose)
-        : base("click", address, waitForAdvertisement: true)
+    public ClickClient(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, bool verbose, ClickSide side = ClickSide.Right)
+        : base(side == ClickSide.Left ? "click-left" : "click", address, waitForAdvertisement: true)
     {
+        _side = side;
+        _tag = side == ClickSide.Left ? "click-left" : "click";
         _keepAlive = keepAlive;
         _keepAliveEvery = TimeSpan.FromSeconds(Math.Max(5, keepAliveSeconds));
         _verbose = verbose;
@@ -47,6 +55,20 @@ sealed class ClickClient : BleLink, IClickDevice
 
     /// <summary>The keep-alive RESET only runs while this says so (the bridge: while MyWhoosh is connected).</summary>
     public Func<bool> KeepAwakeWhen { get; set; } = () => true;
+
+    /// <summary>
+    /// False: the puck is let go so that it can fall asleep (the left one while MyWhoosh is not around: connected, it never
+    /// sleeps); true again: it is connected when it advertises (a press wakes it).
+    /// </summary>
+    public Func<bool> ConnectWhen { get; set; } = () => true;
+    protected override bool Wanted => ConnectWhen();
+
+    /// <summary>Answer a lock (the left puck stopped sending presses) with a RESET at once.</summary>
+    public bool ResetOnLock { get; set; }
+    /// <summary>Log every frame in words with the time since the puck connected (test command).</summary>
+    public bool LogFrames { get; set; }
+    /// <summary>Locks seen (left puck).</summary>
+    public int Locks { get; private set; }
 
     /// <summary>Raw frames to write to sync RX once after each handshake (test command).</summary>
     public List<byte[]> SendAfterHandshake { get; } = new();
@@ -69,7 +91,7 @@ sealed class ClickClient : BleLink, IClickDevice
         bool fromService = source == "battery service";
         if (fromService && _batteryNotified) return;
         if (!fromService) _batteryNotified = true;
-        if (pct != BatteryPercent || source != BatterySource || _verbose) Log.Info($"click: battery {pct} % from {source}{detail}");
+        if (pct != BatteryPercent || source != BatterySource || _verbose) Log.Info($"{_tag}: battery {pct} % from {source}{detail}");
         BatteryPercent = pct; BatterySource = source; BatteryUtc = DateTime.UtcNow;
     }
     public DateTime LastFrameUtc { get; private set; }
@@ -90,7 +112,7 @@ sealed class ClickClient : BleLink, IClickDevice
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                Log.Info($"click: no connection within 3 s (system status {dev.ConnectionStatus}), retrying");
+                Log.Info($"{_tag}: no connection within 3 s (system status {dev.ConnectionStatus}), retrying");
                 return false;
             }
         }
@@ -98,7 +120,7 @@ sealed class ClickClient : BleLink, IClickDevice
         _ch = await BleUtil.GetCharacteristicsAsync(_svc, ct);
         if (!_ch.TryGetValue(ZwiftClick.Async, out var async) || !_ch.TryGetValue(ZwiftClick.SyncTx, out var tx) || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rx))
         {
-            Log.Warn($"click: characteristics missing: {string.Join(", ", _ch.Keys.Select(BleUtil.Short))}");
+            Log.Warn($"{_tag}: characteristics missing: {string.Join(", ", _ch.Keys.Select(BleUtil.Short))}");
             return false;
         }
         async.ValueChanged += OnFrame;
@@ -108,18 +130,18 @@ sealed class ClickClient : BleLink, IClickDevice
         if (_edges.Reset() is var held && held != ClickButtons.None) Released?.Invoke(held);
         _lastMap = null;
         if (!await WriteAsync(rx, ZwiftClick.Handshake, ct)) return false;
-        Log.Info("click: handshake sent");
+        Log.Info($"{_tag}: handshake sent");
         await ReadBatteryAsync(dev, ct);
         foreach (var frame in SendAfterHandshake)
         {
             await Task.Delay(1500, ct);
-            Log.Info($"click: send [{Log.Hex(frame)}]");
+            Log.Info($"{_tag}: send [{Log.Hex(frame)}]");
             await WriteAsync(rx, frame, ct);
         }
         if (DateTime.UtcNow - _plannedResetAt < TimeSpan.FromSeconds(30))
         {
             ResetsRecovered++;
-            Log.Info($"click: back after keep-alive RESET in {(DateTime.UtcNow - _plannedResetAt).TotalSeconds:0.0} s ({ResetsRecovered}/{ResetsSent})");
+            Log.Info($"{_tag}: back after RESET in {(DateTime.UtcNow - _plannedResetAt).TotalSeconds:0.0} s ({ResetsRecovered}/{ResetsSent})");
             _plannedResetAt = DateTime.MinValue;
         }
         _lastActivity = _connectedAt = DateTime.UtcNow;
@@ -139,12 +161,12 @@ sealed class ClickClient : BleLink, IClickDevice
         return Task.CompletedTask;
     }
 
-    static async Task<bool> WriteAsync(GattCharacteristic c, byte[] data, CancellationToken ct)
+    async Task<bool> WriteAsync(GattCharacteristic c, byte[] data, CancellationToken ct)
     {
         var option = c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse)
             ? GattWriteOption.WriteWithoutResponse : GattWriteOption.WriteWithResponse;
         var r = await c.WriteValueWithResultAsync(data.AsBuffer(), option).AsTask(ct);
-        if (r.Status != GattCommunicationStatus.Success) Log.Warn($"click: write [{Log.Hex(data)}]: {r.Status}");
+        if (r.Status != GattCommunicationStatus.Success) Log.Warn($"{_tag}: write [{Log.Hex(data)}]: {r.Status}");
         return r.Status == GattCommunicationStatus.Success;
     }
 
@@ -163,7 +185,7 @@ sealed class ClickClient : BleLink, IClickDevice
                 SetBattery(v[0], "battery service", $" [{Log.Hex(v)}]");
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"click: battery: {ex.Message}"); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"{_tag}: battery: {ex.Message}"); }
     }
 
     void StartKeepAlive(BluetoothLEDevice dev)
@@ -180,24 +202,25 @@ sealed class ClickClient : BleLink, IClickDevice
                     {
                         // After a RESET the puck switches itself off 66 s after it came back, presses or not (seen on
                         // rides), so the next RESET is timed from the (re)connection: after _keepAliveEvery, but not in
-                        // the middle of a burst of shifts (waits for a 2 s pause, at most 8 s more).
+                        // the middle of a burst of shifts (waits for a 2 s pause, at most 8 s more). The left puck
+                        // locks about 48 s after connecting: it waits at most 5 s.
                         await Task.Delay(500, cts.Token);
                         var now = DateTime.UtcNow;
                         var up = now - _connectedAt;
+                        var latest = _keepAliveEvery + TimeSpan.FromSeconds(_side == ClickSide.Left ? 5 : 8);
                         if (up < _keepAliveEvery) continue;
-                        if (now - _lastPress < TimeSpan.FromSeconds(2) && up < _keepAliveEvery + TimeSpan.FromSeconds(8)) continue;
+                        if (now - _lastPress < TimeSpan.FromSeconds(2) && up < latest) continue;
                         // nor while a button is held (the 3 s hold of the ERG / SIM switch would lose its release)
-                        if (_lastMap is { } held && held != 0xFFFFFFFF && up < _keepAliveEvery + TimeSpan.FromSeconds(12)) continue;
-                        if (!KeepAwakeWhen()) { _connectedAt = now; continue; } // let it sleep, saves its battery
+                        if (_lastMap is { } held && held != 0xFFFFFFFF && up < latest + TimeSpan.FromSeconds(_side == ClickSide.Left ? 0 : 4)) continue;
+                        // let it sleep, saves its battery. The left puck keeps counting from its real connection:
+                        // connected a while (locked by now) when MyWhoosh comes, it gets its RESET at once
+                        if (!KeepAwakeWhen()) { if (_side == ClickSide.Right) _connectedAt = now; continue; }
                         if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rr))
                         {
                             _connectedAt = now; // asleep: Windows reconnects it on the next press
                             continue;
                         }
-                        _connectedAt = _plannedResetAt = now;
-                        ResetsSent++;
-                        bool ok = await WriteAsync(rr, [0x18], cts.Token);
-                        Log.Info($"click: up {up.TotalSeconds:0} s, RESET #{ResetsSent} {(ok ? "sent" : "failed")}");
+                        await ResetAsync(rr, $"up {up.TotalSeconds:0} s", cts.Token);
                         continue;
                     }
                     await Task.Delay(_keepAliveEvery, cts.Token);
@@ -214,33 +237,60 @@ sealed class ClickClient : BleLink, IClickDevice
                         case ClickKeepAlive.BatteryRead:
                             await ReadBatteryAsync(dev, cts.Token); break;
                     }
-                    if (_verbose) Log.Info($"click: keep-alive ({_keepAlive})");
+                    if (_verbose) Log.Info($"{_tag}: keep-alive ({_keepAlive})");
                 }
                 catch (OperationCanceledException) { break; }
                 catch (ObjectDisposedException) { break; } // the connection was set up anew; its own loop runs
-                catch (Exception ex) { Log.Warn($"click: keep-alive: {ex.Message}"); }
+                catch (Exception ex) { Log.Warn($"{_tag}: keep-alive: {ex.Message}"); }
             }
         });
+    }
+
+    /// <summary>RESET (0x18): the puck reboots and Windows reconnects it within a few seconds (the session stays open).</summary>
+    async Task ResetAsync(GattCharacteristic rx, string why, CancellationToken ct)
+    {
+        _connectedAt = _plannedResetAt = DateTime.UtcNow;
+        ResetsSent++;
+        bool ok = await WriteAsync(rx, [ZwiftClick.OpReset], ct);
+        Log.Info($"{_tag}: {why}, RESET #{ResetsSent} {(ok ? "sent" : "failed")}");
     }
 
     void OnFrame(GattCharacteristic sender, GattValueChangedEventArgs e)
     {
         var b = e.CharacteristicValue.ToArray();
         LastFrameUtc = DateTime.UtcNow;
+        if (LogFrames)
+            Log.Info($"{_tag}: +{(LastFrameUtc - _connectedAt).TotalSeconds:0.000} s {BleUtil.Short(sender.Uuid)} [{Log.Hex(b)}] {ZwiftClick.Describe(b, _side)}");
         if (ZwiftClick.ButtonMap(b) is { } map)
         {
             _lastActivity = DateTime.UtcNow;
             if (map != 0xFFFFFFFF) _lastPress = DateTime.UtcNow;
-            if (_verbose && map != _lastMap) Log.Info($"click: buttons 0x{map:X8} pressed [{ZwiftClick.Pressed(map)}] raw [{Log.Hex(b)}]");
+            if (_verbose && !LogFrames && map != _lastMap) Log.Info($"{_tag}: buttons 0x{map:X8} pressed [{ZwiftClick.Pressed(map, _side)}] raw [{Log.Hex(b)}]");
             _lastMap = map;
-            var rising = _edges.Feed(ZwiftClick.Pressed(map));
+            var rising = _edges.Feed(ZwiftClick.Pressed(map, _side));
             if (_edges.Released != ClickButtons.None) Released?.Invoke(_edges.Released);
             if (rising != ClickButtons.None) Pressed?.Invoke(rising);
             return;
         }
         if (ZwiftClick.Battery(b) is { } pct) { SetBattery(pct, "0x19 notification", $" [{Log.Hex(b)}]"); return; }
-        if (ZwiftClick.IsHandshakeReply(b)) { Log.Info($"click: handshake reply [{Log.Hex(b)}]"); return; }
+        if (ZwiftClick.IsHandshakeReply(b)) { Log.Info($"{_tag}: handshake reply [{Log.Hex(b)}]"); return; }
+        if (ZwiftClick.IsLock(b))
+        {
+            Locks++;
+            Log.Info($"{_tag}: LOCKED {(LastFrameUtc - _connectedAt).TotalSeconds:0.0} s after it connected (lock #{Locks})");
+            if (ResetOnLock && _ch.TryGetValue(ZwiftClick.SyncRx, out var rx))
+                _ = Task.Run(async () =>
+                {
+                    try { await ResetAsync(rx, "locked", CancellationToken.None); }
+                    catch (Exception ex) { Log.Warn($"{_tag}: reset after the lock: {ex.Message}"); }
+                });
+            return;
+        }
+        if (LogFrames) return;
+        if (b.Length > 0 && b[0] == ZwiftClick.OpDeviceInfo && !_verbose) return;
+        if (ZwiftClick.Status(b) is { } st) { if (_verbose) Log.Info($"{_tag}: status field {st.Field} mode {st.Mode}"); return; }
+        if (ZwiftClick.IsChallenge(b)) { Log.Info($"{_tag}: unlock challenge (needs the Zwift app; ignored)"); return; }
         if (_verbose || (b.Length > 0 && b[0] != ZwiftClick.OpEmpty))
-            Log.Info($"click: frame on {BleUtil.Short(sender.Uuid)} [{Log.Hex(b)}]");
+            Log.Info($"{_tag}: frame on {BleUtil.Short(sender.Uuid)} [{Log.Hex(b)}]");
     }
 }

@@ -30,20 +30,36 @@ public class ErgTests
         Assert.InRange(ticks / 2 * 0.25, ErgSilence.Limit.TotalSeconds - 0.5, ErgSilence.Limit.TotalSeconds + 0.5);
     }
 
+    static readonly RideSwitch.App FreeRide = new(Erg: false, Grades: true, AfterWorkout: false);
+    static readonly RideSwitch.App Workout = new(Erg: true, Grades: false, AfterWorkout: false);
+    static readonly RideSwitch.App AfterWorkout = new(Erg: false, Grades: true, AfterWorkout: true);
+    static readonly RideSwitch.App Nothing = new(Erg: false, Grades: false, AfterWorkout: false);
+
     [Fact]
-    public void InFreeRideTheSwitchHoldsThePowerRiddenNow()
+    public void InFreeRideBHeldGoesSimFlatErgAndTheOwnErgHoldsThePowerRiddenNow()
     {
         var sw = new RideSwitch(stepW: 10, maxW: 1000);
-        sw.Toggle(appErg: false, powerNowW: 183.4);
-        Assert.True(sw.OwnErg(appErg: false));
-        Assert.Equal(185, sw.OwnW);                          // rounded to 5 W: nothing jumps
+        Assert.Equal(RideMode.Sim, sw.Mode(FreeRide));                 // the first time: as MyWhoosh asks
+        Assert.False(sw.Remembers(FreeRide));
+        Assert.Equal([RideMode.Sim, RideMode.Flat, RideMode.Erg], RideSwitch.Available(FreeRide));
+        Assert.Equal(RideMode.Flat, sw.Next(FreeRide, powerNowW: 140)); // FLAT: the gears at 0 %
+        Assert.True(sw.Remembers(FreeRide));
+        Assert.False(sw.OwnErg(FreeRide));
+        Assert.Equal(RideMode.Erg, sw.NextMode(FreeRide));
+        Assert.Equal(RideMode.Erg, sw.Next(FreeRide, powerNowW: 183.4));
+        Assert.True(sw.OwnErg(FreeRide));
+        Assert.Equal(185, sw.OwnW);                                      // rounded to 5 W: nothing jumps
         sw.Step(1);
         sw.Step(1);
         sw.Step(-1);
         Assert.Equal(195, sw.OwnW);
-        sw.Toggle(appErg: false, powerNowW: 190);             // back to SIM
-        Assert.False(sw.On);
-        sw.Toggle(appErg: false, powerNowW: 0);               // standing: the last own power
+        Assert.Equal(RideMode.Sim, sw.Next(FreeRide, powerNowW: 190));
+        // SIM chosen, but MyWhoosh sends no grades (Gradient off, or before its first command): FLAT, not "as chosen"
+        Assert.Equal(RideMode.Flat, sw.Mode(Nothing));
+        Assert.False(sw.Remembers(Nothing));
+        Assert.True(sw.Remembers(FreeRide));
+        sw.Next(FreeRide, 0);
+        sw.Next(FreeRide, 0);                                            // ERG again while standing: the last own power
         Assert.Equal(195, sw.OwnW);
     }
 
@@ -60,28 +76,62 @@ public class ErgTests
     }
 
     [Fact]
-    public void InAWorkoutTheSwitchMeansGears()
+    public void InAWorkoutErgTheFirstTimeAndFlatTheOtherNoSimWithoutGrades()
     {
         var sw = new RideSwitch(10, 1000);
-        sw.Toggle(appErg: true, powerNowW: 200);
-        Assert.True(sw.Gears(appErg: true));
-        Assert.False(sw.OwnErg(appErg: true));
-        Assert.Equal(RideSwitch.DefaultW, sw.OwnW);           // the own power is not touched
-        Assert.False(sw.Follow(appErg: true));                // the workout's next targets: still on
-        Assert.True(sw.On);
+        Assert.Equal(RideMode.Erg, sw.Mode(Workout));
+        Assert.False(sw.OwnErg(Workout));                      // the workout's targets, not an own power
+        Assert.Equal([RideMode.Flat, RideMode.Erg], RideSwitch.Available(Workout));
+        Assert.Equal(RideMode.Flat, sw.Next(Workout, powerNowW: 200));
+        Assert.Equal(RideSwitch.DefaultW, sw.OwnW);            // the own power is not touched
+        Assert.Equal(RideMode.Erg, sw.Next(Workout, 200));
+        Assert.Equal(RideMode.Erg, sw.Mode(Workout));
     }
 
     [Fact]
-    public void MyWhooshChangingModeItselfEndsTheSwitch()
+    public void EachMyWhooshModeStartsInTheModeChosenForItLastTime()
     {
         var sw = new RideSwitch(10, 1000);
-        sw.Toggle(appErg: true, powerNowW: 200);
-        Assert.True(sw.Follow(appErg: false));                // ERG switched off in MyWhoosh: its SIM again
-        Assert.False(sw.On);
+        sw.Next(Workout, 200);                                  // FLAT in workouts
+        sw.Next(FreeRide, 150);                                 // FLAT in free ride...
+        sw.Next(FreeRide, 150);                                 // ...then ERG
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));          // the next workout: FLAT, as last time
+        Assert.Equal(RideMode.Erg, sw.Mode(FreeRide));          // free ride: the own ERG, as last time
+        Assert.Equal(RideMode.Flat, sw.Mode(AfterWorkout));     // after a workout: its own (FLAT the first time)
+        sw.Next(AfterWorkout, 160);
+        sw.Next(AfterWorkout, 160);                             // FLAT -> ERG -> SIM: the route's grades
+        Assert.Equal(RideMode.Sim, sw.Mode(AfterWorkout));
+        Assert.Equal(RideMode.Erg, sw.Mode(FreeRide));          // the others stay
 
-        sw.Toggle(appErg: false, powerNowW: 150);             // own ERG in free ride...
-        Assert.False(sw.Follow(appErg: false));               // ...its grades keep coming: still on
-        Assert.True(sw.Follow(appErg: true));                 // MyWhoosh sends ERG targets: they win
-        Assert.False(sw.On);
+        // MyWhoosh connected and sending nothing yet: free ride's mode where it can be, FLAT for a SIM without grades
+        Assert.Equal(RideMode.Erg, sw.Mode(Nothing));
+        sw.Next(FreeRide, 0);                                   // ERG -> SIM
+        Assert.Equal(RideMode.Flat, sw.Mode(Nothing));
+        Assert.Equal([RideMode.Flat, RideMode.Erg], RideSwitch.Available(Nothing));
+    }
+
+    [Fact]
+    public void EachAccountHasItsOwnModesAndTheySurviveARestart()
+    {
+        var anna = new RiderState { Name = "Anna" };
+        var bob = new RiderState { Name = "Bob" };
+        var sw = new RideSwitch(10, 1000) { Remembered = anna.Modes };
+        sw.Next(Workout, 200);                                  // Anna: FLAT in workouts
+        sw.Remembered = bob.Modes;
+        Assert.Equal(RideMode.Erg, sw.Mode(Workout));           // Bob has chosen nothing: the workout's ERG
+        sw.Remembered = anna.Modes;
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));
+
+        var path = Path.Combine(Path.GetTempPath(), $"tb-state-{Guid.NewGuid():N}.json");
+        try
+        {
+            new BridgeState { Riders = [anna, bob], Modes = new() { [RideContext.FreeRide] = RideMode.Erg } }.Save(path);
+            Assert.Contains("\"Workout\":\"Flat\"", File.ReadAllText(path));   // readable names, not numbers
+            var back = BridgeState.Load(path)!;
+            Assert.Equal(RideMode.Flat, back.Riders.Single(r => r.Name == "Anna").Modes[RideContext.Workout]);
+            Assert.Empty(back.Riders.Single(r => r.Name == "Bob").Modes);
+            Assert.Equal(RideMode.Erg, back.Modes[RideContext.FreeRide]);
+        }
+        finally { File.Delete(path); }
     }
 }

@@ -5,7 +5,11 @@ over the network (Direct Connect), and the bridge controls the real trainer over
 D500 V2 with a Zwift Cog and a right Zwift Click v2.
 
 - **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W).
-- **Free Ride**: 24 gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier.
+- **Free Ride**: gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier; hold to keep shifting.
+  Which gears: the tray's **Gears…** — as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), fine steps (30,
+  0.50–3.50) or your own (easiest, hardest, step size), each with what it means for your weight.
+- **Left Zwift Click v2** (optional): its arrows move the frame in MyWhoosh menus and steer in a ride, "−" is easier.
+  Everything works with the right Click alone.
   The trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its parameters
   for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single command
   to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly linked
@@ -18,33 +22,40 @@ D500 V2 with a Zwift Cog and a right Zwift Click v2.
 
 You need:
 - Windows 10/11 with Bluetooth LE;
-- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (to build: the .NET 10 SDK);
-- **Bonjour** (an Apple service; it comes, for example, with iTunes or the Bonjour Print Services package):
-  MyWhoosh finds the bridge on the network through it;
+- **Bonjour** (an Apple service; it comes with the
+  [Bonjour Print Services](https://support.apple.com/en-us/106380) package or iTunes): MyWhoosh finds the bridge on
+  the network through it;
 - a trainer with FTMS (power and simulation control) and a right Zwift Click v2 (without it, ERG and gears
   from the tray menu still work).
 
-Build and first run:
+Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (one self-contained
+`TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe`. On the first start the setup
+wizard opens:
 
-```powershell
-dotnet publish src\TrainerBridge -c Release -o out
-out\TrainerBridge.exe scan 15     # wake the trainer (turn the pedals) and press a button on the Click
-```
+1. **This computer**: Bluetooth, Apple Bonjour, no other trainer app open, MyWhoosh installed; for MyWhoosh on a
+   phone, tablet or another computer also the home network and Windows Firewall (shown calmly, with an Allow button).
+   Plain words only: the technical details are in the tooltips and in `TrainerBridge.exe setup-checks`.
+2. **Your trainer and Clicks**: turn the pedals and press a button on each Click; each line says "Found: <name>" or how
+   to wake the device, and a Click can be left out ("Don't use"). The left Click is optional. "Show details" opens
+   the list of devices and the boxes for picking another one or typing an address.
+3. **About you**: weight with the bike, bike weight, where the gear window sits, using the weight from MyWhoosh,
+   connecting the devices in MyWhoosh, starting MyWhoosh from the Click; and the gears (as in the Gears window below).
+4. **MyWhoosh**: what to set there once (below), start with Windows and shortcuts.
 
-`scan` shows the FTMS trainers and Zwift controllers it found and prints the addresses for the settings. Put them in
-`%APPDATA%\TrainerBridge\config.json`:
+It saves `%APPDATA%\TrainerBridge\config.json` (only what differs from the defaults) and starts the bridge. Later the
+tray menu has **Setup…** (the bridge restarts to apply new devices), and `TrainerBridge.exe setup` opens it too.
 
-```json
-{
-  "TrainerAddress": "F8:E4:E9:00:00:00",
-  "ClickAddress": "CC:0A:DF:00:00:00",
-  "RiderMassKg": 75
-}
-```
+**Gears…** in the tray menu: the gear table, applied at once without a restart (the gear becomes the one nearest
+the ratio you ride; each rider's remembered gear moves the same way). Every choice says, for your weight, the cadence
+of a 12 % climb at 150 W in gear 1, the speed at 95 rpm in the hardest gear and how much one step changes the power on
+the flat; a strip shows the gears on a line (equal steps equally apart) with the start gear and the gears in use now.
+Also there: the start gear, "hold + or − to keep shifting" (after 0.5 s one gear every 0.25 s; B held stays the ride
+mode switch) and "smooth shifts" (the resistance changes over about a second, as a real bike speeds up, instead of at
+once). Why the tables: in the rides so far the flat took 71 % of the time in gears 11–12, climbs of 8 % and more
+were all in gear 1 at 57–70 rpm, and gears 15–24 were used 3 % of the time (PLAN.md, "Gears").
 
-Then run `out\TrainerBridge.exe` (with no arguments it is the bridge with the window and the tray icon) and set up
-MyWhoosh (below). If Windows asks about network access for TrainerBridge, allow it for private networks.
-
+To build it yourself: the .NET 10 SDK, then `.\scripts\release.ps1` (the zip in `artifacts\`) or
+`dotnet publish src\TrainerBridge -c Release -o out` (needs the .NET 10 Desktop Runtime to run).
 The calibration of the gear mode (`TrainerSim*`, see "Settings") is tuned for the D500 V2. On another trainer the
 gears will work, but the load may differ from the calculated one; you can adjust it from the ride log `logs\ride-*.csv`.
 
@@ -72,21 +83,28 @@ gears will work, but the load may differ from the calculated one; you can adjust
    "105 %  target … W". A new workout starts at 100 %. The gear and the intensity survive a restart of the bridge.
    **The gear window** shows what the buttons do: the big number is what "+" and B change now (the gear "12 / 24"; in
    a workout with ERG its intensity "100 %"; in the own ERG its power "185 W"), with the "+" and B badges beside it.
-   **ERG / SIM switch: hold B for 3 seconds in a ride.** The window shows the switch: SIM | ERG with the active mode
-   highlighted and the B badge next to it. Once B is held past 0.4 s (a press to shift
-   shows nothing) the ring around that B fills and "keep holding: SIM in 1.1 s" counts down; when the ring is full it
-   flashes green and the highlight slides over. It does the opposite of what MyWhoosh asks for:
-   - in a workout with ERG: the gears on a flat road (the window shows "SIM  workout"); MyWhoosh's targets are
-     ignored until B is held again;
-   - in free ride: the bridge's own ERG ("ERG  own 185 W"). It starts at the power you ride now (rounded to 5 W;
-     standing still, at the last own power, 150 W the first time), and "+" / B change it by 10 W
-     (`OwnErgStepW`). The own power survives a restart of the bridge.
+   **Ride modes: SIM, FLAT, ERG — hold B for 3 seconds in a ride for the next one.** The window shows the switch
+   SIM | FLAT | ERG with the active mode highlighted (white, blue, amber) and the B badge next to it. Once B is held
+   past 0.4 s (a press to shift shows nothing) the ring around that B fills and "keep holding: FLAT in 1.1 s" counts
+   down; when the ring is full it flashes green and the highlight slides over.
+   - **SIM**: MyWhoosh's grades with the gears (free ride).
+   - **FLAT**: the gears on a flat road, 0 % ("FLAT  workout" in a workout, "FLAT  0 %" in free ride).
+   - **ERG**: in a workout MyWhoosh's targets; in free ride the bridge's own power ("ERG  own  now 183 W", the big
+     number its target). The own power starts at the power you ride now (rounded to 5 W; standing still, at the last
+     own power, 150 W the first time), "+" / B (or the left Click's "−") change it by 10 W (`OwnErgStepW`), and it
+     survives a restart of the bridge.
+   B held goes SIM → FLAT → ERG → SIM, and the mode is remembered for that MyWhoosh mode (free ride, workout, after a
+   workout) and that MyWhoosh account (the rider read on the home screen or in the pause menu; `state.json`): the next
+   workout starts in the mode chosen in workouts last time, the next free ride in free ride's, and the window says so
+   ("workout: FLAT as last time"). The first time it is what MyWhoosh asks for: ERG in a workout, SIM in free ride.
+   In a workout with ERG MyWhoosh sends no grades, so there SIM is grey and B held goes ERG ↔ FLAT (to ride a
+   workout's route with its grades, switch ERG off in MyWhoosh: SIM can then be chosen).
    The short step of that B press (a gear, 5 %, 10 W) is taken back as soon as B is held past 0.4 s, so letting go
-   before the 3 s does nothing at all. Holding B again
-   returns to what MyWhoosh asks for, and so does a new ride or MyWhoosh switching ERG on or off by itself.
+   before the 3 s does nothing at all.
    **After a workout** (MyWhoosh shows its summary and, once it is closed, rides on along the route with its grades)
-   the road stays flat, as in the workout ridden with the gears, until the next ride: "flat after workout" in the
-   window (`FlatAfterWorkout: false` — the route's grades instead). The same when ERG is switched off in a workout.
+   the mode is FLAT the first time, as in the workout ridden with the gears, until the next ride: "FLAT  after workout"
+   in the window (`FlatAfterWorkout: false` — free ride's mode instead); B held there is remembered for after workouts. The same when ERG is
+   switched off in a workout.
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right.
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
    MyWhoosh: there is neither a key nor an OpenBikeControl command for it); after the click the cursor moves to the
@@ -106,7 +124,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
      clicks them);
    - "+" — press the selected item;
    - hold "+" (0.6 s) — back (the arrow in the corner, Cancel, No, Resume Ride, Skip);
-   - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…);
+   - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…); on
+     the profile selection screen, the profile under the frame (the first one while the frame is elsewhere);
    - on the home screen also: hold Z — calendar, hold A — workouts, hold B — settings.
    - at the end of a ride: **hold B, then A** (the pause menu, the workout summary) — save and exit: the bridge presses
      End Ride, Upload, closes the reward, claims LEVEL UP and a milestone, closes the streak rules and goes on to the home screen by
@@ -122,7 +141,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    On screen: "+" on the selected item, Y / Z / A / B on the items the frame will move to; circles with an arc are
    buttons to hold; the legend in words (the cross laid out as a diamond, as on the Click) sits in a spot chosen for
    each screen: by the action buttons, on a free strip, or over something the bridge does not touch (in the garage,
-   as a column on the right). The gear window hides in menus.
+   as a column on the right). The gear window hides in menus, but not in the pause menu: the ride goes on behind it.
+   When the bridge presses MyWhoosh's power button (held Z, then A) the frame, the badges and the gear window go at
+   once, while MyWhoosh takes a few seconds to close.
    **The frame follows the button itself**: the bridge finds the button's real outline on the screen (pills, rounded
    cards, circles, outlined buttons, a selected tab round on one end only, the back button cut by the screen's corner)
    and draws an antialiased ring a few pixels around it with each corner's own radius. Where a button cannot be told
@@ -132,7 +153,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
    After a click or a scroll the bridge looks at the screen every 40 ms until it has settled, so the frame shows on
    the new screen right when MyWhoosh's animation ends (during the slide itself it is hidden).
    **Holding** a button for an action fills a ring around its badge (and the "Hold:" badge in the legend) while you
-   hold it: full means it fires, then it flashes; let go early and it shrinks back. Holding B in a ride (the ERG / SIM
+   hold it: full means it fires, then it flashes; let go early and it shrinks back. Holding B in a ride (the ride modes,
    switch) fills the ring around B in the gear window.
    Scrolling: the workout grid has "‹ scroll" / "scroll ›" items at its edges (MyWhoosh scrolls it only with its own
    focus, so the bridge presses OpenBikeControl left/right; the mouse wheel while OpenBikeControl is off); the event list and the garage have "scroll up" /
@@ -174,13 +195,22 @@ gears will work, but the load may differ from the calculated one; you can adjust
    presses each still-blue tile from `AutoConnectTiles` once (trainer or Power Source, Secondary Power, heart rate,
    cadence, controls; the bridge finds the tiles on the screen, their set depends on what is connected). In the list it
    pairs the one device that fits: for the trainer and Power Source only a network device (LAN: the bridge itself), for
-   Secondary Power anything but the bridge (the power meter); if several fit, the choice is yours. A sensor that is
+   Secondary Power anything but the bridge (the power meter); if several fit, none is paired and the list is closed
+   (a "+" meant to go on would pair the first one: pair the right one by hand). A sensor that is
    not found (heart rate strap not worn, power meter asleep) is skipped: the list is closed and the setup goes on.
+   While the bridge presses through the setup (the icon and Yes, a tile and Pair) the Click buttons do nothing in the
+   menu, so that none answers MyWhoosh's question before the bridge does.
    The trainer tile is never tapped while MyWhoosh is connected to the bridge (it is green or about to be). When it is
    done and the trainer is connected, the bridge presses Ride. `AutoConnect: true` — also start it on its own, once
    per session. OpenBikeControl alone needs no hold: whenever a device screen shows (the start one or the one from the
    pause menu) and MyWhoosh is not connected to it, the bridge presses the icon and Yes after 2 s (`AutoObc`, on by
    default), so steering, the world and route lists and the menus work after a setup by hand too.
+   **A forgotten bridge.** Tapping a connected tile asks "Forget this device?"; Yes on the trainer tile makes MyWhoosh
+   drop the bridge but keep its network connection to it open, and while that is open MyWhoosh leaves the bridge out of
+   its device lists. When a device screen shows no power source (Power Source blue) although MyWhoosh has been
+   connected to the bridge for 20 s or more, the bridge closes that connection: then Power Source lists "Trainer
+   Bridge" (LAN) again, and holding A pairs it. The device screen of a ride also has a second look (a clean-up icon at
+   the top right, the other icons moved left, seen after going back from a device list); both are known.
    **The rider.** On the home screen and in the pause menu the bridge reads (with the OCR built into Windows) the
    MyWhoosh profile's name and weight ("Weight: 72 kg", "Male | 180cm | 72kg"): the physics then uses that weight plus
    the bike (`BikeMassKg`, 11 kg) instead of `RiderMassKg`, and each rider keeps their own last gear (another profile
@@ -192,6 +222,22 @@ gears will work, but the load may differ from the calculated one; you can adjust
     keep-alive), so it falls asleep after about a minute. Press any of its buttons: when it wakes up and connects,
     the middle of the screen shows "MyWhoosh is closed. Hold: Y Start MyWhoosh". Hold Y, then press A to confirm
     (any other button cancels); the offer goes away after 30 s or once MyWhoosh runs.
+11. **The left Click v2** (optional, `LeftClickAddress`; the setup wizard finds it). In a MyWhoosh menu its arrows
+    move the frame in their direction and "−" goes back (the right Click still presses: "+", Y, the holds); the hints
+    then show the arrows (↑ ← → ↓ in blue) instead of Y / Z / A / B, and "−" on the back button. In a ride ← and →
+    steer (at a junction they click the tile on that side, like Z and A) and "−" is the step down (the gear, the ERG
+    intensity or the own ERG power): "+" on the right goes up, "−" on the left goes down, and B on the right only
+    changes the ride mode (held 3 s); the gear window shows "+" and "−". ↑ and ↓ are free for now. Once the left Click
+    has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
+    The gear window has a dot for each puck (right, left: amber while it reconnects); in a menu, where the gear window is
+    hidden, the legend says "Left Click reconnecting…" for those seconds. Without the Zwift app's unlock the left puck
+    stops sending presses about 50 s after it connects (it says nothing, the presses just stop), so while MyWhoosh runs
+    (its menus before it connects to the bridge too) the bridge restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s
+    after each connection, at a pause in the presses: it is back in about 7 s, and presses in those seconds are lost. A
+    puck that has been connected longer when MyWhoosh starts gets its RESET at once. Two minutes after MyWhoosh is gone
+    the bridge lets the left Click go so that it falls asleep (connected, it never does and runs its battery down); once
+    MyWhoosh runs again a press wakes it, like the right one. The Zwift unlock itself is signed by
+    Zwift's server and cannot be done by the bridge.
 
 Do not run BikeControl at the same time as the bridge: the Click and the trainer accept only one connection.
 
@@ -218,9 +264,14 @@ Then, with the bridge running, in the device connection window:
 `%APPDATA%\TrainerBridge\config.json` — only what you need to change (all keys and default values are in
 `config.defaults.json` next to it; the bridge writes it on start).
 
-- `TrainerAddress`, `ClickAddress`, `PowerMeterAddress` — Bluetooth addresses (`TrainerBridge.exe scan`).
+- `TrainerAddress`, `ClickAddress`, `PowerMeterAddress` — Bluetooth addresses (the setup wizard, or `TrainerBridge.exe scan`).
 - `RiderMassKg` — the mass of the rider with the bike until MyWhoosh's weight is read, `BikeMassKg` — the bike
-  (added to the weight read in MyWhoosh), `StartGear` — the gear after start (and for a rider seen the first time).
+  (added to the weight read in MyWhoosh), `StartGear` — the gear after start and for a rider seen the first time
+  (0, the default: the gear nearest ratio 2.40, the flat cruising gear).
+- `Gears`: `Zwift` (default, 24 gears 0.75–5.49), `Climbing` (24 gears 0.50–3.50), `Fine` (30 gears 0.50–3.50) or
+  `Custom` (`GearEasiest`, `GearHardest`, `GearCount`, equal steps); `GearRatios` — a list of your own instead.
+  `GearRepeat` (true), `GearRepeatDelayMs` (500), `GearRepeatMs` (250) — holding "+" / the left "−";
+  `ShiftSmoothingS` (0) — how long a shift takes to settle.
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`.
 - `GearMode`: `TrainerSim` (default: the trainer is in simulation mode, the bridge computes the full force on the
@@ -231,8 +282,8 @@ Then, with the bridge running, in the device connection window:
   (the trainer's speed/cadence with the Zwift Cog, visible in `status`), `TrainerSimMassKg` 85 (how the trainer
   responds to grade), `TrainerCwFactor` 0.26 (what share of the FTMS air resistance it applies — that is why air is
   passed as grade).
-- `GearRatios`, `CdA`, `Crr`, `GradeScale`, `MaxPowerW`, `WheelCircumferenceM` — gear physics.
-  On the flat at 90 rpm: 1st gear ≈ 10 W, 12th ≈ 130 W, 24th hits `MaxPowerW`.
+- `CdA`, `Crr`, `GradeScale`, `MaxPowerW`, `WheelCircumferenceM` — gear physics.
+  On the flat at 90 rpm with the Zwift gears: 1st gear ≈ 10 W, 12th ≈ 130 W, 24th hits `MaxPowerW`.
 - `JunctionClicks: false` — do not choose turns; `ClickJunction` — which buttons map to which direction;
   `JunctionHints: false` — no circles above the tiles; `ClickButtonColors` — their colors;
   `ClickObcButtons` — what the buttons do when there is no junction.
@@ -240,10 +291,13 @@ Then, with the bridge running, in the device connection window:
   `OverlayOnlyWithMyWhoosh: false` — always show the window.
 - `ClickKeepAlive`: `Reset` (default, a RESET `ClickKeepAliveSeconds` = 50 s after the Click connects, only while
   MyWhoosh is connected) or `None` (the Click falls asleep after 66 s). Frequent reboots drain the Click's battery faster.
+- `LeftClickAddress` — the left Click v2 (empty: none); `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after
+  each connection, before it locks at about 50 s. Its ← → steer through `ClickObcButtons` / `ClickJunction` under the
+  names `Left` and `Right` (built in: 0x18 / 0x19 and the tile on that side).
 - `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
   Microsoft Store app by default, or a path to `MyWhoosh.exe`).
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
-- `RideSwitch: false` — no ERG / SIM switch on holding B in a ride; `RideSwitchHoldMs` (3000) — how long to hold B;
+- `RideSwitch: false` — no ride modes on holding B in a ride (always what MyWhoosh asks for); `RideSwitchHoldMs` (3000) — how long to hold B;
   `OwnErgStepW` (10) — the own ERG's step.
 - `MenuNavigation: false` — leave the Click buttons alone in MyWhoosh menus; `MenuHoldMs` (600) — how long to hold a
   button in menus; `MenuLongPressMs` (800) — how long to hold Y in a ride to open the pause menu.
@@ -257,12 +311,17 @@ Logs: `%APPDATA%\TrainerBridge\logs\bridge-YYYY-MM-DD.log` (every MyWhoosh comma
 
 ```powershell
 TrainerBridge.exe                       # the bridge with the window and the tray
+TrainerBridge.exe setup                 # the setup wizard
+TrainerBridge.exe setup-checks          # what this computer needs, as text (also over SSH)
+TrainerBridge.exe gears-preview g.png climbing   # the Gears window drawn into a picture (developer tool)
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge
 TrainerBridge.exe gear up|down|12       # change gear on the running bridge
 TrainerBridge.exe junction [left|straight|right]   # what is on screen / click a tile
 TrainerBridge.exe menu                  # which MyWhoosh screen the bridge recognized, its items and the selected one
 TrainerBridge.exe press +|b|a|y|z [ms]  # press a Click button (to test menus and junctions)
+TrainerBridge.exe press up|down|left|right|minus [ms]   # a left Click button
+TrainerBridge.exe click-test 90 --left ADDR --frames    # the left Click's frames, presses and RESETs
 TrainerBridge.exe click X Y / probe X Y # click a point in MyWhoosh / pixel color (mapping menus)
 TrainerBridge.exe log 50                # tail of the running bridge's log
 TrainerBridge.exe trainer-test info     # trainer capabilities (no load)
@@ -277,7 +336,12 @@ a single connection).
 
 ```powershell
 dotnet test                                   # unit tests (physics, FTMS, DirCon, Click, junction tile detection)
+git config core.hooksPath .githooks           # once per clone: no pushes straight to main
 ```
+
+`main` takes changes through pull requests only: work on a branch, push it, `gh pr create`. GitHub's branch
+protection needs GitHub Pro for a private repository, so `.githooks/pre-push` refuses a push to `main` on your
+computer instead (`ALLOW_MAIN_PUSH=1` for a deliberate exception).
 
 If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds here and works with it over SSH
 (the host name from `~/.ssh/config`: the `-HostAlias` parameter, the `TRAINER_BRIDGE_HOST` variable or the
@@ -291,6 +355,7 @@ If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds 
 .\scripts\laptop.ps1 -Run 'trainer-test info' # checks over SSH: trainer-test, click-test, meter-test, dircon-probe
 .\scripts\laptop.ps1 -Screenshot              # screenshot to .\screenshots
 .\scripts\laptop.ps1 -Shortcut                # desktop shortcut
+.\scripts\release.ps1 [-Publish]              # self-contained zip for another PC (-Publish: a GitHub release)
 ```
 
 Code layout: `src/TrainerBridge.Core` — everything not tied to the OS, including the engine
