@@ -1,0 +1,66 @@
+# A release by itself: when a change of main brings a new <Version> in Directory.Build.props, this tests, builds the
+# self-contained zip (scripts/release.ps1) and publishes the GitHub release v<version> with it. A version that already
+# has its tag is left alone, so other changes of that file publish nothing. Run by hand: Actions → release → Run.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [Directory.Build.props]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $v = $props.Project.PropertyGroup.Version
+          "version=$v" >> $env:GITHUB_OUTPUT
+          git ls-remote --exit-code --tags origin "refs/tags/v$v" *> $null
+          $exists = $LASTEXITCODE -eq 0
+          "exists=$($exists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if ($exists) { Write-Host "v$v is released already: nothing to do" } else { Write-Host "releasing v$v" }
+          exit 0
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.version.outputs.exists == 'false'
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        if: steps.version.outputs.exists == 'false'
+        run: dotnet test tests/TrainerBridge.Tests -c Release
+
+      - name: Build the zip
+        if: steps.version.outputs.exists == 'false'
+        shell: pwsh
+        run: ./scripts/release.ps1
+
+      - name: Publish the release
+        if: steps.version.outputs.exists == 'false'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $v = $env:VERSION
+          $a = @("v$v", "artifacts/TrainerBridge-$v-win-x64.zip", '--target', $env:GITHUB_SHA, '--title', "Trainer Bridge $v", '--generate-notes')
+          # the words for people (docs/releases/v<version>.md) go first, GitHub's list of pull requests after them
+          if (Test-Path "docs/releases/v$v.md") { $a += @('--notes-file', "docs/releases/v$v.md") }
+          gh release create @a
+          if ($LASTEXITCODE -ne 0) { exit 1 }

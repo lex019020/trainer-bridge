@@ -345,6 +345,12 @@ protection guards `main`, and `.githooks/pre-push` refuses a push to it on your 
 GitHub (`.github/workflows/ci.yml`: Windows, `dotnet build` and `dotnet test`; the test results are kept with the
 run); a pull request is merged only when that check is green.
 
+Releases are made by GitHub too (`.github/workflows/release.yml`): a pull request that raises `<Version>` in
+`Directory.Build.props` publishes, once merged, the release `v<version>` with the self-contained zip
+(`scripts/release.ps1`), after the tests pass. Its text is `docs/releases/v<version>.md` (installing and what's new,
+for people), followed by GitHub's list of the merged pull requests. A version that already has its tag publishes
+nothing.
+
 If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds here and works with it over SSH
 (the host name from `~/.ssh/config`: the `-HostAlias` parameter, the `TRAINER_BRIDGE_HOST` variable or the
 `scripts\laptop.host` file, which is not in git):
