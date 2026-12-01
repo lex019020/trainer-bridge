@@ -48,7 +48,8 @@ public static class ScreenGraph
         new("devices", "Next", ["home", .. Loadings]),
         new("devices", "OpenBikeControl icon", ["yes / no"]),
         new("devices", "auto setup", ["devices", "yes / no", "available devices", "no device found"]),
-        new("devices", Tiles, ["available devices", "no device found", "devices"]),
+        // a connected tile asks "Forget this device?" (yes / no)
+        new("devices", Tiles, ["available devices", "no device found", "devices", "yes / no"]),
         new("available devices", "Pair *|back", AnyDevices),
         new("no device found", "Skip", AnyDevices),
         new("no device found", "Re-Scan", ["available devices", "no device found"]),
@@ -131,7 +132,7 @@ public static class ScreenGraph
         new("devices (ride)", "Next", ["paused"]),
         new("devices (ride)", "OpenBikeControl icon", ["yes / no"]),
         new("devices (ride)", "auto setup", ["devices (ride)", "yes / no", "available devices", "no device found", "paused"]),
-        new("devices (ride)", Tiles, ["available devices", "no device found", "devices (ride)"]),
+        new("devices (ride)", Tiles, ["available devices", "no device found", "devices (ride)", "yes / no"]),
         // a workout's result shows over the ride by itself when the workout ends
         new("workout summary", "close|back", ["ride", "ride summary", "ride summary (secondary power)"]),
         new("workout summary", "Power Distribution|HR & Power Zones|Intervals", ["workout summary"]),

@@ -132,7 +132,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             }
             // tiles only once MyWhoosh is done reconnecting its saved devices (a tap on a connecting tile cancels it)
             var now = DateTime.UtcNow;
-            var settleHere = st.Menu!.Screen == MenuScreens.DevicesInRide ? _settleInRide : _settle;
+            var settleHere = MenuScreens.IsDevicesInRide(st.Menu!.Screen) ? _settleInRide : _settle;
             var quietFor = bridgeChanged is null ? TimeSpan.MaxValue : now - bridgeChanged();
             if (now - _devicesSince < settleHere || quietFor < BridgeQuiet)
             {
@@ -170,8 +170,8 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             {
                 _requested = false;
                 Log.Info("auto setup: done");
-                if (_fromPause && st.Menu!.Screen == MenuScreens.DevicesInRide)
-                    menus.ClickAt(MenuScreens.DevicesInRide.Main!.Area, "Next"); // back to the pause menu
+                if (_fromPause && MenuScreens.IsDevicesInRide(st.Menu!.Screen))
+                    menus.ClickAt(st.Menu!.Screen.Main!.Area, "Next"); // back to the pause menu
                 else if (st.Menu!.Screen == MenuScreens.Devices && TrainerConnected())
                     menus.ClickAt(MenuScreens.Devices.Main!.Area, "Next");      // Ride: on to the home screen
                 _fromPause = false;

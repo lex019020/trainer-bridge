@@ -84,6 +84,28 @@ public class MenuTests
         Assert.Null(Make(new FakeScreen()).Nav.Recognize());
     }
 
+    /// <summary>
+    /// 2026-12-01: after "back" on a device list the device screen of a ride showed a clean-up icon in its header (the
+    /// other icons 110 px to the left); unknown, the Clicks steered there and nothing in the menu could be reached.
+    /// </summary>
+    [Fact]
+    public void TheDeviceScreenWithTheCleanUpIconIsTheOneFromThePauseMenu()
+    {
+        var (nav, _, _) = Make(new FakeScreen(MenuScreens.DevicesInRideCleanUp));
+        var s = nav.Recognize()!;
+        Assert.Equal("devices (ride)", s.Screen.Name);
+        Assert.True(MenuScreens.IsDevices(s.Screen) && MenuScreens.IsDevicesInRide(s.Screen));
+        Assert.Equal(new Area(1656, 55, 50, 50), MenuScreens.ObcIcon(s.Screen));   // OpenBikeControl at 1681
+        Assert.Equal("Next", s.Screen.Back!.Name);
+        // neither of the other two device headers matches it
+        var cleanUp = new ProbeReader(new FakeScreen(MenuScreens.DevicesInRideCleanUp));
+        Assert.False(MenuScreens.DevicesInRide.Probes.All(p => cleanUp.Matches(p, MenuScreens.Tolerance)));
+        Assert.False(MenuScreens.Devices.Probes.All(p => cleanUp.Matches(p, MenuScreens.Tolerance)));
+        // a connected tile asks "Forget this device?"
+        Assert.Contains("yes / no", ScreenGraph.Find("devices (ride)", "trainer")!.To);
+        Assert.Contains("yes / no", ScreenGraph.Find("devices", "secondary power")!.To);
+    }
+
     [Fact]
     public void FoundItemsStayStillWhileMyWhooshPulsesThem()
     {
@@ -566,7 +588,7 @@ public class MenuTests
         var expected = new Dictionary<string, string?>
         {
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
-            ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["18b-favorites-empty"] = "favorites (empty)", ["16c-milestone"] = "milestone", ["16e-streak-intro-1"] = "streak intro", ["16f-streak-intro-2"] = "streak intro", ["16g-my-streak"] = "my streak", ["16d-ride-reward-claimed"] = "ride reward", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
+            ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["28c-devices-ride-cleanup"] = "devices (ride)", ["28d-devices-ride-cleanup-empty"] = "devices (ride)",["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["18b-favorites-empty"] = "favorites (empty)", ["16c-milestone"] = "milestone", ["16e-streak-intro-1"] = "streak intro", ["16f-streak-intro-2"] = "streak intro", ["16g-my-streak"] = "my streak", ["16d-ride-reward-claimed"] = "ride reward", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",

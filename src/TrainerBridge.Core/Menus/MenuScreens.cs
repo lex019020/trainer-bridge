@@ -519,11 +519,28 @@ public static class MenuScreens
         Dynamic: r => [.. FindDeviceTiles(r).Select(t => new MenuTarget(t.Name, t.Area))],
         Legend: new(760, 1010));
 
-    /// <summary>Is this one of the two device screens (from the start, or from the pause menu)?</summary>
-    public static bool IsDevices(MenuScreen? s) => s == Devices || s == DevicesInRide;
+    /// <summary>
+    /// The device screen from the pause menu as it also shows (seen 2026-12-01 after "back" on a device list and after
+    /// "Forget this device?"): its header has the clean-up icon at 1811, so the other icons sit 110 px further left
+    /// (ANT+ at 1281, LAN at 1381, OpenBikeControl at 1681). The same screen otherwise, with the same name: unknown,
+    /// the Clicks steered there instead of moving the frame.
+    /// </summary>
+    public static readonly MenuScreen DevicesInRideCleanUp = DevicesInRide with
+    {
+        Probes = [P(87, 80, 0x89919F), P(1281, 80, 0x555E6B), P(1381, 80, 0x526CD6), P(88, 1006, 0xF3F4F6)],
+    };
+
+    /// <summary>Is this one of the device screens (from the start, or from the pause menu in either of its headers)?</summary>
+    public static bool IsDevices(MenuScreen? s) => s == Devices || IsDevicesInRide(s);
+
+    /// <summary>Is this the device screen opened from the pause menu (either header)?</summary>
+    public static bool IsDevicesInRide(MenuScreen? s) => s == DevicesInRide || s == DevicesInRideCleanUp;
 
     /// <summary>Where the OpenBikeControl icon is on a device screen.</summary>
-    public static Area ObcIcon(MenuScreen s) => s == DevicesInRide ? new Area(1766, 55, 50, 50) : new Area(1556, 55, 50, 50);
+    public static Area ObcIcon(MenuScreen s) =>
+        s == DevicesInRide ? new Area(1766, 55, 50, 50)
+        : s == DevicesInRideCleanUp ? new Area(1656, 55, 50, 50)
+        : new Area(1556, 55, 50, 50);
 
     public static readonly MenuScreen Home = new("home",
         [P(1231, 223, 0x7A6210), P(750, 640, 0xFACF35), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)],
@@ -547,7 +564,7 @@ public static class MenuScreens
     [
         Loading, LoadingLogo, LoadingMap, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, EventsEmpty, ItemClaimed, Garage,
-        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, Home, Ride,
+        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, DevicesInRideCleanUp, Home, Ride,
     ];
 
     /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell, a blue one on today's (4 full weeks are visible).</summary>
