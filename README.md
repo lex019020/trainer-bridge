@@ -113,7 +113,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
      clicks them);
    - "+" — press the selected item;
    - hold "+" (0.6 s) — back (the arrow in the corner, Cancel, No, Resume Ride, Skip);
-   - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…);
+   - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…); on
+     the profile selection screen, the profile under the frame (the first one while the frame is elsewhere);
    - on the home screen also: hold Z — calendar, hold A — workouts, hold B — settings.
    - at the end of a ride: **hold B, then A** (the pause menu, the workout summary) — save and exit: the bridge presses
      End Ride, Upload, closes the reward, claims LEVEL UP and a milestone, closes the streak rules and goes on to the home screen by
@@ -183,13 +184,22 @@ gears will work, but the load may differ from the calculated one; you can adjust
    presses each still-blue tile from `AutoConnectTiles` once (trainer or Power Source, Secondary Power, heart rate,
    cadence, controls; the bridge finds the tiles on the screen, their set depends on what is connected). In the list it
    pairs the one device that fits: for the trainer and Power Source only a network device (LAN: the bridge itself), for
-   Secondary Power anything but the bridge (the power meter); if several fit, the choice is yours. A sensor that is
+   Secondary Power anything but the bridge (the power meter); if several fit, none is paired and the list is closed
+   (a "+" meant to go on would pair the first one: pair the right one by hand). A sensor that is
    not found (heart rate strap not worn, power meter asleep) is skipped: the list is closed and the setup goes on.
+   While the bridge presses through the setup (the icon and Yes, a tile and Pair) the Click buttons do nothing in the
+   menu, so that none answers MyWhoosh's question before the bridge does.
    The trainer tile is never tapped while MyWhoosh is connected to the bridge (it is green or about to be). When it is
    done and the trainer is connected, the bridge presses Ride. `AutoConnect: true` — also start it on its own, once
    per session. OpenBikeControl alone needs no hold: whenever a device screen shows (the start one or the one from the
    pause menu) and MyWhoosh is not connected to it, the bridge presses the icon and Yes after 2 s (`AutoObc`, on by
    default), so steering, the world and route lists and the menus work after a setup by hand too.
+   **A forgotten bridge.** Tapping a connected tile asks "Forget this device?"; Yes on the trainer tile makes MyWhoosh
+   drop the bridge but keep its network connection to it open, and while that is open MyWhoosh leaves the bridge out of
+   its device lists. When a device screen shows no power source (Power Source blue) although MyWhoosh has been
+   connected to the bridge for 20 s or more, the bridge closes that connection: then Power Source lists "Trainer
+   Bridge" (LAN) again, and holding A pairs it. The device screen of a ride also has a second look (a clean-up icon at
+   the top right, the other icons moved left, seen after going back from a device list); both are known.
    **The rider.** On the home screen and in the pause menu the bridge reads (with the OCR built into Windows) the
    MyWhoosh profile's name and weight ("Weight: 72 kg", "Male | 180cm | 72kg"): the physics then uses that weight plus
    the bike (`BikeMassKg`, 11 kg) instead of `RiderMassKg`, and each rider keeps their own last gear (another profile

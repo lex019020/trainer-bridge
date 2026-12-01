@@ -438,3 +438,28 @@ there only while MyWhoosh sends grades: during its ERG workout it sends none, so
 is grey (switching ERG off in MyWhoosh gives grades: SIM can be chosen then). ERG outside a workout is the own power.
 The gear window's pill has three segments (white, blue, amber) and the countdown names the next mode. Ride CSV / status
 mode names: Sim, Flat, FlatInWorkout, FlatAfterWorkout, Erg, OwnErg, Idle, Resistance.
+
+### A second rider's evening (2026-12-01)
+
+A second rider (her own MyWhoosh profile, Gradient off: flat with gears) rode ~2 h with both Clicks. What went wrong:
+- Hold Y on the profile screen opened profile 1 although the frame was on profile 2; MyWhoosh was closed and started
+  again twice. Now hold Y there opens the framed profile.
+- On the OpenBikeControl question the bridge had opened by itself, her "+" came 0.25 s before the bridge's Yes and
+  chose No (no steering until later). Now the Click presses do nothing in menus while the auto setup presses
+  (`MenuNavigator.Busy`).
+- After the trainer dropped off Bluetooth for a minute, hold A in the pause menu ran the auto setup; Secondary Power
+  found two crank power meters (POWERCRANK L / R), the list was left open, and her "+" paired the first: from then
+  MyWhoosh took power and cadence from it (82–91 W on the screen while the trainer measured 101–106 W). Now the list is closed when several
+  devices fit.
+- Trying to fix that she pressed "Forget this device?" → Yes on the trainer tile twice: MyWhoosh dropped the bridge,
+  but kept its DirCon connection open and left the bridge out of its lists, so only a restart of the bridge let it be
+  paired again. Now a device screen without a power source while MyWhoosh has been connected 20 s or more closes the
+  connection (`AutoConnect.ForgotBridge`, `DirConServer.CloseClients`).
+- The device screen of a ride showed a second header (clean-up icon at 1811, the other icons 110 px left) after "back"
+  on a device list: unknown, so the Clicks steered there and nothing could be reached. Now known
+  (`MenuScreens.DevicesInRideCleanUp`, same name "devices (ride)").
+- The trainer's link dropped twice (18:33, about a minute; 18:55, about 40 s), both while the left Click (battery 6 %)
+  reconnected after a keep-alive RESET, once with three failed set-ups. Earlier days had such drops too, about one per
+  long ride, mostly with no Click event near them (2026-11-18, 19, 24, 26: none within 25 s; 11-28: after the right
+  Click's failed set-up). Not changed: the D500's link drops by itself now and then; a low left Click fails its
+  reconnects more often. Recovery (30–60 s of connect / disconnect on Windows) is the part worth a look with the trainer.

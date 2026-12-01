@@ -12,11 +12,17 @@ namespace TrainerBridge.Core.Menus;
 /// the power meter) are skipped: the list is closed and the setup goes on. When it is done on the start screen and the
 /// trainer is connected, it presses Ride. OpenBikeControl alone is turned on by itself on every visit of the device screen
 /// (<paramref name="obcAutomatic"/>, no request needed): steering, the world and route lists and the menus depend on it.
+/// When MyWhoosh shows no power source while it has long been connected to the bridge, it forgot the bridge but kept the
+/// connection, and lists the bridge again only once that is closed (<paramref name="dropBridge"/>).
 /// </summary>
 public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func<bool> obcConnected, IReadOnlyCollection<string> tiles,
     TimeSpan? settle = null, bool automatic = true, Func<DateTime>? bridgeChanged = null, Func<bool>? bridgeInUse = null,
-    TimeSpan? bridgeTileWait = null, bool obcAutomatic = true)
+    TimeSpan? bridgeTileWait = null, bool obcAutomatic = true, Func<int>? dropBridge = null)
 {
+    // a connection at least this old while the screen shows no power source: MyWhoosh forgot the bridge (a newer one may
+    // still be on its way to the green tile)
+    static readonly TimeSpan ForgottenAfter = TimeSpan.FromSeconds(20), NoSourceFor = TimeSpan.FromSeconds(1.5);
+    DateTime _noSourceSince = DateTime.MaxValue;
     // OpenBikeControl by itself: a moment after the device screen opened, once per visit
     static readonly TimeSpan ObcDelay = TimeSpan.FromSeconds(2);
     bool _obcAutoTried;
@@ -103,6 +109,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         }
         _offDevicesSince = DateTime.MaxValue;
         if (_devicesSince == DateTime.MaxValue) _devicesSince = DateTime.UtcNow;
+        if (ForgotBridge()) return;
         // OpenBikeControl does not wait for a request (the devices set up by hand left it off: no steering, no world list)
         if (!_requested && obcAutomatic && !_obcAutoTried && DateTime.UtcNow - _devicesSince >= ObcDelay
             && DateTime.UtcNow >= _quietUntil && !obcConnected())
@@ -179,6 +186,31 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         }
     }
 
+    /// <summary>
+    /// "Forget this device?" → Yes on the bridge's tile (seen 2026-12-01): the screen shows Power Source unconnected,
+    /// but MyWhoosh keeps its connection to the bridge open and leaves the bridge out of its lists while it is open, so
+    /// it could not be paired again until the bridge restarted. The connection is closed then (MyWhoosh no longer uses
+    /// it), and the power source tile may be paired again.
+    /// </summary>
+    bool ForgotBridge()
+    {
+        var now = DateTime.UtcNow;
+        bool forgotten = dropBridge is not null && bridgeInUse?.Invoke() == true && now >= _quietUntil
+            && (bridgeChanged is null || now - bridgeChanged() >= ForgottenAfter)
+            && Tiles().Any(t => t.Name == "power source" && t.State is TileState.Unconnected or TileState.Optional);
+        if (!forgotten) { _noSourceSince = DateTime.MaxValue; return false; }
+        if (_noSourceSince == DateTime.MaxValue) { _noSourceSince = now; return true; }
+        if (now - _noSourceSince < NoSourceFor) return true;
+        _noSourceSince = DateTime.MaxValue;
+        int closed = dropBridge!();
+        Log.Info($"auto connect: no power source on the screen while MyWhoosh is connected to the bridge (it forgot it): " +
+                 $"closed {closed} connection(s), so that MyWhoosh lists the bridge again");
+        lock (_gate) { _tried.Remove("power source"); _tried.Remove("trainer"); }
+        _lastAction = now;
+        _quietUntil = now + AfterNothing;
+        return true;
+    }
+
     IReadOnlyList<DeviceTile> Tiles() =>
         menus.Read(r => MenuScreens.IsDevices(menus.Recognize()?.Screen) ? MenuScreens.FindDeviceTiles(r) : []);
 
@@ -192,6 +224,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
 
     string TurnOnObc(MenuScreen screen, CancellationToken ct)
     {
+        using var busy = menus.Busy("auto setup");   // a press now would answer the question before the bridge
         if (!menus.ClickAt(MenuScreens.ObcIcon(screen), "OpenBikeControl icon")) return "not clicked";
         if (WaitFor(MenuScreens.Discard, TimeSpan.FromSeconds(4), ct) is not { } dialog) return "no question appeared";
         menus.ClickAt(dialog.Screen.Targets[1].Area, "Yes");
@@ -201,10 +234,12 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     /// <summary>
     /// Taps the tile, waits for the list of found devices to settle and pairs the one device that fits the tile (the
     /// bridge for the trainer / power source, anything else but the bridge for the secondary power). Several that fit:
-    /// the list stays open for the rider to choose.
+    /// the list is closed again and the tile left for the rider to pair by hand (left open, a "+" meant to go on paired
+    /// the frame's first one: a crank power meter of another bike as the second rider's power, 2026-12-01).
     /// </summary>
     string PairTile(DeviceTile tile, CancellationToken ct)
     {
+        using var busy = menus.Busy("auto setup");
         if (!menus.ClickAt(tile.Area, tile.Name)) return "not clicked";
         // MyWhoosh searches: wait for devices to show up in the list, then a little more for the rest
         // the bridge (network) shows at once, an awake Bluetooth sensor within a few seconds
@@ -229,7 +264,11 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 menus.ClickAt(fit[0].Area, fit[0].Name);
                 return $"paired {fit[0].Name} of {pairs.Count}";
             }
-            if (fit.Count > 1) return $"{fit.Count} devices fit: left for the rider to choose";
+            if (fit.Count > 1)
+            {
+                menus.ClickAt(MenuScreens.AvailableDevices.Back!.Area, "back");
+                return $"{fit.Count} devices fit: none paired (the rider pairs one by hand)";
+            }
             menus.ClickAt(MenuScreens.AvailableDevices.Back!.Area, "back");
             return $"none of the {pairs.Count} found fits";
         }

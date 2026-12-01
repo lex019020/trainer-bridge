@@ -169,6 +169,41 @@ public class AutoConnectTests
         cts.Cancel();
     }
 
+    /// <summary>The device screen of a ride (clean-up header) without a power source: what "Forget this device?" leaves.</summary>
+    static Screen NoPowerSourceScreen()
+    {
+        var s = new Screen();
+        s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
+        foreach (var p in MenuScreens.DevicesInRideCleanUp.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
+        s.Fill(373, 335, 572, 300, 0x3A58D2);   // Power Source: blue
+        s.Fill(470, 380, 160, 100, 0xFFFFFF);
+        s.Fill(975, 335, 572, 300, 0xDDE3F9);   // Speed Sensor: light
+        return s;
+    }
+
+    [Theory]
+    [InlineData(60, true)]    // connected for a minute: MyWhoosh forgot the bridge and kept the connection
+    [InlineData(5, false)]    // just connected: the tile may still be on its way to green
+    public void AForgottenBridgeHasItsConnectionClosedSoThatMyWhooshListsItAgain(int connectedFor, bool closed)
+    {
+        var screen = NoPowerSourceScreen();
+        var pointer = new Pointer();
+        var menus = new MenuNavigator(screen, pointer, new Front());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var since = DateTime.UtcNow - TimeSpan.FromSeconds(connectedFor);
+        int drops = 0;
+        var auto = new AutoConnect(menus, watcher, () => true, ["trainer", "power source"], settle: TimeSpan.Zero, automatic: false,
+            bridgeChanged: () => since, bridgeInUse: () => drops == 0, dropBridge: () => { drops++; return 1; });
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var run = auto.RunAsync(cts.Token);
+
+        watcher.Look();
+        SpinWait.SpinUntil(() => drops > 0, 5000);
+        Assert.Equal(closed ? 1 : 0, drops);
+        Assert.Empty(pointer.Clicks);                       // nothing pressed for it
+        cts.Cancel();
+    }
+
     static void AssertNear((int X, int Y) expected, (int X, int Y) actual) =>
         Assert.True(Math.Abs(expected.X - actual.X) <= 10 && Math.Abs(expected.Y - actual.Y) <= 10, $"expected about {expected}, got {actual}");
 

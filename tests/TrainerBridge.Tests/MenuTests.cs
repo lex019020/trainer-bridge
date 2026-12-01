@@ -84,6 +84,16 @@ public class MenuTests
         Assert.Null(Make(new FakeScreen()).Nav.Recognize());
     }
 
+    [Fact]
+    public void ClickPressesWaitWhileTheBridgePressesByItself()
+    {
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Discard));
+        using (nav.Busy("auto setup"))
+            Assert.Equal("not done: the auto setup is pressing", nav.Handle(MenuKey.Activate));
+        Assert.Empty(pointer.Clicks);
+        Assert.Contains("clicked", nav.Handle(MenuKey.Activate));
+    }
+
     /// <summary>
     /// 2026-12-01: after "back" on a device list the device screen of a ride showed a clean-up icon in its header (the
     /// other icons 110 px to the left); unknown, the Clicks steered there and nothing in the menu could be reached.
@@ -319,6 +329,10 @@ public class MenuTests
         Assert.Equal("add profile", nav.Last!.Current!.Name);
         nav.Handle(MenuKey.Activate);
         Assert.Equal((1291, 498), pointer.Clicks[^1]);
+        // Y held with the frame on a profile: that profile, not the first (2026-12-01)
+        nav.Handle(MenuKey.Left);
+        Assert.Equal("profile 2", nav.Last!.Current!.Name);
+        Assert.Contains("clicked profile 2", nav.Handle(MenuKey.Main));
         // nothing found: the one-profile layout
         var (plain, _, _) = Make(new FakeScreen(MenuScreens.SelectProfile));
         Assert.Equal(763, plain.Recognize()!.Targets.First(t => t.Name == "profile 1").Area.Cx);
