@@ -336,7 +336,12 @@ a single connection).
 
 ```powershell
 dotnet test                                   # unit tests (physics, FTMS, DirCon, Click, junction tile detection)
+git config core.hooksPath .githooks           # once per clone: no pushes straight to main
 ```
+
+`main` takes changes through pull requests only: work on a branch, push it, `gh pr create`. GitHub's branch
+protection needs GitHub Pro for a private repository, so `.githooks/pre-push` refuses a push to `main` on your
+computer instead (`ALLOW_MAIN_PUSH=1` for a deliberate exception).
 
 If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds here and works with it over SSH
 (the host name from `~/.ssh/config`: the `-HostAlias` parameter, the `TRAINER_BRIDGE_HOST` variable or the
