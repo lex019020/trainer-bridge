@@ -340,8 +340,10 @@ git config core.hooksPath .githooks           # once per clone: no pushes straig
 ```
 
 `main` takes changes through pull requests only: work on a branch, push it, `gh pr create`. GitHub's branch
-protection needs GitHub Pro for a private repository, so `.githooks/pre-push` refuses a push to `main` on your
-computer instead (`ALLOW_MAIN_PUSH=1` for a deliberate exception).
+protection guards `main`, and `.githooks/pre-push` refuses a push to it on your computer as well
+(`ALLOW_MAIN_PUSH=1` for a deliberate exception). Every pull request and every change of `main` is built and tested on
+GitHub (`.github/workflows/ci.yml`: Windows, `dotnet build` and `dotnet test`; the test results are kept with the
+run); a pull request is merged only when that check is green.
 
 If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds here and works with it over SSH
 (the host name from `~/.ssh/config`: the `-HostAlias` parameter, the `TRAINER_BRIDGE_HOST` variable or the
