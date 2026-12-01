@@ -521,7 +521,7 @@ Done (2026-12-01, the same evening), items 1–5:
   nearest the ratio ridden). `gears-preview` draws it.
 - `state.json` keeps the gear's ratio next to its number (`BridgeState.GearRatio`, `RiderState.GearRatio`); an older
   file's number is read as a gear of the Zwift table.
-- Hold "+" (right) or "−" (left) in a ride: after `GearRepeatDelayMs` 800 (450 at first: the user wanted a longer wait before the series) a step every `GearRepeatMs` 250 (gear, own ERG
+- Hold "+" (right) or "−" (left) in a ride: after `GearRepeatDelayMs` 500 (half a second: the user is fine with it) a step every `GearRepeatMs` 250 (gear, own ERG
   power or the workout's intensity, whatever the button does there), until let go, a menu, the puck dropping, nothing
   more to change, or 40 steps.
 - `ShiftSmoothingS` (0 = off; the window's checkbox sets 1 s): the ratio ridden (`RatioNow`, `ShiftSmoother`) moves to
