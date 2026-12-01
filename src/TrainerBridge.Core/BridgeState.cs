@@ -13,6 +13,8 @@ public sealed class BridgeState
     /// <summary>The last power of the bridge's own ERG (B held in free ride); 0 = never used.</summary>
     public int OwnErgW { get; set; }
     public string? Rider { get; set; }
+    /// <summary>The ride modes chosen last while no rider was known (the riders have their own).</summary>
+    public Dictionary<RideContext, RideMode> Modes { get; set; } = [];
     public List<RiderState> Riders { get; set; } = [];
     public DateTime SavedUtc { get; set; }
 

@@ -8,12 +8,16 @@ namespace TrainerBridge.Core;
 /// <summary>Who rides, as MyWhoosh shows it: the profile's name and weight.</summary>
 public sealed record RiderInfo(string Name, double WeightKg);
 
-/// <summary>A rider the bridge has seen (kept in state.json): their weight in MyWhoosh and their last gear.</summary>
+/// <summary>
+/// A rider the bridge has seen (kept in state.json): their weight in MyWhoosh, their last gear and the ride mode they
+/// chose last in each of MyWhoosh's modes.
+/// </summary>
 public sealed class RiderState
 {
     public string Name { get; set; } = "";
     public double WeightKg { get; set; }
     public int Gear { get; set; }
+    public Dictionary<RideContext, RideMode> Modes { get; set; } = [];
     public DateTime SeenUtc { get; set; }
 }
 

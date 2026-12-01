@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace TrainerBridge.Core;
 
 /// <summary>What the trainer does in a ride.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RideMode>))]
 public enum RideMode
 {
     /// <summary>MyWhoosh's grades, ridden with the gears.</summary>
@@ -11,11 +14,23 @@ public enum RideMode
     Erg,
 }
 
+/// <summary>What MyWhoosh is doing, as far as the ride mode goes: each has its own remembered mode.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RideContext>))]
+public enum RideContext
+{
+    /// <summary>Free ride (MyWhoosh sends grades), or a ride before MyWhoosh has sent anything.</summary>
+    FreeRide,
+    /// <summary>MyWhoosh's ERG workout (it sends power targets and no grades).</summary>
+    Workout,
+    /// <summary>After a workout: MyWhoosh rides on with the route's grades (FlatAfterWorkout).</summary>
+    AfterWorkout,
+}
+
 /// <summary>
-/// The rider's ride mode, B held in a ride goes to the next one: SIM, FLAT, ERG. Without a choice the mode is what
-/// MyWhoosh asks for: ERG in its workout, SIM in free ride, FLAT after a workout or before MyWhoosh sends anything.
-/// SIM is there only while MyWhoosh sends grades (it sends none during its ERG workout). A new ride, or MyWhoosh going
-/// into or out of ERG by itself, ends the choice.
+/// The ride mode, SIM, FLAT or ERG, B held in a ride goes to the next one. Each of MyWhoosh's modes (free ride, its
+/// workout, after a workout) starts in the mode the rider chose for it last time (remembered per MyWhoosh account in
+/// state.json), the first time in ERG for a workout, SIM for free ride and FLAT after a workout. SIM is there only while
+/// MyWhoosh sends grades: during its ERG workout it sends none, so there the switch is ERG ↔ FLAT.
 /// </summary>
 public sealed class RideSwitch(int stepW, int maxW)
 {
@@ -26,28 +41,41 @@ public sealed class RideSwitch(int stepW, int maxW)
     /// <summary>What MyWhoosh does now: its ERG targets, its grades, and whether a workout just ended.</summary>
     public readonly record struct App(bool Erg, bool Grades, bool AfterWorkout);
 
-    bool _forErg;
-
-    /// <summary>The rider's choice; null: what MyWhoosh asks for.</summary>
-    public RideMode? Choice { get; private set; }
-
-    /// <summary>The rider chose a mode of their own.</summary>
-    public bool On => Choice is not null;
+    /// <summary>The mode chosen last in each of MyWhoosh's modes (the riding account's; the engine swaps it in).</summary>
+    public IDictionary<RideContext, RideMode> Remembered { get; set; } = new Dictionary<RideContext, RideMode>();
 
     /// <summary>The own ERG power (kept for the next time, also across restarts).</summary>
     public int OwnW { get; private set; } = DefaultW;
 
     public int StepW => stepW;
 
-    public static RideMode Default(App app) =>
-        app.Erg ? RideMode.Erg : app.Grades && !app.AfterWorkout ? RideMode.Sim : RideMode.Flat;
+    public static RideContext Context(App app) =>
+        app.Erg ? RideContext.Workout : app.AfterWorkout ? RideContext.AfterWorkout : RideContext.FreeRide;
+
+    /// <summary>The mode the first time: what MyWhoosh asks for (FLAT after a workout).</summary>
+    public static RideMode FirstTime(RideContext context) => context switch
+    {
+        RideContext.Workout => RideMode.Erg,
+        RideContext.AfterWorkout => RideMode.Flat,
+        _ => RideMode.Sim,
+    };
 
     /// <summary>The modes there are now, in the switch's order.</summary>
     public static IReadOnlyList<RideMode> Available(App app) =>
         app.Grades && !app.Erg ? [RideMode.Sim, RideMode.Flat, RideMode.Erg] : [RideMode.Flat, RideMode.Erg];
 
-    /// <summary>The mode now: the rider's choice while there is one, else what MyWhoosh asks for.</summary>
-    public RideMode Mode(App app) => Choice is { } c && Available(app).Contains(c) ? c : Default(app);
+    /// <summary>The mode now: the one chosen last for this MyWhoosh mode, else the first-time one; FLAT when neither can be.</summary>
+    public RideMode Mode(App app)
+    {
+        var context = Context(app);
+        var available = Available(app);
+        if (Remembered.TryGetValue(context, out var last) && available.Contains(last)) return last;
+        var first = FirstTime(context);
+        return available.Contains(first) ? first : RideMode.Flat;
+    }
+
+    /// <summary>This MyWhoosh mode has a mode chosen for it before.</summary>
+    public bool Remembers(App app) => Remembered.ContainsKey(Context(app));
 
     /// <summary>The bridge holds its own power now (ERG outside MyWhoosh's ERG workout).</summary>
     public bool OwnErg(App app) => Mode(app) == RideMode.Erg && !app.Erg;
@@ -60,27 +88,16 @@ public sealed class RideSwitch(int stepW, int maxW)
     }
 
     /// <summary>
-    /// B held: the next mode. Coming back to what MyWhoosh asks for ends the choice. The own ERG starts at the power
-    /// ridden now (rounded to 5 W) so that nothing jumps, or at the last own power when the rider is not pedalling.
+    /// B held: the next mode, remembered for this MyWhoosh mode. The own ERG starts at the power ridden now (rounded to
+    /// 5 W) so that nothing jumps, or at the last own power when the rider is not pedalling.
     /// </summary>
     public RideMode Next(App app, double powerNowW)
     {
         var next = NextMode(app);
-        Choice = next == Default(app) ? null : next;
-        _forErg = app.Erg;
+        Remembered[Context(app)] = next;
         if (next == RideMode.Erg && !app.Erg && powerNowW >= MinW) OwnW = Clamp((int)Math.Round(powerNowW / 5) * 5);
         return next;
     }
-
-    /// <summary>MyWhoosh's mode now; true when the choice ended because MyWhoosh itself went into or out of ERG.</summary>
-    public bool Follow(bool appErg)
-    {
-        if (Choice is null || appErg == _forErg) return false;
-        Choice = null;
-        return true;
-    }
-
-    public void Clear() => Choice = null;
 
     /// <summary>"+" (1) or "−" / B (-1) in the own ERG.</summary>
     public void Step(int direction) => OwnW = Clamp(OwnW + direction * stepW);

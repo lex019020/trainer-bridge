@@ -82,15 +82,17 @@ gears will work, but the load may differ from the calculated one; you can adjust
      number its target). The own power starts at the power you ride now (rounded to 5 W; standing still, at the last
      own power, 150 W the first time), "+" / B (or the left Click's "−") change it by 10 W (`OwnErgStepW`), and it
      survives a restart of the bridge.
-   Without a choice the mode is what MyWhoosh asks for: ERG in a workout, SIM in free ride. B held goes SIM → FLAT →
-   ERG → SIM; in a workout with ERG MyWhoosh sends no grades, so there SIM is grey and B held goes ERG ↔ FLAT (to ride
-   a workout's route with its grades, switch ERG off in MyWhoosh: SIM can then be chosen). Coming round to MyWhoosh's
-   own mode ends the choice, and so does a new ride or MyWhoosh switching ERG on or off by itself.
+   B held goes SIM → FLAT → ERG → SIM, and the mode is remembered for that MyWhoosh mode (free ride, workout, after a
+   workout) and that MyWhoosh account (the rider read on the home screen or in the pause menu; `state.json`): the next
+   workout starts in the mode chosen in workouts last time, the next free ride in free ride's, and the window says so
+   ("workout: FLAT as last time"). The first time it is what MyWhoosh asks for: ERG in a workout, SIM in free ride.
+   In a workout with ERG MyWhoosh sends no grades, so there SIM is grey and B held goes ERG ↔ FLAT (to ride a
+   workout's route with its grades, switch ERG off in MyWhoosh: SIM can then be chosen).
    The short step of that B press (a gear, 5 %, 10 W) is taken back as soon as B is held past 0.4 s, so letting go
    before the 3 s does nothing at all.
    **After a workout** (MyWhoosh shows its summary and, once it is closed, rides on along the route with its grades)
-   the mode is FLAT, as in the workout ridden with the gears, until the next ride: "FLAT  after workout" in the window
-   (`FlatAfterWorkout: false` — SIM with the route's grades instead); SIM can be chosen with B held. The same when ERG is
+   the mode is FLAT the first time, as in the workout ridden with the gears, until the next ride: "FLAT  after workout"
+   in the window (`FlatAfterWorkout: false` — free ride's mode instead); B held there is remembered for after workouts. The same when ERG is
    switched off in a workout.
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right.
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
