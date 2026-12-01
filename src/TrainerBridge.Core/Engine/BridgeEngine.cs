@@ -417,6 +417,16 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>SIM, FLAT or ERG now: the rider's choice, else what MyWhoosh asks for.</summary>
     RideMode RideModeNow => _switch.Mode(AppNow);
 
+    /// <summary>For status: why the ride mode is what it is.</summary>
+    string RideModeWhy()
+    {
+        var app = AppNow;
+        if (_switch.Remembers(app)) return " (chosen last time)";
+        return _switch.Remembered.TryGetValue(RideSwitch.Context(app), out var chosen)
+            ? $" ({chosen} chosen last time is not there now: MyWhoosh sends no grades)"
+            : " (first time: as MyWhoosh asks)";
+    }
+
     /// <summary>B held in a ride (call under the lock): the next ride mode, SIM → FLAT → ERG (SIM only with MyWhoosh's grades).</summary>
     void ToggleSwitch()
     {
@@ -1292,7 +1302,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             var sb = new StringBuilder();
             sb.AppendLine($"TrainerBridge {Version}, up {(DateTime.UtcNow - _started):hh\\:mm\\:ss}");
-            sb.AppendLine($"mode {ModeName}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}{(_flatAfterWorkout ? $" (flat after the workout; MyWhoosh: {_appSim})" : "")}, erg {_ergTarget} W x {_ergIntensity} %, own erg {_switch.OwnW} W, ride mode {RideModeNow} for {RideSwitch.Context(AppNow)}{(_switch.Remembers(AppNow) ? " (chosen last time)" : " (first time: as MyWhoosh asks)")}");
+            sb.AppendLine($"mode {ModeName}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}{(_flatAfterWorkout ? $" (flat after the workout; MyWhoosh: {_appSim})" : "")}, erg {_ergTarget} W x {_ergIntensity} %, own erg {_switch.OwnW} W, ride mode {RideModeNow} for {RideSwitch.Context(AppNow)}{RideModeWhy()}");
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}");
