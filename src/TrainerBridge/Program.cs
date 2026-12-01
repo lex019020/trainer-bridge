@@ -29,6 +29,7 @@ static class Program
                 "overlay-test" => OverlayTest(rest),
                 "frames-preview" => FramePreview.Run(rest),
                 "setup-preview" => SetupPreview(rest),
+                "gears-preview" => GearsPreview(rest),
                 "set" => SetConfig(rest),
                 "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
@@ -186,6 +187,19 @@ static class Program
             Console.WriteLine(path);
         }
         return 0;
+    }
+
+    /// <summary>Developer tool: "gears-preview file.png [preset]" draws the Gears window off screen.</summary>
+    static int GearsPreview(string[] a)
+    {
+        string file = a.FirstOrDefault() ?? "gears.png";
+        ApplicationConfiguration.Initialize();
+        var cfg = new BridgeConfig();
+        if (a.Length > 1 && Enum.TryParse<GearPreset>(a[1], ignoreCase: true, out var preset)) { cfg.Gears = preset; cfg.ApplyGears(); }
+        using var form = new GearsForm(cfg);
+        using var bmp = form.Render();
+        bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        return Print(file);
     }
 
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>

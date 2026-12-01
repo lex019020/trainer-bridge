@@ -48,7 +48,8 @@ public sealed class SetupForm : Form
     int _ticks;
 
     // 3: rider
-    readonly NumericUpDown _mass, _bike, _gear;
+    readonly NumericUpDown _mass, _bike;
+    readonly GearsPanel _gears;
     readonly ComboBox _corner;
     readonly CheckBox _readRider, _autoConnect, _launchOffer;
 
@@ -234,19 +235,25 @@ public sealed class SetupForm : Form
         var rider = Grid();
         _mass = Number(30, 200, 1, cfg.RiderMassKg);
         _bike = Number(0, 40, 1, cfg.BikeMassKg);
-        _gear = Number(1, cfg.GearRatios.Length, 0, cfg.StartGear);
+
         _corner = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(0, 4, 0, 4) };
         foreach (var c in Corners) _corner.Items.Add(c.Text);
         _corner.SelectedIndex = Math.Max(0, Array.FindIndex(Corners, c => c.Value.Equals(cfg.OverlayCorner, StringComparison.OrdinalIgnoreCase)));
         AddRow(rider, "Your weight with the bike, kg", _mass, "used until Trainer Bridge reads your weight in MyWhoosh");
         AddRow(rider, "Bike weight, kg", _bike, "added to your weight from MyWhoosh");
-        AddRow(rider, "Starting gear", _gear, $"1 is the easiest, {cfg.GearRatios.Length} the hardest");
+
         AddRow(rider, "Gear display", _corner, "where the small gear window sits on the screen");
         p3.Controls.Add(rider);
         _readRider = Check("Use my weight from MyWhoosh", cfg.ReadRider);
         _autoConnect = Check("Connect my devices in MyWhoosh for me", cfg.AutoConnect);
         _launchOffer = Check("Start MyWhoosh with a Click button when it is not open", cfg.LaunchOffer);
         p3.Controls.AddRange([_readRider, _autoConnect, _launchOffer]);
+        p3.Controls.Add(Bold("Gears", top: 18));
+        p3.Controls.Add(Wrapped("Which gears \"+\" and \"−\" go through; the numbers are worked out for the weight above. " +
+            "You can change this later: right-click the icon next to the clock and choose Gears.", gray: true));
+        _gears = new GearsPanel(cfg, cfg.RiderMassKg);
+        _mass.ValueChanged += (_, _) => _gears.MassKg = (double)_mass.Value;
+        p3.Controls.Add(_gears);
 
         // 4: MyWhoosh and start
         var p4 = _pages[3];
@@ -333,12 +340,13 @@ public sealed class SetupForm : Form
             ["LeftClickAddress"] = Address(_leftClick) ?? "",
             ["RiderMassKg"] = (double)_mass.Value,
             ["BikeMassKg"] = (double)_bike.Value,
-            ["StartGear"] = (int)_gear.Value,
+
             ["OverlayCorner"] = Corners[Math.Max(0, _corner.SelectedIndex)].Value,
             ["ReadRider"] = _readRider.Checked,
             ["AutoConnect"] = _autoConnect.Checked,
             ["LaunchOffer"] = _launchOffer.Checked,
         };
+        foreach (var (key, value) in _gears.Values()) values[key] = value;
         try
         {
             if (SystemChecks.FindMyWhoosh() is { } aumid) values["MyWhooshLaunch"] = @"shell:AppsFolder\" + aumid;
@@ -672,6 +680,7 @@ public sealed class SetupForm : Form
         int width = _holders[_page].ClientSize.Width - page.Padding.Horizontal - 4;
         if (width < 100) return;
         foreach (var l in _wrapped) l.MaximumSize = new Size(width, 0);
+        _gears.WrapAt(width);
         int detail = Math.Max(150, width - 24 - 10 - 120 - 12);
         foreach (var l in _checkDetails.Concat(_roleStatus)) l.MaximumSize = new Size(detail, 0);
         page.PerformLayout();

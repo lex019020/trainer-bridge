@@ -507,3 +507,23 @@ The plan:
 5. **More gears, the same presses**: holding "+" or "−" in a ride keeps stepping (every ~0.25 s), so a jump of
    several gears is one hold. B held stays the mode switch; "+" held and the left "−" held are free now.
 6. Later, if needed: a table per MyWhoosh account (the second rider's range differs), the global one by default.
+
+Done (2026-12-01, the same evening), items 1–5:
+- `GearPreset` Zwift / Climbing / Fine / Custom, `GearTable.Even` (equal steps, rounded to 0.001), `CountFor`,
+  `Nearest` (on a log scale). `BridgeConfig.Gears`, `GearEasiest`, `GearHardest`, `GearCount`; `GearRatios` is filled
+  from them on load (`ApplyGears`) unless config.json has a list of its own (`OwnRatios`: anything but the Zwift table,
+  which is also the property's default). `StartGear` 0 = the gear nearest 2.40 (`FirstGear`).
+- The Gears window (`Setup/GearsPanel.cs`, `GearsForm.cs`: tray → Gears…, and on the wizard's "About you" page): the
+  four choices, each with `GearInfo.Describe` for the rider's weight (12 % at 150 W in gear 1, the top at 95 rpm, one
+  step on the flat), the custom one as easiest / hardest / steps fine 6 % · normal 9 % · coarse 12 %, a strip of the
+  gears (log scale, the start gear, the table in use now in grey), the start gear (kept by ratio when the table
+  changes), hold to repeat, smooth shifts. Save applies it to the running bridge at once (`ApplyGearTable`: the gear
+  nearest the ratio ridden). `gears-preview` draws it.
+- `state.json` keeps the gear's ratio next to its number (`BridgeState.GearRatio`, `RiderState.GearRatio`); an older
+  file's number is read as a gear of the Zwift table.
+- Hold "+" (right) or "−" (left) in a ride: after `GearRepeatDelayMs` 450 a step every `GearRepeatMs` 250 (gear, own ERG
+  power or the workout's intensity, whatever the button does there), until let go, a menu, the puck dropping, nothing
+  more to change, or 40 steps.
+- `ShiftSmoothingS` (0 = off; the window's checkbox sets 1 s): the ratio ridden (`RatioNow`, `ShiftSmoother`) moves to
+  the gear's exponentially on a log scale, every 250 ms tick; the trainer's grade and the speed sent to MyWhoosh follow
+  it. Not yet ridden: to compare on the bike with it off.

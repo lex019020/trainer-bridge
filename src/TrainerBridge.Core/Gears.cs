@@ -1,5 +1,18 @@
 namespace TrainerBridge.Core;
 
+/// <summary>The gear tables to choose from (setting <see cref="BridgeConfig.Gears"/>).</summary>
+public enum GearPreset
+{
+    /// <summary>Zwift's 24 virtual gears, 0.75–5.49 (the table before 2026-12).</summary>
+    Zwift,
+    /// <summary>24 gears 0.50–3.50, equal steps of 8.8 %: easier climbing gears, no gears for 50 km/h and more.</summary>
+    Climbing,
+    /// <summary>30 gears 0.50–3.50, equal steps of 6.9 %.</summary>
+    Fine,
+    /// <summary>GearEasiest to GearHardest in GearCount equal steps.</summary>
+    Custom,
+}
+
 public static class GearTable
 {
     /// <summary>
@@ -11,6 +24,101 @@ public static class GearTable
         0.75, 0.87, 0.99, 1.11, 1.23, 1.38, 1.53, 1.68, 1.86, 2.04, 2.22, 2.40,
         2.61, 2.82, 3.03, 3.24, 3.49, 3.74, 3.99, 4.24, 4.54, 4.84, 5.14, 5.49,
     ];
+
+    /// <summary>Where the bridge starts without a start gear set: the flat cruising gear (the Zwift table's 12).</summary>
+    public const double StartRatio = 2.40;
+
+    public const double MinRatio = 0.25, MaxRatio = 8, MinCount = 2, MaxCount = 60;
+
+    /// <summary><paramref name="count"/> ratios from <paramref name="easiest"/> to <paramref name="hardest"/>, each step the same factor.</summary>
+    public static double[] Even(double easiest, double hardest, int count)
+    {
+        count = (int)Math.Clamp(count, MinCount, MaxCount);
+        easiest = Math.Clamp(easiest, MinRatio, MaxRatio / 1.2);
+        hardest = Math.Clamp(hardest, easiest * 1.2, MaxRatio);
+        return [.. Enumerable.Range(0, count).Select(i => Math.Round(easiest * Math.Pow(hardest / easiest, i / (double)(count - 1)), 3))];
+    }
+
+    public static double[] For(GearPreset preset, double easiest, double hardest, int count) => preset switch
+    {
+        GearPreset.Climbing => Even(0.50, 3.50, 24),
+        GearPreset.Fine => Even(0.50, 3.50, 30),
+        GearPreset.Custom => Even(easiest, hardest, count),
+        _ => Default,
+    };
+
+    /// <summary>How many gears give steps of about <paramref name="stepPercent"/> % between the two ratios.</summary>
+    public static int CountFor(double easiest, double hardest, double stepPercent) =>
+        (int)Math.Clamp(Math.Round(Math.Log(hardest / easiest) / Math.Log(1 + stepPercent / 100)) + 1, MinCount, MaxCount);
+
+    /// <summary>The average step of a table, percent.</summary>
+    public static double StepPercent(IReadOnlyList<double> ratios) =>
+        ratios.Count < 2 ? 0 : 100 * (Math.Pow(ratios[^1] / ratios[0], 1.0 / (ratios.Count - 1)) - 1);
+
+    /// <summary>The 1-based gear whose ratio is nearest (in steps: on a log scale).</summary>
+    public static int Nearest(IReadOnlyList<double> ratios, double ratio)
+    {
+        if (ratios.Count == 0 || ratio <= 0) return 1;
+        int best = 0;
+        for (int i = 1; i < ratios.Count; i++)
+            if (Math.Abs(Math.Log(ratios[i] / ratio)) < Math.Abs(Math.Log(ratios[best] / ratio))) best = i;
+        return best + 1;
+    }
+}
+
+/// <summary>What a gear table means on the bike, for the Gears window (with the rider's mass and the bridge's physics).</summary>
+public static class GearInfo
+{
+    /// <summary>Cadence in a gear on a climb at a steady power.</summary>
+    public static double ClimbRpm(double ratio, double gradePercent, double watts, double massKg, BridgeConfig cfg)
+    {
+        double lo = 0.05, hi = 30;
+        for (int i = 0; i < 60; i++)
+        {
+            double v = (lo + hi) / 2;
+            if (Physics.Power(v, gradePercent, massKg, cfg.Crr, cfg.CdA) > watts) hi = v; else lo = v;
+        }
+        return (lo + hi) / 2 / (ratio * cfg.WheelCircumferenceM) * 60;
+    }
+
+    public static double SpeedKmh(double ratio, double rpm, BridgeConfig cfg) => Physics.Speed(rpm, ratio, cfg.WheelCircumferenceM) * 3.6;
+
+    /// <summary>On the flat at 90 rpm, from the gear nearest 28 km/h: the power change of one step up, percent.</summary>
+    public static double FlatStepPercent(IReadOnlyList<double> ratios, double massKg, BridgeConfig cfg)
+    {
+        if (ratios.Count < 2) return 0;
+        double cruise = 28 / 3.6 / (90 / 60.0 * cfg.WheelCircumferenceM);
+        int i = Math.Min(GearTable.Nearest(ratios, cruise) - 1, ratios.Count - 2);
+        double P(double r) => Physics.Power(Physics.Speed(90, r, cfg.WheelCircumferenceM), 0, massKg, cfg.Crr, cfg.CdA);
+        return 100 * (P(ratios[i + 1]) / P(ratios[i]) - 1);
+    }
+
+    /// <summary>One line: the table and what it gives on a 12 % climb, at the top and per step.</summary>
+    public static string Describe(IReadOnlyList<double> ratios, double massKg, BridgeConfig cfg) =>
+        ratios.Count == 0 ? "" :
+        $"{ratios.Count} gears {ratios[0]:0.00}–{ratios[^1]:0.00}, steps of {GearTable.StepPercent(ratios):0.#} %. " +
+        $"A 12 % climb at 150 W: {ClimbRpm(ratios[0], 12, 150, massKg, cfg):0} rpm in gear 1; " +
+        $"fastest at 95 rpm: {SpeedKmh(ratios[^1], 95, cfg):0} km/h; " +
+        $"one step on the flat: {FlatStepPercent(ratios, massKg, cfg):+0;-0} % power.";
+}
+
+/// <summary>
+/// The ratio the bike rides at while a shift settles (<see cref="BridgeConfig.ShiftSmoothingS"/>): it moves to the
+/// gear's ratio as a real bike's speed would (exponentially, on a log scale), so the resistance changes over a second
+/// or two instead of at once.
+/// </summary>
+public sealed class ShiftSmoother
+{
+    public double Now { get; private set; }
+
+    public double Advance(double target, double dtSeconds, double tauSeconds)
+    {
+        if (tauSeconds <= 0 || Now <= 0 || target <= 0) return Now = target;
+        double a = 1 - Math.Exp(-Math.Max(0, dtSeconds) / tauSeconds);
+        Now = Math.Exp(Math.Log(Now) + Math.Log(target / Now) * a);
+        if (Math.Abs(Math.Log(target / Now)) < 0.003) Now = target;   // within 0.3 %: there
+        return Now;
+    }
 }
 
 /// <summary>Road-bike physics: power needed to hold a speed.</summary>
@@ -41,12 +149,22 @@ public static class Physics
 /// <summary>Current virtual gear, 1-based.</summary>
 public sealed class GearBox
 {
-    readonly double[] _ratios;
+    double[] _ratios;
     public GearBox(double[] ratios, int start) { _ratios = ratios; Gear = Math.Clamp(start, 1, ratios.Length); }
 
     public int Gear { get; private set; }
     public int Count => _ratios.Length;
     public double Ratio => _ratios[Gear - 1];
+    public IReadOnlyList<double> Ratios => _ratios;
+
+    /// <summary>Another table: the gear becomes the one nearest the ratio ridden now.</summary>
+    public void Replace(double[] ratios)
+    {
+        if (ratios.Length == 0) return;
+        double was = Ratio;
+        _ratios = ratios;
+        Gear = GearTable.Nearest(ratios, was);
+    }
 
     public bool Up() { if (Gear >= _ratios.Length) return false; Gear++; return true; }
     public bool Down() { if (Gear <= 1) return false; Gear--; return true; }

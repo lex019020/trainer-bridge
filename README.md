@@ -5,7 +5,9 @@ over the network (Direct Connect), and the bridge controls the real trainer over
 D500 V2 with a Zwift Cog and a right Zwift Click v2.
 
 - **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W).
-- **Free Ride**: 24 gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier.
+- **Free Ride**: gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier; hold to keep shifting.
+  Which gears: the tray's **Gears…** — as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), fine steps (30,
+  0.50–3.50) or your own (easiest, hardest, step size), each with what it means for your weight.
 - **Left Zwift Click v2** (optional): its arrows move the frame in MyWhoosh menus and steer in a ride, "−" is easier.
   Everything works with the right Click alone.
   The trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its parameters
@@ -36,12 +38,21 @@ wizard opens:
 2. **Your trainer and Clicks**: turn the pedals and press a button on each Click; each line says "Found: <name>" or how
    to wake the device, and a Click can be left out ("Don't use"). The left Click is optional. "Show details" opens
    the list of devices and the boxes for picking another one or typing an address.
-3. **About you**: weight with the bike, bike weight, starting gear, where the gear window sits, using the weight from
-   MyWhoosh, connecting the devices in MyWhoosh, starting MyWhoosh from the Click.
+3. **About you**: weight with the bike, bike weight, where the gear window sits, using the weight from MyWhoosh,
+   connecting the devices in MyWhoosh, starting MyWhoosh from the Click; and the gears (as in the Gears window below).
 4. **MyWhoosh**: what to set there once (below), start with Windows and shortcuts.
 
 It saves `%APPDATA%\TrainerBridge\config.json` (only what differs from the defaults) and starts the bridge. Later the
 tray menu has **Setup…** (the bridge restarts to apply new devices), and `TrainerBridge.exe setup` opens it too.
+
+**Gears…** in the tray menu: the gear table, applied at once without a restart (the gear becomes the one nearest
+the ratio you ride; each rider's remembered gear moves the same way). Every choice says, for your weight, the cadence
+of a 12 % climb at 150 W in gear 1, the speed at 95 rpm in the hardest gear and how much one step changes the power on
+the flat; a strip shows the gears on a line (equal steps equally apart) with the start gear and the gears in use now.
+Also there: the start gear, "hold + or − to keep shifting" (after 0.45 s one gear every 0.25 s; B held stays the ride
+mode switch) and "smooth shifts" (the resistance changes over about a second, as a real bike speeds up, instead of at
+once). Why the tables: in the rides so far the flat took 71 % of the time in gears 11–12, climbs of 8 % and more
+were all in gear 1 at 57–70 rpm, and gears 15–24 were used 3 % of the time (PLAN.md, "Gears").
 
 To build it yourself: the .NET 10 SDK, then `.\scripts\release.ps1` (the zip in `artifacts\`) or
 `dotnet publish src\TrainerBridge -c Release -o out` (needs the .NET 10 Desktop Runtime to run).
@@ -255,7 +266,12 @@ Then, with the bridge running, in the device connection window:
 
 - `TrainerAddress`, `ClickAddress`, `PowerMeterAddress` — Bluetooth addresses (the setup wizard, or `TrainerBridge.exe scan`).
 - `RiderMassKg` — the mass of the rider with the bike until MyWhoosh's weight is read, `BikeMassKg` — the bike
-  (added to the weight read in MyWhoosh), `StartGear` — the gear after start (and for a rider seen the first time).
+  (added to the weight read in MyWhoosh), `StartGear` — the gear after start and for a rider seen the first time
+  (0, the default: the gear nearest ratio 2.40, the flat cruising gear).
+- `Gears`: `Zwift` (default, 24 gears 0.75–5.49), `Climbing` (24 gears 0.50–3.50), `Fine` (30 gears 0.50–3.50) or
+  `Custom` (`GearEasiest`, `GearHardest`, `GearCount`, equal steps); `GearRatios` — a list of your own instead.
+  `GearRepeat` (true), `GearRepeatDelayMs` (450), `GearRepeatMs` (250) — holding "+" / the left "−";
+  `ShiftSmoothingS` (0) — how long a shift takes to settle.
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`.
 - `GearMode`: `TrainerSim` (default: the trainer is in simulation mode, the bridge computes the full force on the
@@ -266,8 +282,8 @@ Then, with the bridge running, in the device connection window:
   (the trainer's speed/cadence with the Zwift Cog, visible in `status`), `TrainerSimMassKg` 85 (how the trainer
   responds to grade), `TrainerCwFactor` 0.26 (what share of the FTMS air resistance it applies — that is why air is
   passed as grade).
-- `GearRatios`, `CdA`, `Crr`, `GradeScale`, `MaxPowerW`, `WheelCircumferenceM` — gear physics.
-  On the flat at 90 rpm: 1st gear ≈ 10 W, 12th ≈ 130 W, 24th hits `MaxPowerW`.
+- `CdA`, `Crr`, `GradeScale`, `MaxPowerW`, `WheelCircumferenceM` — gear physics.
+  On the flat at 90 rpm with the Zwift gears: 1st gear ≈ 10 W, 12th ≈ 130 W, 24th hits `MaxPowerW`.
 - `JunctionClicks: false` — do not choose turns; `ClickJunction` — which buttons map to which direction;
   `JunctionHints: false` — no circles above the tiles; `ClickButtonColors` — their colors;
   `ClickObcButtons` — what the buttons do when there is no junction.
@@ -297,6 +313,7 @@ Logs: `%APPDATA%\TrainerBridge\logs\bridge-YYYY-MM-DD.log` (every MyWhoosh comma
 TrainerBridge.exe                       # the bridge with the window and the tray
 TrainerBridge.exe setup                 # the setup wizard
 TrainerBridge.exe setup-checks          # what this computer needs, as text (also over SSH)
+TrainerBridge.exe gears-preview g.png climbing   # the Gears window drawn into a picture (developer tool)
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge
 TrainerBridge.exe gear up|down|12       # change gear on the running bridge

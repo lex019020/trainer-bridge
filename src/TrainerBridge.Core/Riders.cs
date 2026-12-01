@@ -17,6 +17,8 @@ public sealed class RiderState
     public string Name { get; set; } = "";
     public double WeightKg { get; set; }
     public int Gear { get; set; }
+    /// <summary>The ratio of <see cref="Gear"/>: after a change of the gear table the gear nearest it is theirs (0: not saved yet).</summary>
+    public double GearRatio { get; set; }
     public Dictionary<RideContext, RideMode> Modes { get; set; } = [];
     public DateTime SeenUtc { get; set; }
 }

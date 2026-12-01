@@ -9,6 +9,8 @@ namespace TrainerBridge.Core;
 public sealed class BridgeState
 {
     public int Gear { get; set; }
+    /// <summary>The ratio of <see cref="Gear"/>: after a change of the gear table the gear nearest it (0: an older state.json).</summary>
+    public double GearRatio { get; set; }
     public int ErgIntensity { get; set; } = 100;
     /// <summary>The last power of the bridge's own ERG (B held in free ride); 0 = never used.</summary>
     public int OwnErgW { get; set; }

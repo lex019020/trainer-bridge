@@ -54,7 +54,7 @@ static class BridgeApp
             cfg = BridgeConfig.Load();
             if (string.IsNullOrWhiteSpace(cfg.TrainerAddress)) return 1;
         }
-        Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.StartGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
+        Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.FirstGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
         var platform = new WindowsPlatform(parkPointer: cfg.HidePointer, myWhooshLaunch: cfg.MyWhooshLaunch);
         var engine = new BridgeEngine(cfg, platform);
@@ -120,6 +120,7 @@ sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("Gear +", null, (_, _) => _engine.Shift("up"));
         menu.Items.Add("Gear −", null, (_, _) => _engine.Shift("down"));
+        menu.Items.Add("Gears…", null, (_, _) => { if (Setup.GearsForm.Run(_cfg)) _engine.ApplyGearTable(); });
         menu.Items.Add("Setup…", null, (_, _) => OpenSetup());
         menu.Items.Add("Open log", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());

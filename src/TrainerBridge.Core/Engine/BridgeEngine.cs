@@ -120,7 +120,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         // a press led somewhere the screen graph did not expect, or to an unknown screen: keep a screenshot of it
         Menus.Snapshot = tag => Log.Info($"screenshot {Path.GetFileName(platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), tag))}");
         Watcher = new ScreenWatcher(Menus, Junctions);
-        _gears = new GearBox(cfg.GearRatios, cfg.StartGear);
+        _gears = new GearBox(cfg.GearRatios, cfg.FirstGear);
         _switch = new RideSwitch(cfg.OwnErgStepW, cfg.MaxPowerW);
         // A restart of the bridge keeps the gear (if within 2 h) and the ERG intensity of the workout (if within 30 min).
         if (BridgeState.Load() is { } saved)
@@ -131,7 +131,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             _switch.SetOwn(saved.OwnErgW);
             if (saved.IsFresh(TimeSpan.FromHours(2)) && saved.Gear > 0)
             {
-                _gears.Set(saved.Gear);
+                _gears.Set(SavedGear(saved.Gear, saved.GearRatio));
                 Log.Info($"gear {_gears.Gear} restored");
             }
             if (saved.IsFresh(TimeSpan.FromMinutes(30)) && saved.ErgIntensity != 100)
@@ -699,6 +699,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 case LeftAction.GearDown:
                     Log.Info("left click −: a step down");
                     OnClick(ClickButtons.B, canHold: false, bSteps: true);
+                    StartRepeat(ClickButtons.B, "left click −");   // held: keeps stepping down
                     break;
                 default:
                     Log.Info($"left click {b}: nothing assigned");
@@ -709,6 +710,7 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     void OnLeftClickReleased(ClickButtons released)
     {
+        if (released.HasFlag(ClickButtons.Minus)) StopRepeat(ClickButtons.B);
         foreach (var b in LeftClick.Buttons)
         {
             if (!released.HasFlag(b)) continue;
@@ -726,6 +728,7 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     void OnClickReleased(ClickButtons released)
     {
+        if (released.HasFlag(ClickButtons.Plus)) StopRepeat(ClickButtons.Plus);
         if (Launch is not null) released &= ~Launch.Released(released);
         if (released == ClickButtons.None) return;
         released = MenuReleased(released);
@@ -805,38 +808,95 @@ public sealed class BridgeEngine : IAsyncDisposable
                 pressed &= ~ClickButtons.B;
                 if (pressed == ClickButtons.None) { Log.Info("click B: no step (the left Click's − steps down)"); return; }
             }
-            if (_switch.OwnErg(AppNow))
-            {
-                int before = _switch.OwnW;
-                if (pressed.HasFlag(ClickButtons.Plus)) _switch.Step(1);
-                if (pressed.HasFlag(ClickButtons.B)) _switch.Step(-1);
-                ApplyNow();
-                Log.Info($"click {pressed}: own ERG {before} -> {_switch.OwnW} W");
-                SaveState();
-                return;
-            }
-            if (_mode == AppMode.Erg && RideModeNow == RideMode.Erg)
-            {
-                // In a workout the buttons change its intensity, like the workout intensity in MyWhoosh/Zwift.
-                int before = _ergIntensity;
-                if (pressed.HasFlag(ClickButtons.Plus)) _ergIntensity += _cfg.ErgIntensityStep;
-                if (pressed.HasFlag(ClickButtons.B)) _ergIntensity -= _cfg.ErgIntensityStep;
-                _ergIntensity = Math.Clamp(_ergIntensity, _cfg.ErgIntensityMin, _cfg.ErgIntensityMax);
-                ApplyNow();
-                Log.Info($"click {pressed}: ERG intensity {before} -> {_ergIntensity} % ({ErgWatts()} W)");
-                SaveState();
-                return;
-            }
-            bool changed = false;
-            if (pressed.HasFlag(ClickButtons.Plus)) changed |= _gears.Up();
-            if (pressed.HasFlag(ClickButtons.B)) changed |= _gears.Down();
-            if (!changed) { Log.Info($"click {pressed}: gear stays {_gears.Gear}"); return; }
-            _model.OnGearChanged();
-            _sentW = -1;
-            ApplyNow();
-            Log.Info($"click {pressed}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00})");
-            SaveState();
+            StepRide(pressed, $"click {pressed}");
+            // "+" held keeps stepping (B held is the switch)
+            if (canHold && pressed == ClickButtons.Plus) StartRepeat(ClickButtons.Plus, "click +");
         }
+    }
+
+    /// <summary>
+    /// "+" / B in a ride (under the lock): the own ERG power, the workout's intensity, or the gear. False when nothing
+    /// changed (the last gear, a limit).
+    /// </summary>
+    bool StepRide(ClickButtons pressed, string who)
+    {
+        if (_switch.OwnErg(AppNow))
+        {
+            int before = _switch.OwnW;
+            if (pressed.HasFlag(ClickButtons.Plus)) _switch.Step(1);
+            if (pressed.HasFlag(ClickButtons.B)) _switch.Step(-1);
+            ApplyNow();
+            Log.Info($"{who}: own ERG {before} -> {_switch.OwnW} W");
+            SaveState();
+            return _switch.OwnW != before;
+        }
+        if (_mode == AppMode.Erg && RideModeNow == RideMode.Erg)
+        {
+            // In a workout the buttons change its intensity, like the workout intensity in MyWhoosh/Zwift.
+            int before = _ergIntensity;
+            if (pressed.HasFlag(ClickButtons.Plus)) _ergIntensity += _cfg.ErgIntensityStep;
+            if (pressed.HasFlag(ClickButtons.B)) _ergIntensity -= _cfg.ErgIntensityStep;
+            _ergIntensity = Math.Clamp(_ergIntensity, _cfg.ErgIntensityMin, _cfg.ErgIntensityMax);
+            ApplyNow();
+            Log.Info($"{who}: ERG intensity {before} -> {_ergIntensity} % ({ErgWatts()} W)");
+            SaveState();
+            return _ergIntensity != before;
+        }
+        bool changed = false;
+        if (pressed.HasFlag(ClickButtons.Plus)) changed |= _gears.Up();
+        if (pressed.HasFlag(ClickButtons.B)) changed |= _gears.Down();
+        if (!changed) { Log.Info($"{who}: gear stays {_gears.Gear}"); return false; }
+        _model.OnGearChanged();
+        _sentW = -1;
+        ApplyNow();
+        Log.Info($"{who}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00})");
+        SaveState();
+        return true;
+    }
+
+    // the button held now that keeps stepping ("+" of the right Click, "−" of the left one), and how to stop it
+    readonly Dictionary<ClickButtons, CancellationTokenSource> _repeats = [];
+    const int MaxRepeats = 40;
+
+    /// <summary>
+    /// "+" / "−" held in a ride: after <see cref="BridgeConfig.GearRepeatDelayMs"/> a step every
+    /// <see cref="BridgeConfig.GearRepeatMs"/> until it is let go, a menu shows, the puck drops or nothing changes any more.
+    /// <paramref name="button"/> is the step (Plus up, B down) and names the hold.
+    /// </summary>
+    void StartRepeat(ClickButtons button, string who)
+    {
+        if (!_cfg.GearRepeat) return;
+        var cts = new CancellationTokenSource();
+        lock (_repeats)
+        {
+            if (_repeats.Remove(button, out var old)) old.Cancel();
+            _repeats[button] = cts;
+        }
+        var token = cts.Token;
+        var puck = button == ClickButtons.Plus ? _click : _left;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(_cfg.GearRepeatDelayMs, token);
+                for (int i = 0; i < MaxRepeats && !token.IsCancellationRequested; i++)
+                {
+                    if (Watcher.State.InMenu || puck is not { IsConnected: true }) return;
+                    lock (_gate)
+                    {
+                        if (token.IsCancellationRequested || !StepRide(button, $"{who} held")) return;
+                    }
+                    await Task.Delay(_cfg.GearRepeatMs, token);
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    void StopRepeat(ClickButtons button)
+    {
+        lock (_repeats)
+            if (_repeats.Remove(button, out var cts)) cts.Cancel();
     }
 
     /// <summary>The switch's B was a hold, not a step: its gear / intensity / power step is taken back (under the lock).</summary>
@@ -985,11 +1045,18 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             _cadence = CurrentCadence();
             _crank.Advance(_cadence, dt);
+            // a shift settles over ShiftSmoothingS while riding on the gears (at once otherwise)
+            _shift.Advance(_gears.Ratio, dt, OnGears ? _cfg.ShiftSmoothingS : 0);
             _powerAvg += (ReportedPower() - _powerAvg) * Math.Min(1, dt / 3);
             desired = ComputeDesired(dt);
         }
         _trainer.SetDesired(desired);
     }
+
+    readonly ShiftSmoother _shift = new();
+
+    /// <summary>The ratio ridden now: the gear's, or on the way to it while a shift settles (<see cref="BridgeConfig.ShiftSmoothingS"/>).</summary>
+    double RatioNow => _cfg.ShiftSmoothingS > 0 && _shift.Now > 0 ? _shift.Now : _gears.Ratio;
 
     /// <summary>A shift is applied at once instead of on the next 250 ms tick (call under the lock).</summary>
     void ApplyNow() => _trainer.SetDesired(ComputeDesired(0));
@@ -1089,10 +1156,44 @@ public sealed class BridgeEngine : IAsyncDisposable
     }
 
     /// <summary>Remembers the gear, the intensity and the riders for the next start (called under the lock, tiny file).</summary>
+    /// <summary>A saved gear in today's table: by its ratio (an older state.json kept only the number, of the Zwift table).</summary>
+    int SavedGear(int gear, double ratio)
+    {
+        if (ratio <= 0 && gear >= 1 && gear <= GearTable.Default.Length) ratio = GearTable.Default[gear - 1];
+        return ratio > 0 ? GearTable.Nearest(_gears.Ratios, ratio) : Math.Clamp(gear, 1, _gears.Count);
+    }
+
+    void KeepGear(RiderState rider)
+    {
+        rider.Gear = _gears.Gear;
+        rider.GearRatio = _gears.Ratio;
+    }
+
+    /// <summary>
+    /// The gear settings changed (the Gears window): the new table from <see cref="BridgeConfig.GearRatios"/>, in the
+    /// gear nearest the ratio ridden now.
+    /// </summary>
+    public string ApplyGearTable()
+    {
+        lock (_gate)
+        {
+            int before = _gears.Gear;
+            double ratio = _gears.Ratio;
+            _gears.Replace(_cfg.GearRatios);
+            _model.OnGearChanged();
+            _sentW = -1;
+            ApplyNow();
+            SaveState();
+            string what = $"gears: {_gears.Count} ({_gears.Ratios[0]:0.00}..{_gears.Ratios[^1]:0.00}), gear {before} ({ratio:0.00}) is now {_gears.Gear} ({_gears.Ratio:0.00})";
+            Log.Info(what);
+            return what;
+        }
+    }
+
     void SaveState()
     {
-        if (_rider is not null) _rider.Gear = _gears.Gear;
-        new BridgeState { Gear = _gears.Gear, ErgIntensity = _ergIntensity, OwnErgW = _switch.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider }.Save();
+        if (_rider is not null) KeepGear(_rider);
+        new BridgeState { Gear = _gears.Gear, GearRatio = _gears.Ratio, ErgIntensity = _ergIntensity, OwnErgW = _switch.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider }.Save();
     }
 
     /// <summary>
@@ -1122,8 +1223,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             if (before is not null ? rider != before : rider is not null)
             {
                 // another rider than the one before: their own gear
-                if (_rider is not null) _rider.Gear = _gears.Gear;
-                int gear = rider is { Gear: > 0 } ? rider.Gear : _cfg.StartGear;
+                if (_rider is not null) KeepGear(_rider);
+                int gear = rider is { Gear: > 0 } ? SavedGear(rider.Gear, rider.GearRatio) : _cfg.FirstGear;
                 if (gear != _gears.Gear)
                 {
                     _gears.Set(gear);
@@ -1166,13 +1267,13 @@ public sealed class BridgeEngine : IAsyncDisposable
             _lowCadence = false;
             double crr = _sim.Crr > 0 ? _sim.Crr : _cfg.Crr;
             _targetW = (int)Math.Round(Math.Max(0, Physics.Power(VirtualSpeedMps(), _sim.GradePercent * _cfg.GradeScale, _cfg.MassKg, crr, _cfg.CdA, _sim.WindMps)));
-            return new TrainerCommand.Simulation(TrainerSimGears.For(_sim, _gears.Ratio, TrainerSpeedKmh() / 3.6, _cfg));
+            return new TrainerCommand.Simulation(TrainerSimGears.For(_sim, RatioNow, TrainerSpeedKmh() / 3.6, _cfg));
         }
         if (_cfg.GearMode == GearMode.GradeOffset)
         {
-            double grade = _sim.GradePercent * _cfg.GradeScale + _cfg.GradePerGear * (_gears.Gear - _cfg.StartGear);
+            double grade = _sim.GradePercent * _cfg.GradeScale + _cfg.GradePerGear * (_gears.Gear - _cfg.FirstGear);
             grade = Math.Round(Math.Clamp(grade, -10, 20), 1);
-            _targetW = (int)_model.RawPower(_cadence, _gears.Ratio, _sim);
+            _targetW = (int)_model.RawPower(_cadence, RatioNow, _sim);
             return new TrainerCommand.Simulation(_sim with { GradePercent = grade });
         }
 
@@ -1186,7 +1287,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             return new TrainerCommand.Simulation(SimParams.Flat); // light, natural resistance to start pedalling
         }
 
-        int w = _model.Update(_cadence, _gears.Ratio, _sim, dt);
+        int w = _model.Update(_cadence, RatioNow, _sim, dt);
         _targetW = w;
         // Avoid a control point write every 250 ms for tiny changes.
         if (_sentW < 0 || Math.Abs(w - _sentW) >= 5 || (w != _sentW && DateTime.UtcNow - _sentAt > TimeSpan.FromSeconds(1)))
@@ -1212,8 +1313,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// tied to the cranks by the Cog, so this is exact and instant, unlike the trainer's cadence estimate.
     /// </summary>
     double VirtualSpeedMps() => _cfg.GearMode == GearMode.TrainerSim
-        ? TrainerSpeedKmh() / 3.6 * _gears.Ratio / _cfg.TrainerGearRatio
-        : Physics.Speed(_cadence, _gears.Ratio, _cfg.WheelCircumferenceM);
+        ? TrainerSpeedKmh() / 3.6 * RatioNow / _cfg.TrainerGearRatio
+        : Physics.Speed(_cadence, RatioNow, _cfg.WheelCircumferenceM);
 
     /// <summary>The trainer rides the virtual gears now: MyWhoosh's free ride, or its workout switched to the gears.</summary>
     bool OnGears => _mode != AppMode.Resistance && RideModeNow is RideMode.Sim or RideMode.Flat;
