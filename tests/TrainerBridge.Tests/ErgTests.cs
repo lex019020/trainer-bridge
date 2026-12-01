@@ -30,20 +30,32 @@ public class ErgTests
         Assert.InRange(ticks / 2 * 0.25, ErgSilence.Limit.TotalSeconds - 0.5, ErgSilence.Limit.TotalSeconds + 0.5);
     }
 
+    static readonly RideSwitch.App FreeRide = new(Erg: false, Grades: true, AfterWorkout: false);
+    static readonly RideSwitch.App Workout = new(Erg: true, Grades: false, AfterWorkout: false);
+    static readonly RideSwitch.App AfterWorkout = new(Erg: false, Grades: true, AfterWorkout: true);
+    static readonly RideSwitch.App Nothing = new(Erg: false, Grades: false, AfterWorkout: false);
+
     [Fact]
-    public void InFreeRideTheSwitchHoldsThePowerRiddenNow()
+    public void InFreeRideBHeldGoesSimFlatErgAndTheOwnErgHoldsThePowerRiddenNow()
     {
         var sw = new RideSwitch(stepW: 10, maxW: 1000);
-        sw.Toggle(appErg: false, powerNowW: 183.4);
-        Assert.True(sw.OwnErg(appErg: false));
-        Assert.Equal(185, sw.OwnW);                          // rounded to 5 W: nothing jumps
+        Assert.Equal(RideMode.Sim, sw.Mode(FreeRide));                 // as MyWhoosh asks
+        Assert.Equal([RideMode.Sim, RideMode.Flat, RideMode.Erg], RideSwitch.Available(FreeRide));
+        Assert.Equal(RideMode.Flat, sw.Next(FreeRide, powerNowW: 140)); // FLAT: the gears at 0 %
+        Assert.True(sw.On);
+        Assert.False(sw.OwnErg(FreeRide));
+        Assert.Equal(RideMode.Erg, sw.NextMode(FreeRide));
+        Assert.Equal(RideMode.Erg, sw.Next(FreeRide, powerNowW: 183.4));
+        Assert.True(sw.OwnErg(FreeRide));
+        Assert.Equal(185, sw.OwnW);                                      // rounded to 5 W: nothing jumps
         sw.Step(1);
         sw.Step(1);
         sw.Step(-1);
         Assert.Equal(195, sw.OwnW);
-        sw.Toggle(appErg: false, powerNowW: 190);             // back to SIM
+        Assert.Equal(RideMode.Sim, sw.Next(FreeRide, powerNowW: 190));   // round to MyWhoosh's grades: no choice any more
         Assert.False(sw.On);
-        sw.Toggle(appErg: false, powerNowW: 0);               // standing: the last own power
+        sw.Next(FreeRide, 0);
+        sw.Next(FreeRide, 0);                                            // ERG again while standing: the last own power
         Assert.Equal(195, sw.OwnW);
     }
 
@@ -60,28 +72,49 @@ public class ErgTests
     }
 
     [Fact]
-    public void InAWorkoutTheSwitchMeansGears()
+    public void InAWorkoutErgIsTheDefaultAndFlatTheOtherNoSimWithoutGrades()
     {
         var sw = new RideSwitch(10, 1000);
-        sw.Toggle(appErg: true, powerNowW: 200);
-        Assert.True(sw.Gears(appErg: true));
-        Assert.False(sw.OwnErg(appErg: true));
-        Assert.Equal(RideSwitch.DefaultW, sw.OwnW);           // the own power is not touched
-        Assert.False(sw.Follow(appErg: true));                // the workout's next targets: still on
-        Assert.True(sw.On);
+        Assert.Equal(RideMode.Erg, sw.Mode(Workout));
+        Assert.False(sw.OwnErg(Workout));                      // the workout's targets, not an own power
+        Assert.Equal([RideMode.Flat, RideMode.Erg], RideSwitch.Available(Workout));
+        Assert.Equal(RideMode.Flat, sw.Next(Workout, powerNowW: 200));
+        Assert.Equal(RideSwitch.DefaultW, sw.OwnW);            // the own power is not touched
+        Assert.False(sw.Follow(appErg: true));                 // the workout's next targets: still FLAT
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));
+        Assert.Equal(RideMode.Erg, sw.Next(Workout, 200));     // back to the workout's ERG
+        Assert.False(sw.On);
     }
 
     [Fact]
-    public void MyWhooshChangingModeItselfEndsTheSwitch()
+    public void AfterAWorkoutFlatIsTheDefaultAndSimCanBeChosen()
     {
         var sw = new RideSwitch(10, 1000);
-        sw.Toggle(appErg: true, powerNowW: 200);
-        Assert.True(sw.Follow(appErg: false));                // ERG switched off in MyWhoosh: its SIM again
+        Assert.Equal(RideMode.Flat, sw.Mode(AfterWorkout));
+        Assert.Equal(RideMode.Erg, sw.Next(AfterWorkout, 160));
+        Assert.True(sw.OwnErg(AfterWorkout));
+        Assert.Equal(RideMode.Sim, sw.Next(AfterWorkout, 160)); // the route's grades again
+        Assert.Equal(RideMode.Flat, sw.Next(AfterWorkout, 160));
+        Assert.False(sw.On);
+        // MyWhoosh connected but sending nothing yet: FLAT, and no SIM to choose
+        Assert.Equal(RideMode.Flat, sw.Mode(Nothing));
+        Assert.Equal([RideMode.Flat, RideMode.Erg], RideSwitch.Available(Nothing));
+    }
+
+    [Fact]
+    public void MyWhooshChangingModeItselfEndsTheChoice()
+    {
+        var sw = new RideSwitch(10, 1000);
+        sw.Next(Workout, 200);                                  // FLAT in the workout
+        Assert.True(sw.Follow(appErg: false));                  // the workout is over: MyWhoosh decides again
         Assert.False(sw.On);
 
-        sw.Toggle(appErg: false, powerNowW: 150);             // own ERG in free ride...
-        Assert.False(sw.Follow(appErg: false));               // ...its grades keep coming: still on
-        Assert.True(sw.Follow(appErg: true));                 // MyWhoosh sends ERG targets: they win
+        sw.Next(FreeRide, 150);                                 // FLAT in free ride...
+        Assert.False(sw.Follow(appErg: false));                 // ...its grades keep coming: still FLAT
+        Assert.True(sw.Follow(appErg: true));                   // a workout starts: its ERG
         Assert.False(sw.On);
+        // a choice MyWhoosh cannot give now counts as none (SIM chosen, then no grades)
+        sw.Next(FreeRide, 0); sw.Next(FreeRide, 0); sw.Next(AfterWorkout, 0);
+        Assert.Equal(RideMode.Flat, sw.Mode(Nothing));
     }
 }

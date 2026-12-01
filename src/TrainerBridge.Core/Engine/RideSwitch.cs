@@ -1,9 +1,21 @@
 namespace TrainerBridge.Core;
 
+/// <summary>What the trainer does in a ride.</summary>
+public enum RideMode
+{
+    /// <summary>MyWhoosh's grades, ridden with the gears.</summary>
+    Sim,
+    /// <summary>The gears on a flat road (0 %).</summary>
+    Flat,
+    /// <summary>A power target: MyWhoosh's in its ERG workout, else the bridge's own ("+" and "−" / B change it).</summary>
+    Erg,
+}
+
 /// <summary>
-/// The rider's ERG/SIM switch (B held in a ride): the opposite of what MyWhoosh asks for. In its ERG workout the bridge
-/// rides the virtual gears on a flat road; in free ride it holds a power of its own, which "+" and B change. A new ride
-/// or MyWhoosh switching ERG on or off by itself ends it: from then on MyWhoosh decides again.
+/// The rider's ride mode, B held in a ride goes to the next one: SIM, FLAT, ERG. Without a choice the mode is what
+/// MyWhoosh asks for: ERG in its workout, SIM in free ride, FLAT after a workout or before MyWhoosh sends anything.
+/// SIM is there only while MyWhoosh sends grades (it sends none during its ERG workout). A new ride, or MyWhoosh going
+/// into or out of ERG by itself, ends the choice.
 /// </summary>
 public sealed class RideSwitch(int stepW, int maxW)
 {
@@ -11,44 +23,66 @@ public sealed class RideSwitch(int stepW, int maxW)
     public const int MinW = 50;
     public const int DefaultW = 150;
 
+    /// <summary>What MyWhoosh does now: its ERG targets, its grades, and whether a workout just ended.</summary>
+    public readonly record struct App(bool Erg, bool Grades, bool AfterWorkout);
+
     bool _forErg;
 
-    /// <summary>Switched: the opposite of MyWhoosh's mode.</summary>
-    public bool On { get; private set; }
+    /// <summary>The rider's choice; null: what MyWhoosh asks for.</summary>
+    public RideMode? Choice { get; private set; }
+
+    /// <summary>The rider chose a mode of their own.</summary>
+    public bool On => Choice is not null;
 
     /// <summary>The own ERG power (kept for the next time, also across restarts).</summary>
     public int OwnW { get; private set; } = DefaultW;
 
     public int StepW => stepW;
 
-    /// <summary>The own ERG holds the power now (MyWhoosh is not in ERG).</summary>
-    public bool OwnErg(bool appErg) => On && !appErg;
+    public static RideMode Default(App app) =>
+        app.Erg ? RideMode.Erg : app.Grades && !app.AfterWorkout ? RideMode.Sim : RideMode.Flat;
 
-    /// <summary>The workout is ridden with the gears now (MyWhoosh is in ERG).</summary>
-    public bool Gears(bool appErg) => On && appErg;
+    /// <summary>The modes there are now, in the switch's order.</summary>
+    public static IReadOnlyList<RideMode> Available(App app) =>
+        app.Grades && !app.Erg ? [RideMode.Sim, RideMode.Flat, RideMode.Erg] : [RideMode.Flat, RideMode.Erg];
 
-    /// <summary>
-    /// Switches. The own ERG starts at the power ridden now (rounded to 5 W) so that nothing jumps, or at the last
-    /// own power when the rider is not pedalling.
-    /// </summary>
-    public void Toggle(bool appErg, double powerNowW)
+    /// <summary>The mode now: the rider's choice while there is one, else what MyWhoosh asks for.</summary>
+    public RideMode Mode(App app) => Choice is { } c && Available(app).Contains(c) ? c : Default(app);
+
+    /// <summary>The bridge holds its own power now (ERG outside MyWhoosh's ERG workout).</summary>
+    public bool OwnErg(App app) => Mode(app) == RideMode.Erg && !app.Erg;
+
+    /// <summary>Where B held goes from here.</summary>
+    public RideMode NextMode(App app)
     {
-        On = !On;
-        _forErg = appErg;
-        if (On && !appErg && powerNowW >= MinW) OwnW = Clamp((int)Math.Round(powerNowW / 5) * 5);
+        var modes = Available(app).ToList();
+        return modes[(modes.IndexOf(Mode(app)) + 1) % modes.Count];
     }
 
-    /// <summary>MyWhoosh's mode now; true when the switch ended because MyWhoosh itself went into or out of ERG.</summary>
+    /// <summary>
+    /// B held: the next mode. Coming back to what MyWhoosh asks for ends the choice. The own ERG starts at the power
+    /// ridden now (rounded to 5 W) so that nothing jumps, or at the last own power when the rider is not pedalling.
+    /// </summary>
+    public RideMode Next(App app, double powerNowW)
+    {
+        var next = NextMode(app);
+        Choice = next == Default(app) ? null : next;
+        _forErg = app.Erg;
+        if (next == RideMode.Erg && !app.Erg && powerNowW >= MinW) OwnW = Clamp((int)Math.Round(powerNowW / 5) * 5);
+        return next;
+    }
+
+    /// <summary>MyWhoosh's mode now; true when the choice ended because MyWhoosh itself went into or out of ERG.</summary>
     public bool Follow(bool appErg)
     {
-        if (!On || appErg == _forErg) return false;
-        On = false;
+        if (Choice is null || appErg == _forErg) return false;
+        Choice = null;
         return true;
     }
 
-    public void Clear() => On = false;
+    public void Clear() => Choice = null;
 
-    /// <summary>"+" (1) or B (-1) in the own ERG.</summary>
+    /// <summary>"+" (1) or "−" / B (-1) in the own ERG.</summary>
     public void Step(int direction) => OwnW = Clamp(OwnW + direction * stepW);
 
     /// <summary>A saved own power (state.json), or one taken back.</summary>

@@ -152,8 +152,8 @@ public sealed class BridgeConfig
     public int ErgIntensityMin { get; set; } = 50;
     public int ErgIntensityMax { get; set; } = 150;
     /// <summary>
-    /// B held in a ride switches ERG/SIM against MyWhoosh: a workout with the gears, or free ride with the bridge's own
-    /// ERG power, which each "+" / B changes by <see cref="OwnErgStepW"/>.
+    /// B held in a ride goes to the next ride mode: SIM (MyWhoosh's grades), FLAT (0 %, the gears), ERG (the workout's
+    /// targets, or in free ride the bridge's own power, which each "+" / "−" changes by <see cref="OwnErgStepW"/>).
     /// </summary>
     public bool RideSwitch { get; set; } = true;
     public int OwnErgStepW { get; set; } = 10;
@@ -162,7 +162,7 @@ public sealed class BridgeConfig
     /// ridden with the gears, until the next ride; false: the route's grades.
     /// </summary>
     public bool FlatAfterWorkout { get; set; } = true;
-    /// <summary>How long B is held for the ERG / SIM switch (a ring around B in the gear window fills meanwhile).</summary>
+    /// <summary>How long B is held for the next ride mode (a ring around B in the gear window fills meanwhile).</summary>
     public int RideSwitchHoldMs { get; set; } = 3000;
 
     public int MinPowerW { get; set; } = 30;

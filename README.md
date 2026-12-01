@@ -72,21 +72,26 @@ gears will work, but the load may differ from the calculated one; you can adjust
    "105 %  target … W". A new workout starts at 100 %. The gear and the intensity survive a restart of the bridge.
    **The gear window** shows what the buttons do: the big number is what "+" and B change now (the gear "12 / 24"; in
    a workout with ERG its intensity "100 %"; in the own ERG its power "185 W"), with the "+" and B badges beside it.
-   **ERG / SIM switch: hold B for 3 seconds in a ride.** The window shows the switch: SIM | ERG with the active mode
-   highlighted and the B badge next to it. Once B is held past 0.4 s (a press to shift
-   shows nothing) the ring around that B fills and "keep holding: SIM in 1.1 s" counts down; when the ring is full it
-   flashes green and the highlight slides over. It does the opposite of what MyWhoosh asks for:
-   - in a workout with ERG: the gears on a flat road (the window shows "SIM  workout"); MyWhoosh's targets are
-     ignored until B is held again;
-   - in free ride: the bridge's own ERG ("ERG  own 185 W"). It starts at the power you ride now (rounded to 5 W;
-     standing still, at the last own power, 150 W the first time), and "+" / B change it by 10 W
-     (`OwnErgStepW`). The own power survives a restart of the bridge.
+   **Ride modes: SIM, FLAT, ERG — hold B for 3 seconds in a ride for the next one.** The window shows the switch
+   SIM | FLAT | ERG with the active mode highlighted (white, blue, amber) and the B badge next to it. Once B is held
+   past 0.4 s (a press to shift shows nothing) the ring around that B fills and "keep holding: FLAT in 1.1 s" counts
+   down; when the ring is full it flashes green and the highlight slides over.
+   - **SIM**: MyWhoosh's grades with the gears (free ride).
+   - **FLAT**: the gears on a flat road, 0 % ("FLAT  workout" in a workout, "FLAT  0 %" in free ride).
+   - **ERG**: in a workout MyWhoosh's targets; in free ride the bridge's own power ("ERG  own  now 183 W", the big
+     number its target). The own power starts at the power you ride now (rounded to 5 W; standing still, at the last
+     own power, 150 W the first time), "+" / B (or the left Click's "−") change it by 10 W (`OwnErgStepW`), and it
+     survives a restart of the bridge.
+   Without a choice the mode is what MyWhoosh asks for: ERG in a workout, SIM in free ride. B held goes SIM → FLAT →
+   ERG → SIM; in a workout with ERG MyWhoosh sends no grades, so there SIM is grey and B held goes ERG ↔ FLAT (to ride
+   a workout's route with its grades, switch ERG off in MyWhoosh: SIM can then be chosen). Coming round to MyWhoosh's
+   own mode ends the choice, and so does a new ride or MyWhoosh switching ERG on or off by itself.
    The short step of that B press (a gear, 5 %, 10 W) is taken back as soon as B is held past 0.4 s, so letting go
-   before the 3 s does nothing at all. Holding B again
-   returns to what MyWhoosh asks for, and so does a new ride or MyWhoosh switching ERG on or off by itself.
+   before the 3 s does nothing at all.
    **After a workout** (MyWhoosh shows its summary and, once it is closed, rides on along the route with its grades)
-   the road stays flat, as in the workout ridden with the gears, until the next ride: "flat after workout" in the
-   window (`FlatAfterWorkout: false` — the route's grades instead). The same when ERG is switched off in a workout.
+   the mode is FLAT, as in the workout ridden with the gears, until the next ride: "FLAT  after workout" in the window
+   (`FlatAfterWorkout: false` — SIM with the route's grades instead); SIM can be chosen with B held. The same when ERG is
+   switched off in a workout.
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right.
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
    MyWhoosh: there is neither a key nor an OpenBikeControl command for it); after the click the cursor moves to the
@@ -134,7 +139,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
    After a click or a scroll the bridge looks at the screen every 40 ms until it has settled, so the frame shows on
    the new screen right when MyWhoosh's animation ends (during the slide itself it is hidden).
    **Holding** a button for an action fills a ring around its badge (and the "Hold:" badge in the legend) while you
-   hold it: full means it fires, then it flashes; let go early and it shrinks back. Holding B in a ride (the ERG / SIM
+   hold it: full means it fires, then it flashes; let go early and it shrinks back. Holding B in a ride (the ride modes,
    switch) fills the ring around B in the gear window.
    Scrolling: the workout grid has "‹ scroll" / "scroll ›" items at its edges (MyWhoosh scrolls it only with its own
    focus, so the bridge presses OpenBikeControl left/right; the mouse wheel while OpenBikeControl is off); the event list and the garage have "scroll up" /
@@ -199,7 +204,7 @@ gears will work, but the load may differ from the calculated one; you can adjust
     then show the arrows (↑ ← → ↓ in blue) instead of Y / Z / A / B, and "−" on the back button. In a ride ← and →
     steer (at a junction they click the tile on that side, like Z and A) and "−" is the step down (the gear, the ERG
     intensity or the own ERG power): "+" on the right goes up, "−" on the left goes down, and B on the right only
-    switches ERG / SIM (held 3 s); the gear window shows "+" and "−". ↑ and ↓ are free for now. Once the left Click
+    changes the ride mode (held 3 s); the gear window shows "+" and "−". ↑ and ↓ are free for now. Once the left Click
     has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
     The gear window has a dot for each puck (right, left: amber while it reconnects); in a menu, where the gear window is
     hidden, the legend says "Left Click reconnecting…" for those seconds. Without the Zwift app's unlock the left puck
@@ -264,7 +269,7 @@ Then, with the bridge running, in the device connection window:
 - `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
   Microsoft Store app by default, or a path to `MyWhoosh.exe`).
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
-- `RideSwitch: false` — no ERG / SIM switch on holding B in a ride; `RideSwitchHoldMs` (3000) — how long to hold B;
+- `RideSwitch: false` — no ride modes on holding B in a ride (always what MyWhoosh asks for); `RideSwitchHoldMs` (3000) — how long to hold B;
   `OwnErgStepW` (10) — the own ERG's step.
 - `MenuNavigation: false` — leave the Click buttons alone in MyWhoosh menus; `MenuHoldMs` (600) — how long to hold a
   button in menus; `MenuLongPressMs` (800) — how long to hold Y in a ride to open the pause menu.

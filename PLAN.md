@@ -424,3 +424,14 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      after MyWhoosh is gone the link is let go (`BleLink.Wanted`, `IClickDevice.ConnectWhen`) so the puck sleeps; with
      MyWhoosh running again it is connected once a press wakes it.
    - Not done: a use for ↑ ↓, the battery cost of a RESET every ~47 s.
+
+### Ride modes (2026-12-01)
+
+SIM | FLAT | ERG instead of the ERG / SIM switch (the user: FLAT in free ride too, as in workouts; all modes in
+workouts, ERG the default). `RideSwitch` keeps the rider's choice (null: what MyWhoosh asks for: ERG in its workout,
+SIM in free ride, FLAT after a workout or before MyWhoosh sends anything); B held 3 s goes SIM → FLAT → ERG → SIM,
+coming round to MyWhoosh's own mode ends the choice, so does a new ride or MyWhoosh going into or out of ERG. SIM is
+there only while MyWhoosh sends grades: during its ERG workout it sends none, so there the switch is ERG ↔ FLAT and SIM
+is grey (switching ERG off in MyWhoosh gives grades: SIM can be chosen then). ERG outside a workout is the own power.
+The gear window's pill has three segments (white, blue, amber) and the countdown names the next mode. Ride CSV / status
+mode names: Sim, Flat, FlatInWorkout, FlatAfterWorkout, Erg, OwnErg, Idle, Resistance.
