@@ -268,7 +268,8 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
 
 1. **Check and calibrate the gears** while riding: the shift, the feel on the flat and on climbs, comparison with `Power`;
    a one-hour ride and log analysis (`scripts/laptop.ps1 -Summary`). Turns by mouse click are checked; badges — look at them while riding.
-2. **Groupset presets** (setting `Groupset`, default `Zwift24` — as now). Ratios
+2. **Groupset presets** — superseded by "Gears: what the rides show, and the plan (2026-12-01)" below (gear
+   tables from easiest / hardest / count); real groupsets stay an idea for later. The first idea (setting `Groupset`, default `Zwift24` — as now). Ratios
    are computed from the chainrings and the cassette, with two chainrings — in order without repeats (like synchronized shifting), "+"/"B" —
    one step at a time; the gear window could show "50×17" instead of the number. Candidates (easiest – hardest):
    - road: Shimano 105/Ultegra 12s 50/34 × 11-34 (1.00–4.55), 52/36 × 11-30 (1.20–4.73);
@@ -463,3 +464,46 @@ A second rider (her own MyWhoosh profile, Gradient off: flat with gears) rode ~2
   long ride, mostly with no Click event near them (2026-11-18, 19, 24, 26: none within 25 s; 11-28: after the right
   Click's failed set-up). Not changed: the D500's link drops by itself now and then; a low left Click fails its
   reconnects more often. Recovery (30–60 s of connect / disconnect on Windows) is the part worth a look with the trainer.
+
+### Gears: what the rides show, and the plan (2026-12-01)
+
+The user: "the steps seem too big, small gears are missing, and above 14 I hardly shifted". From the ride CSVs of
+2026-11-14 … 12-01 (rows with ≥ 40 rpm and ≥ 20 W in the gear modes: the user ~5.6 h, the second rider ~1.9 h):
+
+| | |
+|---|---|
+| Where the user rides | 71 % of the time on −2…1 %, mostly gears 11–12 (52 % of all time: ratio 2.22–2.40, ~91 rpm, 130–150 W) |
+| Climbs | 5–8 %: median gear 2, 57 % of the time in gears 1–2; 8–12 %: gear 1 82 % of the time at 70 rpm; 12 %+: always gear 1, 57 rpm (30 % of all gear-1 time below 70 rpm) |
+| The top | gears 15–24 (10 of 24): 3 % of the time; 18–24: 0.4 % |
+| Shifting | ~180 shifts an hour; half of the shift groups are 2+ steps at once, 135 of 4+ (up to 16): from the flat gear to the climbing one ~10 gears are crossed |
+| One step | at the same cadence +22 % / −14 % power (median of ~300 shifts) |
+| The second rider (Gradient off: flat) | gears 10–14 93 % of the time, 12–13 most |
+
+Why one step is so big: on the flat the power grows about as ratio^2.5 (air), so Zwift's 8–9 % steps in the middle
+are +22 % power; 6.9 % steps would still be ~+20 %, a ~10 % power step needs a 3.5–4 % ratio step. And the virtual
+speed follows the gear at once (no inertia of rider and bike): after a shift the same cadence asks for the new speed's
+power right away, while on a road the speed stays for a moment and the cadence changes instead.
+
+Candidate tables (75 kg, CdA ~0.4; "12 %" = the easiest gear at 12 % and 150 W, "top" = the hardest at 95 rpm):
+
+| Table | Gears | Steps | 12 % at 150 W | 15 % at 150 W | Top | In 0.75–3.03 (gears 1–15 now) |
+|---|---|---|---|---|---|---|
+| Zwift (now) | 24, 0.75–5.49 | 6–16 %, 16 % at the bottom | 62 rpm | 50 rpm | 66 km/h | 15 |
+| Climbing | 24, 0.50–3.50 | 8.8 % | 93 rpm | 75 rpm | 42 km/h | 17 (+5 below, 2 above) |
+| Fine | 30, 0.50–3.50 | 6.9 % | 93 rpm | 75 rpm | 42 km/h | 21 (+6 below, 3 above) |
+
+The plan:
+1. **Tables from three numbers**: easiest, hardest, how many (equal steps). Presets "Zwift" (as now), "Climbing",
+   "Fine", and "Custom" (the three numbers); `GearRatios` (a list) stays for anything else. Config `Gears` (preset
+   name) or `GearEasiest` / `GearHardest` / `GearCount`; applied without a restart.
+2. **A simple page**: "Gears" in the setup wizard and the tray menu. The presets as three choices, each with what it
+   means in riding terms, computed with the rider's weight: "a 12 % climb at 150 W: 93 rpm", "fastest at 95 rpm:
+   42 km/h", "one step: +20 % power on the flat". "Custom": easiest and hardest as sliders, steps fine / normal /
+   coarse, the same sentences updating. Optional: the gears as a strip, shaded where the rides were (from the CSVs).
+3. **Gears survive a change**: the remembered gear (per rider, and the start gear) is kept by ratio, the nearest one
+   in the new table (`state.json` gets the ratio next to the number).
+4. **Softer shifts** (to try on the bike): the resistance follows a shift over 1–2 s, as the speed of a real bike
+   would, instead of at once (`ShiftSmoothing`: 0 / 1 / 2 s); check in the CSV how the power moves after a shift.
+5. **More gears, the same presses**: holding "+" or "−" in a ride keeps stepping (every ~0.25 s), so a jump of
+   several gears is one hold. B held stays the mode switch; "+" held and the left "−" held are free now.
+6. Later, if needed: a table per MyWhoosh account (the second rider's range differs), the global one by default.
