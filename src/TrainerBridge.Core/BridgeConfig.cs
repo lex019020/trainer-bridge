@@ -90,6 +90,17 @@ public sealed class BridgeConfig
     public int StartGear { get; set; }
     /// <summary>The gear to start in (and for a rider seen the first time).</summary>
     [JsonIgnore] public int FirstGear => StartGear > 0 ? Math.Clamp(StartGear, 1, GearRatios.Length) : GearTable.Nearest(GearRatios, GearTable.StartRatio);
+    /// <summary>
+    /// The gears in FLAT, where a climbing table's easy half is no use: FlatRoad (30 gears 1.60–5.00, steps of 4 %, up to a sprint),
+    /// Same (the table above), or Custom (<see cref="FlatGearEasiest"/> to <see cref="FlatGearHardest"/> in
+    /// <see cref="FlatGearCount"/> gears). Going between SIM and FLAT keeps the ratio: the gear nearest it.
+    /// </summary>
+    public FlatGearPreset FlatGears { get; set; } = FlatGearPreset.FlatRoad;
+    public double FlatGearEasiest { get; set; } = 1.60;
+    public double FlatGearHardest { get; set; } = 5.00;
+    public int FlatGearCount { get; set; } = 30;
+    /// <summary>The ratios in FLAT, filled from <see cref="FlatGears"/> (the same array as <see cref="GearRatios"/> for Same).</summary>
+    [JsonIgnore] public double[] FlatGearRatios { get; private set; } = GearTable.FlatRoad;
     /// <summary>Holding "+" (right Click) or "−" (left Click) in a ride keeps stepping: after <see cref="GearRepeatDelayMs"/>, one step every <see cref="GearRepeatMs"/>.</summary>
     public bool GearRepeat { get; set; } = true;
     public int GearRepeatDelayMs { get; set; } = 500;
@@ -284,6 +295,9 @@ public sealed class BridgeConfig
         GearEasiest = Math.Clamp(GearEasiest, GearTable.MinRatio, GearTable.MaxRatio / 1.2);
         GearHardest = Math.Clamp(GearHardest, GearEasiest * 1.2, GearTable.MaxRatio);
         GearCount = (int)Math.Clamp(GearCount, GearTable.MinCount, GearTable.MaxCount);
+        FlatGearEasiest = Math.Clamp(FlatGearEasiest, GearTable.MinRatio, GearTable.MaxRatio / 1.2);
+        FlatGearHardest = Math.Clamp(FlatGearHardest, FlatGearEasiest * 1.2, GearTable.MaxRatio);
+        FlatGearCount = (int)Math.Clamp(FlatGearCount, GearTable.MinCount, GearTable.MaxCount);
         // a list of its own in config.json (anything but the Zwift table, which is also the property's default)
         OwnRatios = GearRatios is { Length: > 0 } && !GearRatios.SequenceEqual(GearTable.Default);
         ApplyGears();
@@ -302,10 +316,14 @@ public sealed class BridgeConfig
         if (WheelCircumferenceM is < 1 or > 3) WheelCircumferenceM = 2.105;
     }
 
-    /// <summary>Fills <see cref="GearRatios"/> from <see cref="Gears"/> (after a change of the gear settings), unless config.json has its own list.</summary>
+    /// <summary>
+    /// Fills <see cref="GearRatios"/> from <see cref="Gears"/> (after a change of the gear settings), unless config.json
+    /// has its own list, and <see cref="FlatGearRatios"/> from <see cref="FlatGears"/>.
+    /// </summary>
     public void ApplyGears()
     {
         if (!OwnRatios) GearRatios = GearTable.For(Gears, GearEasiest, GearHardest, GearCount);
+        FlatGearRatios = GearTable.ForFlat(FlatGears, GearRatios, FlatGearEasiest, FlatGearHardest, FlatGearCount);
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);

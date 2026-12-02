@@ -13,6 +13,17 @@ public enum GearPreset
     Custom,
 }
 
+/// <summary>The gears in FLAT (setting <see cref="BridgeConfig.FlatGears"/>): a flat road needs no climbing gears.</summary>
+public enum FlatGearPreset
+{
+    /// <summary>30 gears 1.60–5.00, equal steps of 4 % (about +10 % power): about 45 W to 1000 W (a sprint) at 90 rpm.</summary>
+    FlatRoad,
+    /// <summary>The same table as SIM (<see cref="BridgeConfig.Gears"/>).</summary>
+    Same,
+    /// <summary>FlatGearEasiest to FlatGearHardest in FlatGearCount equal steps.</summary>
+    Custom,
+}
+
 public static class GearTable
 {
     /// <summary>
@@ -45,6 +56,16 @@ public static class GearTable
         GearPreset.Fine => Even(0.50, 3.50, 30),
         GearPreset.Custom => Even(easiest, hardest, count),
         _ => Default,
+    };
+
+    /// <summary>The flat road's gears: 30 from 1.60 to 5.00, about 45 W to a 1000 W sprint at 90 rpm, each step about +10 % power.</summary>
+    public static readonly double[] FlatRoad = Even(1.60, 5.00, 30);
+
+    public static double[] ForFlat(FlatGearPreset preset, double[] sim, double easiest, double hardest, int count) => preset switch
+    {
+        FlatGearPreset.Same => sim,
+        FlatGearPreset.Custom => Even(easiest, hardest, count),
+        _ => FlatRoad,
     };
 
     /// <summary>How many gears give steps of about <paramref name="stepPercent"/> % between the two ratios.</summary>
@@ -91,6 +112,32 @@ public static class GearInfo
         int i = Math.Min(GearTable.Nearest(ratios, cruise) - 1, ratios.Count - 2);
         double P(double r) => Physics.Power(Physics.Speed(90, r, cfg.WheelCircumferenceM), 0, massKg, cfg.Crr, cfg.CdA);
         return 100 * (P(ratios[i + 1]) / P(ratios[i]) - 1);
+    }
+
+    /// <summary>The ratio that needs <paramref name="watts"/> on a flat road at <paramref name="rpm"/>.</summary>
+    public static double FlatRatioFor(double watts, double rpm, double massKg, BridgeConfig cfg)
+    {
+        double lo = 0.05, hi = 20;
+        for (int i = 0; i < 60; i++)
+        {
+            double r = (lo + hi) / 2;
+            if (Physics.Power(Physics.Speed(rpm, r, cfg.WheelCircumferenceM), 0, massKg, cfg.Crr, cfg.CdA) > watts) hi = r; else lo = r;
+        }
+        return (lo + hi) / 2;
+    }
+
+    /// <summary>
+    /// One line for FLAT: the table, which gears ride 60 to 300 W at 90 rpm (the rest of a climbing table is no use on a
+    /// flat road), the power of the hardest one (a sprint) and of one step.
+    /// </summary>
+    public static string DescribeFlat(IReadOnlyList<double> ratios, double massKg, BridgeConfig cfg)
+    {
+        if (ratios.Count == 0) return "";
+        int from = GearTable.Nearest(ratios, FlatRatioFor(60, 90, massKg, cfg));
+        int to = GearTable.Nearest(ratios, FlatRatioFor(300, 90, massKg, cfg));
+        double top = Physics.Power(Physics.Speed(90, ratios[^1], cfg.WheelCircumferenceM), 0, massKg, cfg.Crr, cfg.CdA);
+        return $"{ratios.Count} gears {ratios[0]:0.00}–{ratios[^1]:0.00}, steps of {GearTable.StepPercent(ratios):0.#} %. " +
+               $"At 90 rpm: gears {from}–{to} for 60–300 W, {top:0} W in gear {ratios.Count}; one step: {FlatStepPercent(ratios, massKg, cfg):+0;-0} % power.";
     }
 
     /// <summary>One line: the table and what it gives on a 12 % climb, at the top and per step.</summary>
@@ -150,25 +197,29 @@ public static class Physics
 public sealed class GearBox
 {
     double[] _ratios;
-    public GearBox(double[] ratios, int start) { _ratios = ratios; Gear = Math.Clamp(start, 1, ratios.Length); }
+    /// <summary>The ratio of the gear the rider last chose: another table goes to the gear nearest it, so going to a table and back lands where it was.</summary>
+    double _chosen;
+    public GearBox(double[] ratios, int start) { _ratios = ratios; Gear = Math.Clamp(start, 1, ratios.Length); _chosen = Ratio; }
 
     public int Gear { get; private set; }
     public int Count => _ratios.Length;
     public double Ratio => _ratios[Gear - 1];
     public IReadOnlyList<double> Ratios => _ratios;
 
-    /// <summary>Another table: the gear becomes the one nearest the ratio ridden now.</summary>
+    /// <summary>This table is the one in use (the same array).</summary>
+    public bool Uses(double[] ratios) => ReferenceEquals(_ratios, ratios);
+
+    /// <summary>Another table: the gear becomes the one nearest the ratio of the gear last chosen.</summary>
     public void Replace(double[] ratios)
     {
         if (ratios.Length == 0) return;
-        double was = Ratio;
         _ratios = ratios;
-        Gear = GearTable.Nearest(ratios, was);
+        Gear = GearTable.Nearest(ratios, _chosen);
     }
 
-    public bool Up() { if (Gear >= _ratios.Length) return false; Gear++; return true; }
-    public bool Down() { if (Gear <= 1) return false; Gear--; return true; }
-    public void Set(int gear) => Gear = Math.Clamp(gear, 1, _ratios.Length);
+    public bool Up() { if (Gear >= _ratios.Length) return false; Gear++; _chosen = Ratio; return true; }
+    public bool Down() { if (Gear <= 1) return false; Gear--; _chosen = Ratio; return true; }
+    public void Set(int gear) { Gear = Math.Clamp(gear, 1, _ratios.Length); _chosen = Ratio; }
 }
 
 /// <summary>

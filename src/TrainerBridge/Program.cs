@@ -192,7 +192,7 @@ static class Program
     }
 
     /// <summary>
-    /// Developer tool: "settings-preview dir [preset]" draws the settings window's pages off screen (settings-1.png ...), the
+    /// Developer tool: "settings-preview dir [preset] [tall]" draws the settings window's pages off screen (settings-1.png ...), the
     /// gears page with the preset given.
     /// </summary>
     static int SettingsPreview(string[] a)
@@ -203,7 +203,7 @@ static class Program
         var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01", ClickAddress = "CC:0A:DF:00:00:01" };
         if (a.Length > 1 && Enum.TryParse<GearPreset>(a[1], ignoreCase: true, out var preset)) { cfg.Gears = preset; cfg.ApplyGears(); }
         using var form = new SetupForm(cfg, running: true, preview: true, settings: true);
-        var pages = form.RenderPages();
+        var pages = form.RenderPages(height: a.Contains("tall", StringComparer.OrdinalIgnoreCase) ? 1500 : 0);
         for (int i = 0; i < pages.Count; i++)
         {
             var path = Path.Combine(dir, $"settings-{i + 1}.png");
