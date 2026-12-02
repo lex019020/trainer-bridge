@@ -127,7 +127,7 @@ static class Program
             (new OverlayState(11, 24, "SIM", "1.5 %  145 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
                 LeftClick: LinkDot.Reconnecting, DownLetter: "−"), null),
             // FLAT in free ride, and in a workout (no SIM there: MyWhoosh sends no grades with its ERG on)
-            (new OverlayState(11, 24, "FLAT", "0 %  132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
+            (new OverlayState(11, 30, "FLAT", "0 %  132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
                 LeftClick: LinkDot.On, DownLetter: "−", NextMode: "ERG"), null),
             (new OverlayState(12, 24, "FLAT", "workout  140 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
                 SimAvailable: false, NextMode: "ERG"), new HoldProgress("B", HoldStage.Started, now.AddMilliseconds(-1900), 3000, "ERG / SIM")),

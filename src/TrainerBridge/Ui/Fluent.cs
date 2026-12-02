@@ -668,10 +668,13 @@ sealed class OptionCard : Card
     }
 }
 
-/// <summary>The devices as line drawings: the trainer, a Click puck (the right one with its two buttons, the left one with "−").</summary>
+/// <summary>
+/// The devices as line drawings: the Van Rysel D500 trainer from the side, a Zwift Click v2 puck (a rounded diamond: the
+/// right one with its four buttons, the left one with its round pad), and the app (a screen: MyWhoosh).
+/// </summary>
 sealed class DeviceIcon : Control
 {
-    public enum Shape { Trainer, RightClick, LeftClick }
+    public enum Shape { Trainer, RightClick, LeftClick, App }
 
     public DeviceIcon(Shape shape)
     {
@@ -688,31 +691,61 @@ sealed class DeviceIcon : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        float u = Width / 32f;
-        using var pen = new Pen(Fluent.Text, 1.6f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-        switch (Kind)
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Draw(e.Graphics, Kind, new RectangleF(0, 0, Width, Width), Fluent.Text, 1.6f * Width / 32f);
+    }
+
+    /// <summary>One device in a square box (drawn on a grid of 32 × 32) with the given colour and line width.</summary>
+    public static void Draw(Graphics g, Shape shape, RectangleF box, Color color, float lineWidth)
+    {
+        float u = box.Width / 32f;
+        PointF P(float x, float y) => new(box.X + x * u, box.Y + y * u);
+        RectangleF Circle(float x, float y, float r) => new(box.X + (x - r) * u, box.Y + (y - r) * u, 2 * r * u, 2 * r * u);
+        using var pen = new Pen(color, lineWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var fill = new SolidBrush(color);
+        switch (shape)
         {
             case Shape.Trainer:
-                g.DrawEllipse(pen, 4 * u, 13 * u, 14 * u, 14 * u);
-                g.DrawEllipse(pen, 9 * u, 18 * u, 4 * u, 4 * u);
-                g.DrawLines(pen, [new PointF(18 * u, 20 * u), new PointF(24 * u, 20 * u), new PointF(27 * u, 11 * u), new PointF(14 * u, 11 * u)]);
-                g.DrawLine(pen, 5 * u, 29 * u, 27 * u, 29 * u);
+            {
+                // the D500 from the side: the arm from the front foot up to the round cover of the drive with the cog
+                // in its middle, and the leg from there down to the back foot
+                PointF c = P(19.5f, 9.5f);
+                float r = 7 * u;
+                PointF foot = P(6, 27), top = P(15.4f, 14.8f);
+                using (var arm = new Pen(color, lineWidth * 2.3f) { StartCap = LineCap.Round, EndCap = LineCap.Flat })
+                    g.DrawLine(arm, foot, top);
+                g.DrawEllipse(pen, c.X - r, c.Y - r, 2 * r, 2 * r);
+                g.FillEllipse(fill, Circle(19.5f, 9.5f, 2.6f));
+                using (var leg = new Pen(color, lineWidth * 1.15f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawLine(leg, P(22.65f, 15.8f), P(27, 27.5f));
+                g.DrawLine(pen, P(3, 28.5f), P(9, 28.5f));
+                g.DrawLine(pen, P(24, 28.5f), P(30, 28.5f));
+                break;
+            }
+            case Shape.App:
+                using (var path = Fluent.Round(new RectangleF(box.X + 3 * u, box.Y + 6 * u, 26 * u, 17 * u), 3 * u)) g.DrawPath(pen, path);
+                g.DrawLine(pen, P(16, 23), P(16, 27.5f));
+                g.DrawLine(pen, P(10, 27.5f), P(22, 27.5f));
                 break;
             default:
-                using (var path = Fluent.Round(new RectangleF(7 * u, 3 * u, 18 * u, 26 * u), 9 * u)) g.DrawPath(pen, path);
-                if (Kind == Shape.RightClick)
+            {
+                // a rounded square turned into a diamond
+                using (var body = Fluent.Round(new RectangleF(box.X + 6.5f * u, box.Y + 6.5f * u, 19 * u, 19 * u), 5.5f * u))
+                using (var turn = new Matrix())
                 {
-                    g.DrawEllipse(pen, 13.8f * u, 8.5f * u, 4.4f * u, 4.4f * u);
-                    g.DrawEllipse(pen, 13.8f * u, 18.5f * u, 4.4f * u, 4.4f * u);
+                    turn.RotateAt(45, P(16, 16));
+                    body.Transform(turn);
+                    g.DrawPath(pen, body);
                 }
+                if (shape == Shape.RightClick)
+                    // Y, Z, A, B in a diamond
+                    foreach (var (x, y) in new[] { (16f, 10.6f), (10.6f, 16f), (21.4f, 16f), (16f, 21.4f) })
+                        g.FillEllipse(fill, Circle(x, y, 2.1f));
                 else
-                {
-                    g.DrawLine(pen, 13 * u, 11 * u, 19 * u, 11 * u);
-                    g.DrawEllipse(pen, 13.8f * u, 18.5f * u, 4.4f * u, 4.4f * u);
-                }
+                    // the round pad of the arrows
+                    g.DrawEllipse(pen, Circle(16, 16, 5.6f));
                 break;
+            }
         }
     }
 }

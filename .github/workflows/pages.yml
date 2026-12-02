@@ -1,5 +1,6 @@
 # Publishes the one-page website (site/) to GitHub Pages: https://lex019020.github.io/trainer-bridge/
-# The page's images and llms.txt are not kept twice: they are copied in from docs/ and the repository root here.
+# The page's images and llms.txt are not kept twice: they are copied in from docs/ and the repository root here, and
+# the page's version (VERSION) comes from Directory.Build.props, so a new release updates the site too.
 name: website
 
 on:
@@ -11,6 +12,7 @@ on:
       - docs/social-preview.png
       - docs/screenshots/**
       - llms.txt
+      - Directory.Build.props
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -37,6 +39,9 @@ jobs:
           cp docs/logo.png docs/social-preview.png llms.txt _site/
           cp docs/screenshots/*.png _site/screenshots/
           sed -i "s/LASTMOD/$(git log -1 --format=%cs)/" _site/sitemap.xml
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          test -n "$version"
+          sed -i "s/VERSION/$version/g" _site/index.html
           ls -R _site
 
       - uses: actions/configure-pages@v6
