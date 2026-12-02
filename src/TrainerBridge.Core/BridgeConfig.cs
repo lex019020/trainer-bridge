@@ -144,6 +144,12 @@ public sealed class BridgeConfig
     /// hold Y, then A confirms (any other button cancels).
     /// </summary>
     public bool LaunchOffer { get; set; } = true;
+    /// <summary>Look for a new version on GitHub (a minute after start, then every 6 hours).</summary>
+    public bool CheckUpdates { get; set; } = true;
+    /// <summary>Install a new version by itself, while no ride is on (MyWhoosh not running); off: the tray menu offers it.</summary>
+    public bool InstallUpdates { get; set; } = true;
+    /// <summary>Where the releases are: GitHub's "owner/name".</summary>
+    public string UpdateRepository { get; set; } = "lex019020/trainer-bridge";
     /// <summary>How to start MyWhoosh: the Microsoft Store app (as here) or a path to MyWhoosh.exe.</summary>
     public string MyWhooshLaunch { get; set; } = @"shell:AppsFolder\MyWhooshTechnologyService.644173E064ED2_eps1123pz0kt0!MYWHOOSH";
     /// <summary>After the bridge clicks (menus, junction tiles): leave the mouse pointer in the bottom right corner, out

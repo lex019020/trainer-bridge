@@ -2,6 +2,7 @@ using TrainerBridge.Core;
 using TrainerBridge.Core.Platform;
 using TrainerBridge.Platform;
 using TrainerBridge.Setup;
+using TrainerBridge.Update;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge;
@@ -11,7 +12,10 @@ static class BridgeApp
 {
     const string MutexName = @"Local\TrainerBridge";
 
-    /// <summary>"run [--wait]": --wait (a restart) waits up to 20 s for the bridge that is still closing.</summary>
+    /// <summary>The bridge runs (its mutex exists).</summary>
+    public static bool IsRunning() { bool r = Mutex.TryOpenExisting(MutexName, out var m); m?.Dispose(); return r; }
+
+    /// <summary>"run [--wait] [--updated]": --wait (a restart) waits up to 20 s for the bridge that is still closing; --updated: started by an update.</summary>
     public static int Run(string[] args)
     {
         Log.Init(Path.Combine(BridgeConfig.DataDirectory, "logs"), "bridge", console: false);
@@ -25,12 +29,13 @@ static class BridgeApp
             MessageBox.Show("Trainer Bridge is already running.", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
-        try { return RunOwned(); }
+        try { return RunOwned(args.Contains("--updated")); }
         finally { mutex.ReleaseMutex(); }
     }
 
-    static int RunOwned()
+    static int RunOwned(bool updated)
     {
+        Updater.CleanUp();
         while (OtherApps.Running() is { } other)
         {
             var r = MessageBox.Show($"Close {other}: it holds the Click and the trainer.\nThen press Retry.", "Trainer Bridge",
@@ -61,6 +66,7 @@ static class BridgeApp
         engine.Start();
 
         using var ctx = new TrayContext(engine, cfg, platform);
+        if (updated) ctx.ShowUpdated();
         using var control = new ControlServer(cfg.ControlPort, line => ctx.HandleControl(line));
         try { control.Start(); } catch (Exception ex) { Log.Warn($"control port {cfg.ControlPort}: {ex.Message}"); }
 
@@ -111,17 +117,28 @@ sealed class TrayContext : ApplicationContext
     readonly IPlatform _platform;
     readonly System.Windows.Forms.Timer _visibility = new() { Interval = 2000 };
 
+    // updates: looked for a minute after start and every 6 hours; installed by themselves while no ride is on
+    readonly Updater _updater;
+    readonly ToolStripMenuItem _updateItem;
+    readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 60_000 };
+    DateTime _nextCheckUtc = DateTime.UtcNow.AddMinutes(1);
+    Version? _announced, _failed;
+    bool _installing;
+
     public TrayContext(BridgeEngine engine, BridgeConfig cfg, IPlatform platform)
     {
         _engine = engine;
         _cfg = cfg;
         _platform = platform;
+        _updater = new Updater(cfg);
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         var menu = new ContextMenuStrip();
         menu.Items.Add("Gear +", null, (_, _) => _engine.Shift("up"));
         menu.Items.Add("Gear −", null, (_, _) => _engine.Shift("down"));
         menu.Items.Add("Gears…", null, (_, _) => OpenSettings(SetupPage.Gears));
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings(SetupPage.Devices));
+        _updateItem = new ToolStripMenuItem("Update", null, (_, _) => InstallNow()) { Visible = false };
+        menu.Items.Add(_updateItem);
         menu.Items.Add("Open log", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit (release the trainer)", null, (_, _) => ExitThread());
@@ -147,6 +164,8 @@ sealed class TrayContext : ApplicationContext
         // the hints follow the pucks: drawn again when one starts or ends reconnecting, or the left Click comes into use
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
+        _updateTimer.Tick += async (_, _) => await UpdateTick();
+        if (cfg.CheckUpdates) _updateTimer.Start();
         // the bridge pressed MyWhoosh's power button: everything goes at once (MyWhoosh takes a few seconds to go)
         engine.Menus.MyWhooshClosing += () => _ui.Post(_ => StartClosing(), null);
         // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
@@ -250,6 +269,71 @@ sealed class TrayContext : ApplicationContext
         }
         finally { _setupOpen = false; }
     }
+
+    /// <summary>No ride is on: MyWhoosh is not running and not connected (an update restarts the bridge, which lets go of the trainer).</summary>
+    bool Quiet() => !_platform.MyWhoosh.IsRunning && !_engine.AppConnected;
+
+    async Task UpdateTick()
+    {
+        if (_installing) return;
+        if (DateTime.UtcNow >= _nextCheckUtc)
+        {
+            _nextCheckUtc = DateTime.UtcNow.AddHours(6);
+            try { await _updater.CheckAsync(CancellationToken.None); }
+            catch (Exception ex) { Log.Info($"update: no answer from GitHub ({ex.Message})"); }
+            ShowAvailable();
+        }
+        if (_updater.Available is { } r && r.Version != _failed && _cfg.InstallUpdates && Updater.CanInstall && Quiet())
+            await Install(r, asked: false);
+    }
+
+    /// <summary>The menu item for the new version, and a note once per version.</summary>
+    void ShowAvailable()
+    {
+        if (_updater.Available is not { } r) { _updateItem.Visible = false; return; }
+        string v = r.Version.ToString(3);
+        _updateItem.Text = Updater.CanInstall ? $"Install update {v}" : $"Update {v} on GitHub…";
+        _updateItem.Visible = true;
+        if (_announced == r.Version) return;
+        _announced = r.Version;
+        _tray.ShowBalloonTip(8000, $"Trainer Bridge {v} is out",
+            Updater.CanInstall && _cfg.InstallUpdates ? "It installs by itself when no ride is on." : "Right-click the icon to get it.", ToolTipIcon.Info);
+    }
+
+    async void InstallNow()
+    {
+        if (_updater.Available is not { } r || _installing) return;
+        if (!Updater.CanInstall)
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.Page) { UseShellExecute = true })?.Dispose();
+            return;
+        }
+        if (!Quiet())
+        {
+            MessageBox.Show("Close MyWhoosh first: the update restarts Trainer Bridge, which lets go of the trainer for a moment.",
+                "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        await Install(r, asked: true);
+    }
+
+    async Task Install(Core.Updates.Release r, bool asked)
+    {
+        _installing = true;
+        try
+        {
+            string? error = await _updater.InstallAsync(r, CancellationToken.None);
+            if (error is null) { ExitThread(); return; }
+            _failed = r.Version;   // not again by itself (the menu item stays)
+            Log.Warn($"update: {r.Version} not installed: {error}");
+            if (asked) MessageBox.Show($"The update could not be installed: {error}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { _installing = false; }
+    }
+
+    /// <summary>Started by an update: a note with the new version.</summary>
+    public void ShowUpdated() =>
+        _tray.ShowBalloonTip(6000, "Trainer Bridge updated", $"Now version {Program.Version}.", ToolTipIcon.Info);
 
     static void OpenLog()
     {
@@ -355,7 +439,7 @@ sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _visibility.Dispose(); _tick.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
+        if (disposing) { _visibility.Dispose(); _tick.Dispose(); _updateTimer.Dispose(); _updater.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
         base.Dispose(disposing);
     }
 }

@@ -31,6 +31,7 @@ static class Program
                 "setup-preview" => SetupPreview(rest),
                 "settings-preview" => SettingsPreview(rest),
                 "make-icon" => MakeIcon(rest),
+                "update" => SelfUpdate(rest),
                 "set" => SetConfig(rest),
                 "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
@@ -228,6 +229,22 @@ static class Program
             Console.WriteLine(a[1]);
         }
         return 0;
+    }
+
+    /// <summary>
+    /// "update [--no-start]": looks for a newer release on GitHub and installs it (the single-file build only, the bridge
+    /// closed), then starts it unless --no-start.
+    /// </summary>
+    static int SelfUpdate(string[] a)
+    {
+        var cfg = BridgeConfig.Load();
+        using var updater = new TrainerBridge.Update.Updater(cfg);
+        var release = updater.CheckAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (release is null) return Print($"TrainerBridge {Version} is the latest");
+        if (!TrainerBridge.Update.Updater.CanInstall) return Print($"{release.Version.ToString(3)} is out: {release.Page} (this build is not the single-file one: get the zip there)", 1);
+        if (BridgeApp.IsRunning()) return Print($"{release.Version.ToString(3)} is out: close Trainer Bridge first (it installs by itself while no ride is on)", 1);
+        string? error = updater.InstallAsync(release, CancellationToken.None, start: !a.Contains("--no-start")).GetAwaiter().GetResult();
+        return error is null ? Print($"updated to {release.Version.ToString(3)}") : Print($"not updated: {error}", 1);
     }
 
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>
