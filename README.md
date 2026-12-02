@@ -2,9 +2,23 @@
 
 # Trainer Bridge
 
-A utility for a Windows computer next to the trainer: MyWhoosh connects to the virtual trainer "Trainer Bridge"
-over the network (Direct Connect), and the bridge controls the real trainer over Bluetooth. Tested on a Van Rysel
-D500 V2 with a Zwift Cog and a right Zwift Click v2.
+**Zwift Click v2 and virtual gears for MyWhoosh on Windows.** Trainer Bridge is a free, open-source app for a Windows
+computer next to the trainer: MyWhoosh connects to the virtual trainer "Trainer Bridge" over the network (Direct
+Connect, DirCon), and the bridge controls the real smart trainer over Bluetooth LE (FTMS). With it a Zwift Click v2
+shifts 24–30 virtual gears, switches between ERG, SIM and flat riding, moves through MyWhoosh menus and steers.
+Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any trainer with FTMS should work.
+
+**[Download the latest release](https://github.com/lex019020/trainer-bridge/releases/latest)** (one
+`TrainerBridge.exe` for Windows 10/11, no .NET needed) · [Website](https://lex019020.github.io/trainer-bridge/) ·
+[Questions and ideas](https://github.com/lex019020/trainer-bridge/issues)
+
+<p>
+  <img src="docs/screenshots/setup-devices.png" width="49%" alt="Setup wizard, step 2: the trainer and the right Zwift Click found and ready, the left Click optional">
+  <img src="docs/screenshots/settings-gears.png" width="49%" alt="Settings, Gears: gear tables as in Zwift, for climbs, in fine steps or your own, with the gears drawn on a line">
+</p>
+<p>
+  <img src="docs/screenshots/gear-window.png" alt="The gear window over MyWhoosh: gear 12 of 24 in SIM, a workout at 105 % in ERG while B is held to switch, and FLAT with both Clicks">
+</p>
 
 - **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W).
 - **Free Ride**: gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier; hold to keep shifting.
@@ -347,6 +361,26 @@ TrainerBridge.exe click-test 60         # Click presses to the console
 The `trainer-test power|sim ... --yes` commands change the trainer's load — use them only when someone is pedaling
 the bike and MyWhoosh is not connected to the trainer. The bridge must be closed then (the trainer and the Click hold
 a single connection).
+
+## Questions
+
+**Can I use a Zwift Click with MyWhoosh?** Yes, a Zwift Click v2, through this bridge: the bridge connects to the Click
+over Bluetooth, and its buttons shift the bridge's virtual gears, switch the ride mode, change a workout's intensity
+and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick "Trainer Bridge" as the trainer.
+
+**Which trainers work?** A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is
+calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one
+(`TrainerSim*` in the settings).
+
+**Does MyWhoosh have to run on the same computer?** No: on a phone, tablet or another computer on the same network it
+finds the bridge too (with Bonjour and the Windows Firewall allowing it). Turns at junctions and menu control need
+MyWhoosh on the same Windows computer, because the bridge reads its screen and clicks with the mouse.
+
+**Does it need the internet or an account?** No. It talks to GitHub only to look for a newer release (`CheckUpdates: false`
+turns that off).
+
+**Is there a version for macOS?** Not yet: what is tied to Windows and what a macOS version needs is in
+[docs/macos.md](docs/macos.md).
 
 ## Development
 

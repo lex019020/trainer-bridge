@@ -6,5 +6,5 @@ artifacts/
 *.suo
 TestResults/
 *.log
-screenshots/
+/screenshots/
 scripts/laptop.host

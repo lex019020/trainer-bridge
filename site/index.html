@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trainer Bridge: Zwift Click v2 and virtual gears for MyWhoosh on Windows</title>
+<meta name="description" content="Free, open-source Windows app that lets a Zwift Click v2 shift 24–30 virtual gears in MyWhoosh, with ERG, SIM and flat ride modes, menu control and steering, for a Bluetooth FTMS smart trainer over Direct Connect.">
+<link rel="canonical" href="https://lex019020.github.io/trainer-bridge/">
+<link rel="icon" type="image/png" href="logo.png">
+<meta name="theme-color" content="#107c41">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Trainer Bridge">
+<meta property="og:title" content="Trainer Bridge: Zwift Click v2 and virtual gears for MyWhoosh">
+<meta property="og:description" content="Free Windows app: a Zwift Click v2 shifts 24–30 virtual gears in MyWhoosh, switches ERG, SIM and flat riding, works the menus and steers. Any Bluetooth FTMS trainer, over Direct Connect.">
+<meta property="og:url" content="https://lex019020.github.io/trainer-bridge/">
+<meta property="og:image" content="https://lex019020.github.io/trainer-bridge/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Trainer Bridge: Zwift Click v2 and virtual gears for MyWhoosh on Windows, next to its Gears settings page">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://lex019020.github.io/trainer-bridge/#app",
+      "name": "Trainer Bridge",
+      "description": "Free, open-source Windows app that lets a Zwift Click v2 shift virtual gears in MyWhoosh. MyWhoosh connects to it as a Direct Connect (DirCon) smart trainer, and it controls the real trainer over Bluetooth LE FTMS.",
+      "url": "https://lex019020.github.io/trainer-bridge/",
+      "applicationCategory": "SportsApplication",
+      "operatingSystem": "Windows 10, Windows 11",
+      "downloadUrl": "https://github.com/lex019020/trainer-bridge/releases/latest",
+      "installUrl": "https://github.com/lex019020/trainer-bridge/releases/latest",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "image": "https://lex019020.github.io/trainer-bridge/social-preview.png",
+      "screenshot": [
+        "https://lex019020.github.io/trainer-bridge/screenshots/settings-gears.png",
+        "https://lex019020.github.io/trainer-bridge/screenshots/setup-devices.png",
+        "https://lex019020.github.io/trainer-bridge/screenshots/gear-window.png"
+      ],
+      "featureList": [
+        "Zwift Click v2 support for MyWhoosh",
+        "24 to 30 virtual gears: as in Zwift, for climbs, fine steps or your own table",
+        "ERG, SIM and flat ride modes switched from the Click",
+        "Workout intensity from the Click",
+        "MyWhoosh menu navigation and steering from the Click",
+        "Turns at junctions from the Click",
+        "Any Bluetooth FTMS smart trainer over Direct Connect",
+        "Setup wizard and automatic updates"
+      ],
+      "sameAs": ["https://github.com/lex019020/trainer-bridge"],
+      "author": { "@type": "Person", "name": "lex019020", "url": "https://github.com/lex019020" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "Trainer Bridge source code",
+      "codeRepository": "https://github.com/lex019020/trainer-bridge",
+      "programmingLanguage": "C#",
+      "runtimePlatform": ".NET 10",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "targetProduct": { "@id": "https://lex019020.github.io/trainer-bridge/#app" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Can I use a Zwift Click with MyWhoosh?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes, a Zwift Click v2, through Trainer Bridge on a Windows computer: the bridge connects to the Click over Bluetooth, and its buttons shift the bridge's virtual gears, switch the ride mode, change a workout's intensity and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick Trainer Bridge as the trainer." } },
+        { "@type": "Question", "name": "Which trainers work with Trainer Bridge?",
+          "acceptedAnswer": { "@type": "Answer", "text": "A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one." } },
+        { "@type": "Question", "name": "Does MyWhoosh have to run on the same computer?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen." } },
+        { "@type": "Question", "name": "Does Trainer Bridge need the internet or an account?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. It talks to GitHub only to look for a newer release, and that can be turned off." } },
+        { "@type": "Question", "name": "Is there a version for macOS?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Not yet. Trainer Bridge runs on Windows 10 and 11." } }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+  :root {
+    --bg: #f3f3f3; --surface: #ffffff; --text: #1b1b1b; --muted: #5c5c5c; --line: #e3e3e3;
+    --accent: #107c41; --accent-strong: #0b5e31; --on-accent: #ffffff; --code: #ececec;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1c; --surface: #272727; --text: #f2f2f2; --muted: #b4b4b4; --line: #3a3a3a;
+      --accent: #3fbf74; --accent-strong: #6fd796; --on-accent: #0c1f14; --code: #333333;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--accent-strong); }
+  @media (prefers-color-scheme: light) { a { color: var(--accent); } }
+  img { max-width: 100%; height: auto; display: block; }
+  code { background: var(--code); border-radius: 4px; padding: 1px 5px; font-size: .92em; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  header.top { border-bottom: 1px solid var(--line); background: var(--surface); }
+  header.top .wrap { display: flex; align-items: center; gap: 12px; min-height: 60px; flex-wrap: wrap; }
+  header.top .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; color: var(--text); text-decoration: none; margin-right: auto; }
+  header.top nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; }
+  header.top nav a { color: var(--muted); text-decoration: none; }
+  header.top nav a:hover { color: var(--text); }
+  .hero { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; align-items: center; padding: 48px 0 24px; }
+  .hero h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.12; margin: 0 0 16px; letter-spacing: -.01em; }
+  .hero h1 span { color: var(--accent); display: block; }
+  .lede { font-size: 18px; color: var(--muted); margin: 0 0 24px; }
+  .buttons { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .btn { display: inline-block; padding: 10px 20px; border-radius: 6px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn:hover { filter: brightness(1.06); }
+  .small { font-size: 14px; color: var(--muted); }
+  .shot { border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.16), 0 0 0 1px var(--line); }
+  .strip { margin: 28px 0 8px; }
+  .strip img { border-radius: 8px; margin: 0 auto; }
+  .caption { text-align: center; font-size: 14px; color: var(--muted); margin: 8px 0 0; }
+  section { padding: 36px 0 8px; }
+  h2 { font-size: 28px; margin: 0 0 18px; line-height: 1.25; }
+  h3 { font-size: 18px; margin: 0 0 6px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .flow { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; justify-content: center; margin: 8px 0 14px; }
+  .node { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; text-align: center; min-width: 170px; }
+  .node b { display: block; }
+  .node span { font-size: 13px; color: var(--muted); }
+  .node.me { border: 2px solid var(--accent); }
+  .link { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 10px; font-size: 12px; color: var(--muted); min-width: 110px; text-align: center; }
+  .link::after { content: "⟷"; font-size: 22px; color: var(--accent); line-height: 1; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  ol.steps { margin: 0; padding-left: 22px; }
+  ol.steps li { margin-bottom: 10px; }
+  ul.need { margin: 0; padding-left: 20px; }
+  ul.need li { margin-bottom: 6px; }
+  details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin-bottom: 10px; }
+  summary { font-weight: 600; cursor: pointer; }
+  details p { margin: 10px 0 0; color: var(--muted); }
+  footer { margin-top: 40px; border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 14px; color: var(--muted); }
+  footer p { margin: 0 0 8px; }
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; gap: 24px; padding-top: 32px; }
+    .grid { grid-template-columns: 1fr 1fr; }
+    .two { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .grid { grid-template-columns: 1fr; }
+    header.top nav { gap: 12px; }
+    .link { min-width: 100%; padding: 6px 0; }
+    .link::after { content: "↕"; }
+    .node { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="logo.png" width="32" height="32" alt="">Trainer Bridge</a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#start">Get started</a>
+      <a href="#faq">Questions</a>
+      <a href="https://github.com/lex019020/trainer-bridge">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <div>
+      <h1>Zwift Click v2 and virtual gears <span>for MyWhoosh on Windows</span></h1>
+      <p class="lede">Trainer Bridge is a free, open-source app for the computer next to your trainer. MyWhoosh connects
+        to it as a Direct Connect trainer, and it drives your smart trainer over Bluetooth: a Zwift Click v2 then shifts
+        24–30 virtual gears, switches between ERG, SIM and flat riding, works the menus and steers.</p>
+      <div class="buttons">
+        <a class="btn primary" href="https://github.com/lex019020/trainer-bridge/releases/latest">Download for Windows</a>
+        <a class="btn" href="https://github.com/lex019020/trainer-bridge">Source on GitHub</a>
+      </div>
+      <p class="small">Windows 10/11 · one self-contained .exe, no .NET needed · GPL-3.0 · no account</p>
+    </div>
+    <img class="shot" src="screenshots/settings-gears.png" width="1016" height="759"
+         alt="Trainer Bridge settings, Gears page: gear tables as in Zwift, for climbs, in fine steps or your own, with the gears drawn on a line">
+  </div>
+
+  <div class="strip">
+    <img src="screenshots/gear-window.png" width="924" height="148" loading="lazy"
+         alt="The gear window over MyWhoosh: gear 12 of 24 in SIM, a workout at 105 % in ERG while B is held to switch, and FLAT with both Clicks">
+    <p class="caption">The gear window sits over MyWhoosh: the gear or the workout's intensity, the ride mode, and the trainer, Click and app links.</p>
+  </div>
+
+  <section id="features">
+    <h2>What it does</h2>
+    <div class="grid">
+      <div class="card"><h3>Virtual gears</h3><p>“+” is harder, “B” is easier; hold to keep shifting. Gears as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), in fine steps (30) or your own table, each explained for your weight.</p></div>
+      <div class="card"><h3>Road feel</h3><p>The trainer computes the road physics itself (FTMS simulation) with the grades from MyWhoosh, so resistance answers your cadence at once, and each shift is one command.</p></div>
+      <div class="card"><h3>ERG, SIM and FLAT</h3><p>Hold B for 3 seconds to switch. In a workout the trainer holds MyWhoosh's target and the Click changes the intensity by 5 %; in free ride ERG holds a power of your own.</p></div>
+      <div class="card"><h3>Menus and steering</h3><p>A left Zwift Click v2 (optional) moves the frame in MyWhoosh menus and steers on the road; everything else works with the right Click alone.</p></div>
+      <div class="card"><h3>Turns at junctions</h3><p>Z turns left, Y goes straight, A turns right: the bridge finds MyWhoosh's turn tiles on the screen and picks one.</p></div>
+      <div class="card"><h3>Easy to set up and keep</h3><p>A setup wizard checks the computer and finds the trainer and Clicks; the app remembers your gear and modes and updates itself while you are not riding.</p></div>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <div class="flow" role="img" aria-label="MyWhoosh talks to Trainer Bridge over the network (Direct Connect); Trainer Bridge talks to the smart trainer and the Zwift Clicks over Bluetooth LE">
+      <div class="node"><b>MyWhoosh</b><span>this PC, a phone or a tablet</span></div>
+      <div class="link">Direct Connect<br>(network)</div>
+      <div class="node me"><b>Trainer Bridge</b><span>Windows PC</span></div>
+      <div class="link">Bluetooth LE<br>(FTMS)</div>
+      <div class="node"><b>Smart trainer</b><span>+ Zwift Click v2</span></div>
+    </div>
+    <p>MyWhoosh sees “Trainer Bridge” as an ordinary Direct Connect trainer for power, cadence and control, and sends it
+      the grade or the workout's target power. The bridge holds the only Bluetooth link to the trainer, turns the grade
+      and your gear into the trainer's simulation settings, and listens to the Clicks.</p>
+  </section>
+
+  <section id="start">
+    <div class="two">
+      <div class="card">
+        <h2>What you need</h2>
+        <ul class="need">
+          <li>Windows 10 or 11 with Bluetooth LE.</li>
+          <li><a href="https://support.apple.com/en-us/106380">Apple Bonjour</a> (Bonjour Print Services): MyWhoosh finds the bridge through it.</li>
+          <li>A smart trainer with Bluetooth FTMS. Calibrated on a Van Rysel D500 V2 with a Zwift Cog; on other trainers the gears work, the load may differ.</li>
+          <li>A right Zwift Click v2 for the gears; a left one is optional.</li>
+          <li>MyWhoosh on the same PC (needed for menus and junctions) or on a device on the same network.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Get started</h2>
+        <ol class="steps">
+          <li><a href="https://github.com/lex019020/trainer-bridge/releases/latest">Download</a> <code>TrainerBridge-&lt;version&gt;-win-x64.zip</code>, unzip it anywhere and run <code>TrainerBridge.exe</code>.</li>
+          <li>The setup wizard checks the computer, finds the trainer and the Clicks (turn the pedals, press a button) and asks about you and the gears.</li>
+          <li>In MyWhoosh, Settings → Equipment: Virtual Shifting off, Direct Connect on. Pick “Trainer Bridge” as the smart trainer, power and cadence.</li>
+          <li>Ride. The <a href="https://github.com/lex019020/trainer-bridge#readme">README</a> has every detail.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>Questions</h2>
+    <details open>
+      <summary>Can I use a Zwift Click with MyWhoosh?</summary>
+      <p>Yes, a Zwift Click v2, through Trainer Bridge on a Windows computer: the bridge connects to the Click over
+        Bluetooth, and its buttons shift the bridge's virtual gears, switch the ride mode, change a workout's intensity
+        and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick “Trainer Bridge” as the trainer.</p>
+    </details>
+    <details>
+      <summary>Which trainers work?</summary>
+      <p>A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is calibrated on a
+        Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one, and the
+        calibration can be adjusted from the ride log.</p>
+    </details>
+    <details>
+      <summary>Does MyWhoosh have to run on the same computer?</summary>
+      <p>No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at
+        junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen.</p>
+    </details>
+    <details>
+      <summary>Does it need the internet or an account?</summary>
+      <p>No. It talks to GitHub only to look for a newer release, and that can be turned off.</p>
+    </details>
+    <details>
+      <summary>Is there a version for macOS?</summary>
+      <p>Not yet. What is tied to Windows and what a macOS version needs is written down in
+        <a href="https://github.com/lex019020/trainer-bridge/blob/main/docs/macos.md">docs/macos.md</a>.</p>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Trainer Bridge © 2026 lex019020 · free software under the <a href="https://github.com/lex019020/trainer-bridge/blob/main/LICENSE">GNU GPL v3 or later</a> · <a href="https://github.com/lex019020/trainer-bridge">source</a> · <a href="https://github.com/lex019020/trainer-bridge/issues">questions and ideas</a> · <a href="llms.txt">llms.txt</a></p>
+    <p>Not affiliated with or endorsed by Zwift, MyWhoosh or Decathlon (Van Rysel); their names and products belong to their owners and are mentioned only to say what this works with.</p>
+  </div>
+</footer>
+</body>
+</html>
