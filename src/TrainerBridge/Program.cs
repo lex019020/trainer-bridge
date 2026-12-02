@@ -29,7 +29,7 @@ static class Program
                 "overlay-test" => OverlayTest(rest),
                 "frames-preview" => FramePreview.Run(rest),
                 "setup-preview" => SetupPreview(rest),
-                "gears-preview" => GearsPreview(rest),
+                "settings-preview" => SettingsPreview(rest),
                 "set" => SetConfig(rest),
                 "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
@@ -189,19 +189,28 @@ static class Program
         return 0;
     }
 
-    /// <summary>Developer tool: "gears-preview file.png [preset]" draws the Gears window off screen.</summary>
-    static int GearsPreview(string[] a)
+    /// <summary>
+    /// Developer tool: "settings-preview dir [preset]" draws the settings window's pages off screen (settings-1.png ...), the
+    /// gears page with the preset given.
+    /// </summary>
+    static int SettingsPreview(string[] a)
     {
-        string file = a.FirstOrDefault() ?? "gears.png";
+        string dir = a.FirstOrDefault() ?? ".";
+        Directory.CreateDirectory(dir);
         ApplicationConfiguration.Initialize();
-        var cfg = new BridgeConfig();
+        var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01", ClickAddress = "CC:0A:DF:00:00:01" };
         if (a.Length > 1 && Enum.TryParse<GearPreset>(a[1], ignoreCase: true, out var preset)) { cfg.Gears = preset; cfg.ApplyGears(); }
-        using var form = new GearsForm(cfg);
-        using var bmp = form.Render();
-        bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
-        return Print(file);
+        using var form = new SetupForm(cfg, running: true, preview: true, settings: true);
+        var pages = form.RenderPages();
+        for (int i = 0; i < pages.Count; i++)
+        {
+            var path = Path.Combine(dir, $"settings-{i + 1}.png");
+            pages[i].Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            pages[i].Dispose();
+            Console.WriteLine(path);
+        }
+        return 0;
     }
-
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>
     static void AttachConsoleIfNeeded()
     {

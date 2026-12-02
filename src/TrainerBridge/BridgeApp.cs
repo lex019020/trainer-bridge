@@ -120,8 +120,8 @@ sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("Gear +", null, (_, _) => _engine.Shift("up"));
         menu.Items.Add("Gear −", null, (_, _) => _engine.Shift("down"));
-        menu.Items.Add("Gears…", null, (_, _) => { if (Setup.GearsForm.Run(_cfg)) _engine.ApplyGearTable(); });
-        menu.Items.Add("Setup…", null, (_, _) => OpenSetup());
+        menu.Items.Add("Gears…", null, (_, _) => OpenSettings(SetupPage.Gears));
+        menu.Items.Add("Settings…", null, (_, _) => OpenSettings(SetupPage.Devices));
         menu.Items.Add("Open log", null, (_, _) => OpenLog());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit (release the trainer)", null, (_, _) => ExitThread());
@@ -228,14 +228,20 @@ sealed class TrayContext : ApplicationContext
 
     bool _setupOpen;
 
-    /// <summary>The setup wizard from the tray; new settings need a restart (the devices are connected at start).</summary>
-    void OpenSetup()
+    /// <summary>
+    /// The settings window from the tray at a page: the gears take effect at once (in the gear nearest the ratio ridden);
+    /// anything else saved (devices, rider, helpers) needs a restart, which is offered.
+    /// </summary>
+    void OpenSettings(SetupPage page)
     {
         if (_setupOpen) return;
         _setupOpen = true;
         try
         {
-            if (!SetupForm.Run(_cfg, running: true)) return;
+            var result = SetupForm.RunSettings(_cfg, page);
+            if (!result.Saved) return;
+            _engine.ApplyGearTable();
+            if (!result.RestartNeeded) return;
             if (MessageBox.Show("Restart Trainer Bridge now so the new settings take effect?", "Trainer Bridge",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             Log.Info("restarting after setup");

@@ -513,12 +513,12 @@ Done (2026-12-01, the same evening), items 1–5:
   `Nearest` (on a log scale). `BridgeConfig.Gears`, `GearEasiest`, `GearHardest`, `GearCount`; `GearRatios` is filled
   from them on load (`ApplyGears`) unless config.json has a list of its own (`OwnRatios`: anything but the Zwift table,
   which is also the property's default). `StartGear` 0 = the gear nearest 2.40 (`FirstGear`).
-- The Gears window (`Setup/GearsPanel.cs`, `GearsForm.cs`: tray → Gears…, and on the wizard's "About you" page): the
+- The Gears page (`Setup/GearsPanel.cs`; at first its own window `GearsForm.cs`, now the settings' Gears page): the
   four choices, each with `GearInfo.Describe` for the rider's weight (12 % at 150 W in gear 1, the top at 95 rpm, one
   step on the flat), the custom one as easiest / hardest / steps fine 6 % · normal 9 % · coarse 12 %, a strip of the
   gears (log scale, the start gear, the table in use now in grey), the start gear (kept by ratio when the table
   changes), hold to repeat, smooth shifts. Save applies it to the running bridge at once (`ApplyGearTable`: the gear
-  nearest the ratio ridden). `gears-preview` draws it.
+  nearest the ratio ridden). `settings-preview` draws it.
 - `state.json` keeps the gear's ratio next to its number (`BridgeState.GearRatio`, `RiderState.GearRatio`); an older
   file's number is read as a gear of the Zwift table.
 - Hold "+" (right) or "−" (left) in a ride: after `GearRepeatDelayMs` 500 (half a second: the user is fine with it) a step every `GearRepeatMs` 250 (gear, own ERG
@@ -527,3 +527,15 @@ Done (2026-12-01, the same evening), items 1–5:
 - `ShiftSmoothingS` (0 = off; the window's checkbox sets 1 s): the ratio ridden (`RatioNow`, `ShiftSmoother`) moves to
   the gear's exponentially on a log scale, every 250 ms tick; the trainer's grade and the speed sent to MyWhoosh follow
   it. Not yet ridden: to compare on the bike with it off.
+
+### The setup and settings in the look of Windows 11 (2026-12-02)
+
+Five concepts were drawn (Fluent, a dark cockpit, friendly one-question steps, illustrated, quiet); the user chose
+Fluent. `Ui/Fluent.cs` draws it by hand in WinForms: the colours and type of Windows 11 (light), `Card`,
+`SettingsGroup` (rows of title, line under it, control on the right), `InfoBar`, `Glyph` (round status icons),
+`ToggleSwitch`, `FluentButton`, `SideMenu` (steps with numbers and ticks, or sections), `OptionCard`, `DeviceIcon`;
+the title bar takes the window's grey (DWM, Windows 11). `SetupForm` is both the wizard (five steps: this computer,
+trainer and Clicks, about you, gears, MyWhoosh; the steps reached can be clicked) and the settings window (tray →
+Settings…, Gears… at its Gears page; the sections, Save). Saving in the settings applies the gears to the running bridge
+and offers a restart only when something else changed (`ConfigFile.Same`). `GearsForm` is gone. `setup-preview` and
+`settings-preview` draw the pages.

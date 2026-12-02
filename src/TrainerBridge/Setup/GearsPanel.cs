@@ -1,25 +1,28 @@
 using System.ComponentModel;
 using System.Drawing.Drawing2D;
 using TrainerBridge.Core;
+using TrainerBridge.Ui;
 
 namespace TrainerBridge.Setup;
 
 /// <summary>
-/// Choosing the gears in plain terms (the setup wizard and the tray's Gears window): three tables and one of your own,
-/// each with what it means on the bike for your weight; holding to keep shifting, smooth shifts and the start gear.
+/// Choosing the gears in plain terms (the setup's and the settings' Gears page): four cards — three tables and one of
+/// your own — each with what it means on the bike for your weight, the gears on a line, and the start gear, holding to
+/// keep shifting and smooth shifts as settings rows.
 /// </summary>
-sealed class GearsPanel : UserControl
+sealed class GearsPanel : TableLayoutPanel
 {
-    sealed record Option(GearPreset Preset, string Title, RadioButton Radio, Label Note);
+    sealed record Option(GearPreset Preset, OptionCard Card);
 
     readonly BridgeConfig _cfg;
     readonly List<Option> _options = [];
     readonly NumericUpDown _easiest, _hardest, _start;
     readonly ComboBox _steps;
-    readonly CheckBox _repeat, _smooth;
-    readonly Label _startNote, _heading;
+    readonly ToggleSwitch _repeat, _smooth;
+    readonly Label _summary;
+    readonly SettingsGroup.Row _startRow;
     readonly GearStrip _strip = new();
-    readonly TableLayoutPanel _grid;
+    readonly TableLayoutPanel _cards;
     double _massKg;
     int _autoStart;
     bool _loading = true;
@@ -33,50 +36,75 @@ sealed class GearsPanel : UserControl
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Dock = DockStyle.Top;
-        _grid = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1, Margin = Padding.Empty };
-        _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        ColumnCount = 1;
+        GrowStyle = TableLayoutPanelGrowStyle.AddRows;
+        ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        BackColor = Color.Transparent;
+        Margin = Padding.Empty;
 
         if (cfg.OwnRatios)
-            Add(Note($"config.json has its own list of ratios (GearRatios, {cfg.GearRatios.Length} gears): it is used, the " +
-                     "choices below are not. Remove GearRatios from config.json to choose here.", top: 0, warn: true));
-        AddOption(GearPreset.Zwift, "As in Zwift — 24 gears");
-        AddOption(GearPreset.Climbing, "For climbs — 24 gears, easier at the bottom, up to about 40 km/h");
-        AddOption(GearPreset.Fine, "Fine steps — 30 gears over the same range as \"For climbs\"");
-        AddOption(GearPreset.Custom, "My own");
+            Add(new InfoBar($"config.json has its own list of ratios (GearRatios, {cfg.GearRatios.Length} gears): it is used, the " +
+                            "choices below are not. Remove GearRatios from config.json to choose here.", GlyphKind.Warning) { Margin = new Padding(0, 0, 0, 8) });
+
+        _cards = new TableLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = 2, RowCount = 2,
+            BackColor = Color.Transparent, Margin = new Padding(0, 0, 0, 6),
+        };
+        _cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        AddOption(GearPreset.Zwift, "As in Zwift", 0, 0);
+        AddOption(GearPreset.Climbing, "For climbs", 1, 0);
+        AddOption(GearPreset.Fine, "Fine steps", 0, 1);
+        var own = AddOption(GearPreset.Custom, "My own", 1, 1);
+        Add(_cards);
 
         _easiest = Number(0.25m, 1.50m, 0.05m, cfg.GearEasiest);
         _hardest = Number(1.50m, 6.00m, 0.10m, cfg.GearHardest);
-        _steps = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Margin = new Padding(0, 4, 0, 4) };
+        _steps = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(0, 4, 0, 0), Font = Fluent.Body };
         foreach (var s in StepChoices) _steps.Items.Add(s.Text);
         // the step nearest the saved count
         double saved = GearTable.StepPercent(GearTable.Even(cfg.GearEasiest, cfg.GearHardest, cfg.GearCount));
         _steps.SelectedIndex = Array.IndexOf(StepChoices, StepChoices.MinBy(s => Math.Abs(s.Percent - saved)));
-        var own = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(24, 0, 0, 6) };
-        own.Controls.AddRange([Caption("Easiest"), _easiest, Caption("Hardest"), _hardest, Caption("Steps"), _steps]);
-        Add(own);
+        var inputs = new TableLayoutPanel { AutoSize = true, ColumnCount = 4, RowCount = 2, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
+        inputs.Controls.Add(Caption("Easiest"), 0, 0);
+        inputs.Controls.Add(_easiest, 1, 0);
+        inputs.Controls.Add(Caption("Hardest"), 2, 0);
+        inputs.Controls.Add(_hardest, 3, 0);
+        inputs.Controls.Add(Caption("Steps"), 0, 1);
+        inputs.Controls.Add(_steps, 1, 1);
+        inputs.SetColumnSpan(_steps, 3);
+        own.AddBelow(inputs);
 
-        _heading = new Label { Text = "The gears", AutoSize = true, Margin = new Padding(0, 10, 0, 2) };
-        Add(_heading);
-        _strip.Margin = new Padding(0, 2, 0, 4);
-        Add(_strip);
+        var stripCard = new Card { Padding = new Padding(16, 12, 16, 8), Margin = new Padding(0, 0, 0, 6) };
+        var head = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, BackColor = Color.Transparent, Margin = Padding.Empty };
+        head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        head.Controls.Add(Fluent.Label("The gears", Fluent.BodyStrong), 0, 0);
+        _summary = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary, new Padding(0, 3, 0, 0));
+        head.Controls.Add(_summary, 1, 0);
+        stripCard.Add(head);
+        _strip.Margin = new Padding(0, 6, 0, 0);
+        stripCard.Add(_strip);
+        Add(stripCard);
 
-        _start = new NumericUpDown { Minimum = 1, Maximum = 60, Width = 70, Margin = new Padding(0, 4, 0, 4) };
-        _startNote = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(10, 8, 0, 0) };
-        var start = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 0) };
-        start.Controls.AddRange([Caption("Start in gear"), _start, _startNote]);
-        Add(start);
-        _repeat = Check($"Hold + or − to keep shifting (after {cfg.GearRepeatDelayMs / 1000.0:0.0#} s, one gear every {cfg.GearRepeatMs / 1000.0:0.0#} s)", cfg.GearRepeat);
-        _smooth = Check("Smooth shifts: the resistance changes over about a second, as a real bike speeds up", cfg.ShiftSmoothingS > 0);
-        Add(_repeat);
-        Add(_smooth);
-        Controls.Add(_grid);
+        _start = new NumericUpDown { Minimum = 1, Maximum = 60, Width = 72, Font = Fluent.Body };
+        _repeat = new ToggleSwitch(cfg.GearRepeat);
+        _smooth = new ToggleSwitch(cfg.ShiftSmoothingS > 0);
+        var rows = new SettingsGroup();
+        _startRow = rows.AddRow("Start in gear", "", _start);
+        rows.AddRow("Hold + or − to keep shifting",
+            $"after {cfg.GearRepeatDelayMs / 1000.0:0.0#} s, one gear every {cfg.GearRepeatMs / 1000.0:0.0#} s", _repeat);
+        rows.AddRow("Smooth shifts", "the resistance changes over about a second, as a real bike speeds up", _smooth);
+        Add(rows);
 
         var chosen = _options.FirstOrDefault(o => o.Preset == cfg.Gears) ?? _options[0];
-        chosen.Radio.Checked = true;
-        foreach (var o in _options) o.Radio.CheckedChanged += (_, _) => { if (o.Radio.Checked) Changed(); };
+        Choose(chosen.Card);
+        foreach (var o in _options) o.Card.Chosen += c => { Choose(c); Changed(); };
         _easiest.ValueChanged += (_, _) => { Select(GearPreset.Custom); Changed(); };
         _hardest.ValueChanged += (_, _) => { Select(GearPreset.Custom); Changed(); };
         _steps.SelectedIndexChanged += (_, _) => { Select(GearPreset.Custom); Changed(); };
+        foreach (Control c in new Control[] { _easiest, _hardest, _steps }) c.Enter += (_, _) => Select(GearPreset.Custom);
         _start.ValueChanged += (_, _) => ShowStart();
         _loading = false;
         double[] now = Ratios();
@@ -85,7 +113,7 @@ sealed class GearsPanel : UserControl
         _start.Value = Math.Clamp(cfg.StartGear > 0 ? cfg.StartGear : _autoStart, 1, now.Length);
         _strip.Show(now, cfg.GearRatios);   // the start gear's ratio is read from it in Changed
         Changed();
-        if (cfg.OwnRatios) foreach (Control c in _grid.Controls) if (c is not Label) c.Enabled = false;
+        if (cfg.OwnRatios) foreach (Control c in new Control[] { _cards, stripCard, _start }) c.Enabled = false;
     }
 
     /// <summary>The rider's weight changed (the wizard's field): the sentences follow.</summary>
@@ -96,7 +124,7 @@ sealed class GearsPanel : UserControl
         set { _massKg = value; Changed(); }
     }
 
-    public GearPreset Preset => _options.First(o => o.Radio.Checked).Preset;
+    public GearPreset Preset => _options.First(o => o.Card.Checked).Preset;
 
     /// <summary>The table chosen now.</summary>
     public double[] Ratios() => GearTable.For(Preset, (double)_easiest.Value, (double)_hardest.Value, Count());
@@ -134,7 +162,7 @@ sealed class GearsPanel : UserControl
         foreach (var o in _options)
         {
             var table = GearTable.For(o.Preset, (double)_easiest.Value, (double)_hardest.Value, Count());
-            o.Note.Text = GearInfo.Describe(table, _massKg, _cfg);
+            o.Card.Description.Text = GearInfo.Describe(table, _massKg, _cfg);
         }
         double[] now = Ratios();
         // the start gear keeps its ratio in the new table
@@ -152,74 +180,60 @@ sealed class GearsPanel : UserControl
         var now = _strip.Ratios;
         if (now.Count == 0) return;
         int g = (int)Math.Clamp(_start.Value, 1, now.Count);
-        _startNote.Text = $"ratio {now[g - 1]:0.00}, {GearInfo.SpeedKmh(now[g - 1], 90, _cfg):0} km/h at 90 rpm" +
-                          (g == _autoStart ? " (the usual flat gear)" : "");
+        _startRow.Description!.Text = $"ratio {now[g - 1]:0.00}, {GearInfo.SpeedKmh(now[g - 1], 90, _cfg):0} km/h at 90 rpm" +
+                                      (g == _autoStart ? " — the usual flat gear" : "");
+        _summary.Text = $"{now.Count} gears · steps of {GearTable.StepPercent(now):0.#} % · start in gear {g}";
         _strip.Start = g;
     }
+
+    void Choose(OptionCard card) { foreach (var o in _options) o.Card.Checked = o.Card == card; }
 
     void Select(GearPreset preset)
     {
         if (_loading) return;
         var o = _options.First(x => x.Preset == preset);
-        if (!o.Radio.Checked) o.Radio.Checked = true;
+        if (!o.Card.Checked) { Choose(o.Card); Changed(); }
     }
 
-    void AddOption(GearPreset preset, string title)
+    OptionCard AddOption(GearPreset preset, string title, int col, int row)
     {
-        var radio = new RadioButton { Text = title, AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
-        var note = Note("", top: 0);
-        note.Margin = new Padding(24, 0, 0, 2);
-        _options.Add(new Option(preset, title, radio, note));
-        Add(radio);
-        Add(note);
+        var card = new OptionCard(title, "");
+        card.Margin = new Padding(col == 0 ? 0 : 3, 0, col == 0 ? 3 : 0, 6);
+        _options.Add(new Option(preset, card));
+        _cards.Controls.Add(card, col, row);
+        return card;
     }
 
     void Add(Control c)
     {
-        _grid.RowCount++;
-        _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        _grid.Controls.Add(c, 0, _grid.RowCount - 1);
+        RowCount++;
+        RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(c, 0, RowCount - 1);
     }
 
-    /// <summary>Long lines wrap at this width (the wizard's page or the window).</summary>
+    /// <summary>Long lines wrap at this width (the page's).</summary>
     public void WrapAt(int width)
     {
-        foreach (var o in _options) o.Note.MaximumSize = new Size(Math.Max(200, width - 30), 0);
-        foreach (Control c in _grid.Controls)
-            if (c is Label { Tag: "wrap" } l) l.MaximumSize = new Size(Math.Max(200, width), 0);
-        _strip.Width = Math.Max(300, width - 10);
+        int half = Math.Max(160, width / 2 - this.Px(3 + 28 + 28 + 4));
+        foreach (var o in _options) { o.Card.Description.MaximumSize = new Size(half, 0); o.Card.Title.MaximumSize = new Size(half, 0); }
+        foreach (Control c in Controls)
+            if (c is InfoBar bar) bar.Message.MaximumSize = new Size(Math.Max(200, width - this.Px(60)), 0);
+        _startRow.Description!.MaximumSize = new Size(Math.Max(200, width - this.Px(160)), 0);
+        _strip.Width = Math.Max(300, width - this.Px(34));
     }
 
-    static Label Note(string text, int top, bool warn = false) => new()
-    {
-        Text = text, AutoSize = true, Margin = new Padding(0, top, 0, 2), MaximumSize = new Size(700, 0), Tag = "wrap",
-        ForeColor = warn ? Color.FromArgb(160, 90, 0) : SystemColors.GrayText,
-    };
-
-    /// <summary>The titles in bold of whatever font the panel gets from its window.</summary>
-    protected override void OnFontChanged(EventArgs e)
-    {
-        base.OnFontChanged(e);
-        if (_heading is null) return;   // (not built yet)
-        var bold = new Font(Font, FontStyle.Bold);
-        foreach (var o in _options) o.Radio.Font = bold;
-        _heading.Font = bold;
-    }
-
-    static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(0, 8, 6, 0) };
-
-    static CheckBox Check(string text, bool on) => new() { Text = text, Checked = on, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+    static Label Caption(string text) => Fluent.Label(text, Fluent.Body, Fluent.TextSecondary, new Padding(0, 7, 6, 0));
 
     static NumericUpDown Number(decimal min, decimal max, decimal step, double value) => new()
     {
-        Minimum = min, Maximum = max, Increment = step, DecimalPlaces = 2, Width = 70, Margin = new Padding(0, 4, 14, 4),
+        Minimum = min, Maximum = max, Increment = step, DecimalPlaces = 2, Width = 70, Margin = new Padding(0, 4, 14, 0), Font = Fluent.Body,
         Value = Math.Clamp((decimal)Math.Round(value, 2), min, max),
     };
 }
 
 /// <summary>
 /// The gears as ticks on a line (a log scale from 0.4 to 6, so equal steps are equally apart), the start gear marked,
-/// and the table in use now as faint ticks under it for comparison.
+/// and the table in use now as grey ticks under it for comparison.
 /// </summary>
 sealed class GearStrip : Control
 {
@@ -234,10 +248,13 @@ sealed class GearStrip : Control
 
     public GearStrip()
     {
-        DoubleBuffered = true;
-        Height = 66;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Height = 70;
         Width = 600;
+        Font = Fluent.Caption;
     }
+
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Height = this.Px(70); }
 
     public void Show(IReadOnlyList<double> ratios, IReadOnlyList<double> inUse)
     {
@@ -246,39 +263,40 @@ sealed class GearStrip : Control
         Invalidate();
     }
 
-    float X(double r) => 8 + (float)((Math.Log(r) - Math.Log(Lo)) / (Math.Log(Hi) - Math.Log(Lo))) * (Width - 16);
+    float X(double r) => this.PxF(6) + (float)((Math.Log(r) - Math.Log(Lo)) / (Math.Log(Hi) - Math.Log(Lo))) * (Width - this.PxF(12));
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        g.Clear(Fluent.Behind(this));
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent?.BackColor ?? SystemColors.Control);
-        using var axis = new Pen(SystemColors.ControlDark, 1);
-        using var tick = new Pen(Color.FromArgb(40, 90, 200), 2);
-        using var faint = new Pen(Color.FromArgb(150, 150, 150), 2);
-        using var start = new SolidBrush(Color.FromArgb(230, 140, 20));
-        using var small = new Font(Font.FontFamily, 7.5f);
-        float y = 22;
-        g.DrawLine(axis, 8, y, Width - 8, y);
+        float y = this.PxF(24);
+        Fluent.FillRounded(g, new RectangleF(this.PxF(6), y - this.PxF(1), Width - this.PxF(12), this.PxF(2)), this.PxF(1), Color.FromArgb(225, 225, 225));
         for (int i = 0; i < Ratios.Count; i++)
         {
             float x = X(Ratios[i]);
-            g.DrawLine(tick, x, y - 10, x, y + 1);
-            if (i + 1 == _start) g.FillEllipse(start, x - 4, y - 18, 8, 8);
+            bool start = i + 1 == _start;
+            Fluent.FillRounded(g, new RectangleF(x - this.PxF(1.5f), y - this.PxF(start ? 16 : 12), this.PxF(3), this.PxF(start ? 18 : 13)), this.PxF(1.5f),
+                start ? Fluent.Orange : Fluent.Accent);
         }
-        foreach (var r in _was) { float x = X(r); g.DrawLine(faint, x, y + 4, x, y + 10); }
+        foreach (var r in _was)
+        {
+            float x = X(r);
+            Fluent.FillRounded(g, new RectangleF(x - this.PxF(1), y + this.PxF(4), this.PxF(2), this.PxF(6)), this.PxF(1), Color.FromArgb(185, 185, 185));
+        }
         foreach (var r in new[] { 0.5, 1.0, 2.0, 3.0, 4.0, 5.0 })
         {
             float x = X(r);
             string s = r.ToString("0.#");
-            var size = g.MeasureString(s, small);
-            g.DrawString(s, small, SystemBrushes.GrayText, x - size.Width / 2, y + 12);
+            var size = TextRenderer.MeasureText(g, s, Font);
+            TextRenderer.DrawText(g, s, Font, new Point((int)(x - size.Width / 2f), (int)(y + this.PxF(12))), Fluent.TextTertiary);
         }
-        g.DrawString("← easier", small, SystemBrushes.GrayText, 6, y + 28);
-        var harder = g.MeasureString("harder →", small);
-        g.DrawString("harder →", small, SystemBrushes.GrayText, Width - 6 - harder.Width, y + 28);
-        var legend = "blue: these gears   ● the start gear   grey: the gears in use now";
-        var ls = g.MeasureString(legend, small);
-        g.DrawString(legend, small, SystemBrushes.GrayText, (Width - ls.Width) / 2, y + 28);
+        string left = "← easier", right = "harder →", legend = "blue: these gears   orange: the start gear   grey: the gears in use now";
+        int ly = (int)(y + this.PxF(30));
+        TextRenderer.DrawText(g, left, Font, new Point(0, ly), Fluent.TextTertiary);
+        var rs = TextRenderer.MeasureText(g, right, Font);
+        TextRenderer.DrawText(g, right, Font, new Point(Width - rs.Width, ly), Fluent.TextTertiary);
+        var ls = TextRenderer.MeasureText(g, legend, Font);
+        TextRenderer.DrawText(g, legend, Font, new Point((Width - ls.Width) / 2, ly), Fluent.TextTertiary);
     }
 }

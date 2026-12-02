@@ -313,7 +313,8 @@ Logs: `%APPDATA%\TrainerBridge\logs\bridge-YYYY-MM-DD.log` (every MyWhoosh comma
 TrainerBridge.exe                       # the bridge with the window and the tray
 TrainerBridge.exe setup                 # the setup wizard
 TrainerBridge.exe setup-checks          # what this computer needs, as text (also over SSH)
-TrainerBridge.exe gears-preview g.png climbing   # the Gears window drawn into a picture (developer tool)
+TrainerBridge.exe setup-preview dir      # the wizard's pages drawn into pictures (developer tool)
+TrainerBridge.exe settings-preview dir climbing   # the settings' pages, the gears page with that table
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge
 TrainerBridge.exe gear up|down|12       # change gear on the running bridge
