@@ -842,6 +842,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             SaveState();
             return _ergIntensity != before;
         }
+        FitTable();
         bool changed = false;
         if (pressed.HasFlag(ClickButtons.Plus)) changed |= _gears.Up();
         if (pressed.HasFlag(ClickButtons.B)) changed |= _gears.Down();
@@ -1045,6 +1046,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             _cadence = CurrentCadence();
             _crank.Advance(_cadence, dt);
+            FitTable();
             // a shift settles over ShiftSmoothingS while riding on the gears (at once otherwise)
             _shift.Advance(_gears.Ratio, dt, OnGears ? _cfg.ShiftSmoothingS : 0);
             _powerAvg += (ReportedPower() - _powerAvg) * Math.Min(1, dt / 3);
@@ -1064,6 +1066,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     TrainerCommand? ComputeDesired(double dt)
     {
         TrainerCommand? desired;
+        FitTable();
         {
             // (with the switch on the workout is ridden with the gears: whether MyWhoosh's ERG is still on does not matter)
             if (_mode == AppMode.Erg && RideModeNow == RideMode.Erg && _ergSilence.Tick(dt, _cadence > 0 || ReportedPower() > 0))
@@ -1163,15 +1166,39 @@ public sealed class BridgeEngine : IAsyncDisposable
         return ratio > 0 ? GearTable.Nearest(_gears.Ratios, ratio) : Math.Clamp(gear, 1, _gears.Count);
     }
 
+    /// <summary>The start gear (a gear of the table, <see cref="BridgeConfig.FirstGear"/>) in the table in use now, by its ratio.</summary>
+    int FirstGearNow => GearTable.Nearest(_gears.Ratios, _cfg.GearRatios[_cfg.FirstGear - 1]);
+
     void KeepGear(RiderState rider)
     {
         rider.Gear = _gears.Gear;
         rider.GearRatio = _gears.Ratio;
     }
 
+    /// <summary>The table of the ride mode now: FLAT's own gears (<see cref="BridgeConfig.FlatGears"/>), else the table.</summary>
+    double[] TableNow => OnGears && RideModeNow == RideMode.Flat ? _cfg.FlatGearRatios : _cfg.GearRatios;
+
     /// <summary>
-    /// The gear settings changed (the Gears window): the new table from <see cref="BridgeConfig.GearRatios"/>, in the
-    /// gear nearest the ratio ridden now.
+    /// SIM and FLAT ride on tables of their own: when the ride mode goes from one to the other the gear becomes the one
+    /// nearest the ratio last chosen, so the load stays and going back lands in the same gear (call under the lock;
+    /// in ERG, and before MyWhoosh rides, the table stays as it is).
+    /// </summary>
+    void FitTable()
+    {
+        if (!OnGears || _mode == AppMode.Idle) return;
+        var table = TableNow;
+        if (_gears.Uses(table)) return;
+        int before = _gears.Gear;
+        double ratio = _gears.Ratio;
+        _gears.Replace(table);
+        _model.OnGearChanged();
+        _sentW = -1;
+        Log.Info($"{(RideModeNow == RideMode.Flat ? "FLAT" : "SIM")} gears: {_gears.Count} ({table[0]:0.00}..{table[^1]:0.00}), gear {before} ({ratio:0.00}) is now {_gears.Gear} ({_gears.Ratio:0.00})");
+    }
+
+    /// <summary>
+    /// The gear settings changed (the Gears window): the new tables from <see cref="BridgeConfig.GearRatios"/> and
+    /// <see cref="BridgeConfig.FlatGearRatios"/>, in the gear nearest the ratio ridden now.
     /// </summary>
     public string ApplyGearTable()
     {
@@ -1179,7 +1206,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             int before = _gears.Gear;
             double ratio = _gears.Ratio;
-            _gears.Replace(_cfg.GearRatios);
+            _gears.Replace(TableNow);
             _model.OnGearChanged();
             _sentW = -1;
             ApplyNow();
@@ -1224,7 +1251,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 // another rider than the one before: their own gear
                 if (_rider is not null) KeepGear(_rider);
-                int gear = rider is { Gear: > 0 } ? SavedGear(rider.Gear, rider.GearRatio) : _cfg.FirstGear;
+                int gear = rider is { Gear: > 0 } ? SavedGear(rider.Gear, rider.GearRatio) : FirstGearNow;
                 if (gear != _gears.Gear)
                 {
                     _gears.Set(gear);
@@ -1271,7 +1298,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
         if (_cfg.GearMode == GearMode.GradeOffset)
         {
-            double grade = _sim.GradePercent * _cfg.GradeScale + _cfg.GradePerGear * (_gears.Gear - _cfg.FirstGear);
+            double grade = _sim.GradePercent * _cfg.GradeScale + _cfg.GradePerGear * (GearTable.Nearest(_cfg.GearRatios, _gears.Ratio) - _cfg.FirstGear);
             grade = Math.Round(Math.Clamp(grade, -10, 20), 1);
             _targetW = (int)_model.RawPower(_cadence, RatioNow, _sim);
             return new TrainerCommand.Simulation(_sim with { GradePercent = grade });

@@ -559,3 +559,26 @@ go) and the new one shows "Trainer Bridge updated". The tray looks a minute afte
 itself only while MyWhoosh is not running and not connected, and does not retry a version that failed (the menu item
 stays). `CanInstall` only for the single-file build. Tried: a 0.2.9 single-file build updated itself to the published
 0.3.0 in 4 s (`update --no-start`).
+
+### FLAT's own gears (2026-12-02)
+
+The user, after a workout ridden in FLAT: "for the flat mode the gears are shifted too far down; make different gears
+for different modes", and then "bigger gears for sprints too". On the Fine table (30 gears 0.50–3.50) FLAT's
+cruising gear is 24 (ratio 2.34): 23 gears lie below it, of no use on a flat road, and only 6 above.
+
+On a flat road at 90 rpm (the default mass, CdA 0.4, Crr 0.004) 60 W needs ratio 1.78, 120 W 2.34, 300 W 3.27, 1000 W about 5.0
+(at 110 rpm 5.0 is ~1800 W). So the FLAT table: **30 gears 1.60–5.00, equal steps of 4 %** (about +10 % power a step):
+gears 4–19 for 60–300 W, the cruising gear 11, gear 30 ~1000 W at 90 rpm; holding "+" climbs from the cruising gear to
+the top in about 5 s.
+
+Done:
+- `FlatGearPreset` FlatRoad / Same / Custom, `GearTable.FlatRoad`, `GearTable.ForFlat`; config `FlatGears`,
+  `FlatGearEasiest`, `FlatGearHardest`, `FlatGearCount`, the table in `FlatGearRatios` (for Same the very array of
+  `GearRatios`, so nothing changes).
+- The engine (`FitTable`, on every tick, command and shift): in SIM the gear box uses the table, in FLAT FLAT's; when
+  the ride mode changes, the gear becomes the one nearest the ratio of the gear last chosen (`GearBox` keeps it), so
+  SIM → FLAT → SIM lands in the same gear and a shift in FLAT carries over by its ratio. In ERG and before MyWhoosh
+  rides the table stays. The start gear for a new rider is taken by ratio into the table in use (`FirstGearNow`).
+- The Gears page: "On a flat road (FLAT)" — three choices with `GearInfo.DescribeFlat` (which gears give 60–300 W at
+  90 rpm, the hardest gear's power, one step), your own as easiest / hardest / steps fine 4 % · normal 6 % · coarse 9 %,
+  and a strip of FLAT's gears over the table's. Saved and applied at once like the rest of the gears.

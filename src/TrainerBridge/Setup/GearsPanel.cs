@@ -7,27 +7,30 @@ namespace TrainerBridge.Setup;
 
 /// <summary>
 /// Choosing the gears in plain terms (the setup's and the settings' Gears page): four cards — three tables and one of
-/// your own — each with what it means on the bike for your weight, the gears on a line, and the start gear, holding to
-/// keep shifting and smooth shifts as settings rows.
+/// your own — each with what it means on the bike for your weight, the gears on a line; FLAT's own gears (flat-road,
+/// the same, your own) with their line; and the start gear, holding to keep shifting and smooth shifts as settings rows.
 /// </summary>
 sealed class GearsPanel : TableLayoutPanel
 {
     sealed record Option(GearPreset Preset, OptionCard Card);
+    sealed record FlatOption(FlatGearPreset Preset, OptionCard Card);
 
     readonly BridgeConfig _cfg;
     readonly List<Option> _options = [];
-    readonly NumericUpDown _easiest, _hardest, _start;
-    readonly ComboBox _steps;
+    readonly List<FlatOption> _flatOptions = [];
+    readonly NumericUpDown _easiest, _hardest, _start, _flatEasiest, _flatHardest;
+    readonly ComboBox _steps, _flatSteps;
     readonly ToggleSwitch _repeat, _smooth;
-    readonly Label _summary;
+    readonly Label _summary, _flatNote;
     readonly SettingsGroup.Row _startRow;
-    readonly GearStrip _strip = new();
-    readonly TableLayoutPanel _cards;
+    readonly GearStrip _strip = new(), _flatStrip = new() { Legend = "blue: the FLAT gears   grey: the gears above" };
+    readonly TableLayoutPanel _cards, _flatCards;
     double _massKg;
     int _autoStart;
     bool _loading = true;
 
     static readonly (string Text, double Percent)[] StepChoices = [("fine (about 6 %)", 6), ("normal (about 9 %)", 9), ("coarse (about 12 %)", 12)];
+    static readonly (string Text, double Percent)[] FlatStepChoices = [("fine (about 4 %)", 4), ("normal (about 6 %)", 6), ("coarse (about 9 %)", 9)];
 
     public GearsPanel(BridgeConfig cfg, double massKg)
     {
@@ -88,7 +91,46 @@ sealed class GearsPanel : TableLayoutPanel
         stripCard.Add(_strip);
         Add(stripCard);
 
-        _start = new NumericUpDown { Minimum = 1, Maximum = 60, Width = 72, Font = Fluent.Body };
+        // FLAT: no climbs there, so gears of its own around the cruising gear, up to a sprint
+        Add(Fluent.Label("On a flat road (FLAT)", Fluent.BodyStrong, null, new Padding(0, 12, 0, 0)));
+        _flatNote = Fluent.Label("FLAT has no climbs, so it can ride gears of its own: from easy spinning to a sprint, in small steps. " +
+                                 "Going between SIM and FLAT keeps the load: the gear nearest the one you ride.",
+                                 Fluent.Caption, Fluent.TextSecondary, new Padding(0, 2, 0, 6));
+        Add(_flatNote);
+        _flatCards = new TableLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = 2, RowCount = 2,
+            BackColor = Color.Transparent, Margin = new Padding(0, 0, 0, 6),
+        };
+        _flatCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _flatCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        AddFlatOption(FlatGearPreset.FlatRoad, "Flat-road gears", 0, 0);
+        AddFlatOption(FlatGearPreset.Same, "The same as above", 1, 0);
+        var flatOwn = AddFlatOption(FlatGearPreset.Custom, "My own", 0, 1);
+        _flatCards.SetColumnSpan(flatOwn, 2);
+        flatOwn.Margin = new Padding(0, 0, 0, 6);
+        Add(_flatCards);
+
+        _flatEasiest = Number(0.50m, 3.00m, 0.05m, cfg.FlatGearEasiest);
+        _flatHardest = Number(2.00m, 6.00m, 0.10m, cfg.FlatGearHardest);
+        _flatSteps = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(0, 4, 0, 0), Font = Fluent.Body };
+        foreach (var s in FlatStepChoices) _flatSteps.Items.Add(s.Text);
+        double flatSaved = GearTable.StepPercent(GearTable.Even(cfg.FlatGearEasiest, cfg.FlatGearHardest, cfg.FlatGearCount));
+        _flatSteps.SelectedIndex = Array.IndexOf(FlatStepChoices, FlatStepChoices.MinBy(s => Math.Abs(s.Percent - flatSaved)));
+        var flatInputs = new TableLayoutPanel { AutoSize = true, ColumnCount = 6, RowCount = 1, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
+        flatInputs.Controls.Add(Caption("Easiest"), 0, 0);
+        flatInputs.Controls.Add(_flatEasiest, 1, 0);
+        flatInputs.Controls.Add(Caption("Hardest"), 2, 0);
+        flatInputs.Controls.Add(_flatHardest, 3, 0);
+        flatInputs.Controls.Add(Caption("Steps"), 4, 0);
+        flatInputs.Controls.Add(_flatSteps, 5, 0);
+        flatOwn.AddBelow(flatInputs);
+
+        var flatStripCard = new Card { Padding = new Padding(16, 10, 16, 8), Margin = new Padding(0, 0, 0, 6) };
+        flatStripCard.Add(_flatStrip);
+        Add(flatStripCard);
+
+        _start =new NumericUpDown { Minimum = 1, Maximum = 60, Width = 72, Font = Fluent.Body };
         _repeat = new ToggleSwitch(cfg.GearRepeat);
         _smooth = new ToggleSwitch(cfg.ShiftSmoothingS > 0);
         var rows = new SettingsGroup();
@@ -106,6 +148,12 @@ sealed class GearsPanel : TableLayoutPanel
         _steps.SelectedIndexChanged += (_, _) => { Select(GearPreset.Custom); Changed(); };
         foreach (Control c in new Control[] { _easiest, _hardest, _steps }) c.Enter += (_, _) => Select(GearPreset.Custom);
         _start.ValueChanged += (_, _) => ShowStart();
+        ChooseFlat((_flatOptions.FirstOrDefault(o => o.Preset == cfg.FlatGears) ?? _flatOptions[0]).Card);
+        foreach (var o in _flatOptions) o.Card.Chosen += c => { ChooseFlat(c); Changed(); };
+        _flatEasiest.ValueChanged += (_, _) => { SelectFlat(FlatGearPreset.Custom); Changed(); };
+        _flatHardest.ValueChanged += (_, _) => { SelectFlat(FlatGearPreset.Custom); Changed(); };
+        _flatSteps.SelectedIndexChanged += (_, _) => { SelectFlat(FlatGearPreset.Custom); Changed(); };
+        foreach (Control c in new Control[] { _flatEasiest, _flatHardest, _flatSteps }) c.Enter += (_, _) => SelectFlat(FlatGearPreset.Custom);
         _loading = false;
         double[] now = Ratios();
         _autoStart = GearTable.Nearest(now, GearTable.StartRatio);
@@ -131,6 +179,13 @@ sealed class GearsPanel : TableLayoutPanel
 
     int Count() => GearTable.CountFor((double)_easiest.Value, (double)_hardest.Value, StepChoices[Math.Max(0, _steps.SelectedIndex)].Percent);
 
+    public FlatGearPreset FlatPreset => _flatOptions.First(o => o.Card.Checked).Preset;
+
+    /// <summary>The FLAT table chosen now (with the table above for "the same").</summary>
+    public double[] FlatRatios() => GearTable.ForFlat(FlatPreset, Ratios(), (double)_flatEasiest.Value, (double)_flatHardest.Value, FlatCount());
+
+    int FlatCount() => GearTable.CountFor((double)_flatEasiest.Value, (double)_flatHardest.Value, FlatStepChoices[Math.Max(0, _flatSteps.SelectedIndex)].Percent);
+
     /// <summary>The settings to write into config.json (the start gear 0 when it is the automatic one).</summary>
     public Dictionary<string, object?> Values() => new()
     {
@@ -141,6 +196,10 @@ sealed class GearsPanel : TableLayoutPanel
         ["StartGear"] = (int)_start.Value == _autoStart ? 0 : (int)_start.Value,
         ["GearRepeat"] = _repeat.Checked,
         ["ShiftSmoothingS"] = _smooth.Checked ? 1.0 : 0.0,
+        ["FlatGears"] = FlatPreset,
+        ["FlatGearEasiest"] = (double)_flatEasiest.Value,
+        ["FlatGearHardest"] = (double)_flatHardest.Value,
+        ["FlatGearCount"] = FlatCount(),
     };
 
     /// <summary>The same into the running configuration (then <see cref="BridgeConfig.ApplyGears"/>).</summary>
@@ -153,6 +212,10 @@ sealed class GearsPanel : TableLayoutPanel
         cfg.StartGear = (int)_start.Value == _autoStart ? 0 : (int)_start.Value;
         cfg.GearRepeat = _repeat.Checked;
         cfg.ShiftSmoothingS = _smooth.Checked ? 1.0 : 0.0;
+        cfg.FlatGears = FlatPreset;
+        cfg.FlatGearEasiest = (double)_flatEasiest.Value;
+        cfg.FlatGearHardest = (double)_flatHardest.Value;
+        cfg.FlatGearCount = FlatCount();
         cfg.ApplyGears();
     }
 
@@ -172,6 +235,12 @@ sealed class GearsPanel : TableLayoutPanel
         _start.Maximum = now.Length;
         _start.Value = wasAuto ? _autoStart : GearTable.Nearest(now, startRatio);
         _strip.Show(now, _cfg.GearRatios);
+        foreach (var o in _flatOptions)
+        {
+            var table = GearTable.ForFlat(o.Preset, now, (double)_flatEasiest.Value, (double)_flatHardest.Value, FlatCount());
+            o.Card.Description.Text = (o.Preset == FlatGearPreset.Same ? "The gears above in FLAT too. " : "") + GearInfo.DescribeFlat(table, _massKg, _cfg);
+        }
+        _flatStrip.Show(FlatRatios(), now);
         ShowStart();
     }
 
@@ -187,6 +256,24 @@ sealed class GearsPanel : TableLayoutPanel
     }
 
     void Choose(OptionCard card) { foreach (var o in _options) o.Card.Checked = o.Card == card; }
+
+    void ChooseFlat(OptionCard card) { foreach (var o in _flatOptions) o.Card.Checked = o.Card == card; }
+
+    void SelectFlat(FlatGearPreset preset)
+    {
+        if (_loading) return;
+        var o = _flatOptions.First(x => x.Preset == preset);
+        if (!o.Card.Checked) { ChooseFlat(o.Card); Changed(); }
+    }
+
+    OptionCard AddFlatOption(FlatGearPreset preset, string title, int col, int row)
+    {
+        var card = new OptionCard(title, "");
+        card.Margin = new Padding(col == 0 ? 0 : 3, 0, col == 0 ? 3 : 0, 6);
+        _flatOptions.Add(new FlatOption(preset, card));
+        _flatCards.Controls.Add(card, col, row);
+        return card;
+    }
 
     void Select(GearPreset preset)
     {
@@ -216,6 +303,15 @@ sealed class GearsPanel : TableLayoutPanel
     {
         int half = Math.Max(160, width / 2 - this.Px(3 + 28 + 28 + 4));
         foreach (var o in _options) { o.Card.Description.MaximumSize = new Size(half, 0); o.Card.Title.MaximumSize = new Size(half, 0); }
+        int whole = Math.Max(300, width - this.Px(28 + 28 + 4));
+        foreach (var o in _flatOptions)
+        {
+            int w = o.Preset == FlatGearPreset.Custom ? whole : half;
+            o.Card.Description.MaximumSize = new Size(w, 0);
+            o.Card.Title.MaximumSize = new Size(w, 0);
+        }
+        _flatNote.MaximumSize = new Size(Math.Max(200, width - this.Px(8)), 0);
+        _flatStrip.Width = Math.Max(300, width - this.Px(34));
         foreach (Control c in Controls)
             if (c is InfoBar bar) bar.Message.MaximumSize = new Size(Math.Max(200, width - this.Px(60)), 0);
         _startRow.Description!.MaximumSize = new Size(Math.Max(200, width - this.Px(160)), 0);
@@ -233,7 +329,7 @@ sealed class GearsPanel : TableLayoutPanel
 
 /// <summary>
 /// The gears as ticks on a line (a log scale from 0.4 to 6, so equal steps are equally apart), the start gear marked,
-/// and the table in use now as grey ticks under it for comparison.
+/// and another table (the one in use now, or SIM's under FLAT's) as grey ticks under it for comparison.
 /// </summary>
 sealed class GearStrip : Control
 {
@@ -245,6 +341,10 @@ sealed class GearStrip : Control
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int Start { get => _start; set { _start = value; Invalidate(); } }
+
+    /// <summary>The line under the strip saying what the colours are.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Legend { get; set; } = "blue: these gears   orange: the start gear   grey: the gears in use now";
 
     public GearStrip()
     {
@@ -291,7 +391,7 @@ sealed class GearStrip : Control
             var size = TextRenderer.MeasureText(g, s, Font);
             TextRenderer.DrawText(g, s, Font, new Point((int)(x - size.Width / 2f), (int)(y + this.PxF(12))), Fluent.TextTertiary);
         }
-        string left = "← easier", right = "harder →", legend = "blue: these gears   orange: the start gear   grey: the gears in use now";
+        string left = "← easier", right = "harder →", legend = Legend;
         int ly = (int)(y + this.PxF(30));
         TextRenderer.DrawText(g, left, Font, new Point(0, ly), Fluent.TextTertiary);
         var rs = TextRenderer.MeasureText(g, right, Font);

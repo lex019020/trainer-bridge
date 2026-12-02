@@ -23,7 +23,8 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 - **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W).
 - **Free Ride**: gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier; hold to keep shifting.
   Which gears: the tray's **Gears…** — as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), fine steps (30,
-  0.50–3.50) or your own (easiest, hardest, step size), each with what it means for your weight.
+  0.50–3.50) or your own (easiest, hardest, step size), each with what it means for your weight. FLAT (a flat road)
+  has gears of its own: 30 from 1.60 to 5.00, from easy spinning to a sprint in steps of about +10 % power.
 - **Left Zwift Click v2** (optional): its arrows move the frame in MyWhoosh menus and steer in a ride, "−" is easier.
   Everything works with the right Click alone.
   The trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its parameters
@@ -78,7 +79,12 @@ of a 12 % climb at 150 W in gear 1, the speed at 95 rpm in the hardest gear and 
 the flat; a strip shows the gears on a line (equal steps equally apart) with the start gear and the gears in use now.
 Also there: the start gear, "hold + or − to keep shifting" (after 0.5 s one gear every 0.25 s; B held stays the ride
 mode switch) and "smooth shifts" (the resistance changes over about a second, as a real bike speeds up, instead of at
-once). Why the tables: in the rides so far the flat took 71 % of the time in gears 11–12, climbs of 8 % and more
+once). **On a flat road (FLAT)**: FLAT's own gears, since a flat road needs none of a climbing table's easy half:
+"Flat-road gears" (the default: 30 gears 1.60–5.00, steps of 4 %; at 90 rpm gears 4–19 ride 60–300 W and gear 30
+about 1000 W, for a sprint), "the same as above", or your own; a second strip shows them over the gears above. Going
+between SIM and FLAT keeps the load: the gear becomes the one nearest the ratio you chose last, so going back lands in
+the same gear (the gear window shows the number in the table of the mode, e.g. 24 / 30 in SIM, 11 / 30 in FLAT).
+Why the tables: in the rides so far the flat took 71 % of the time in gears 11–12, climbs of 8 % and more
 were all in gear 1 at 57–70 rpm, and gears 15–24 were used 3 % of the time (PLAN.md, "Gears").
 
 To build it yourself: the .NET 10 SDK, then `.\scripts\release.ps1` (the zip in `artifacts\`) or
@@ -299,6 +305,8 @@ Then, with the bridge running, in the device connection window:
   `Custom` (`GearEasiest`, `GearHardest`, `GearCount`, equal steps); `GearRatios` — a list of your own instead.
   `GearRepeat` (true), `GearRepeatDelayMs` (500), `GearRepeatMs` (250) — holding "+" / the left "−";
   `ShiftSmoothingS` (0) — how long a shift takes to settle.
+- `FlatGears`: the gears in FLAT — `FlatRoad` (default, 30 gears 1.60–5.00), `Same` (the table of `Gears`) or
+  `Custom` (`FlatGearEasiest`, `FlatGearHardest`, `FlatGearCount`).
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`.
 - `GearMode`: `TrainerSim` (default: the trainer is in simulation mode, the bridge computes the full force on the

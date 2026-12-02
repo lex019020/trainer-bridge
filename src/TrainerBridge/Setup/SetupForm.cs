@@ -78,7 +78,7 @@ public sealed class SetupForm : Form
         [("BottomLeft", "Bottom left"), ("BottomRight", "Bottom right"), ("TopLeft", "Top left"), ("TopRight", "Top right")];
 
     /// <summary>The settings that take effect without a restart (the gears are applied to the running bridge at once).</summary>
-    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS", "InstallUpdates"];
+    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS", "FlatGears", "FlatGearEasiest", "FlatGearHardest", "FlatGearCount", "InstallUpdates"];
 
     sealed record Choice(string Address, string Text)
     {
@@ -780,12 +780,13 @@ public sealed class SetupForm : Form
     }
 
     /// <summary>Draws every page off screen (the preview commands), one bitmap per page; "details" also draws page 2 with them open.</summary>
-    public List<Bitmap> RenderPages(bool withDetails = false)
+    public List<Bitmap> RenderPages(bool withDetails = false, int height = 0)
     {
         StartPosition = FormStartPosition.Manual;
         Location = new Point(-10000, -10000);
         ShowInTaskbar = false;
         Show();
+        if (height > 0) Height = height;   // tall enough to show a long page whole
         Application.DoEvents();
         var shots = new List<Bitmap>();
         for (int i = 0; i < _pages.Length + (withDetails ? 1 : 0); i++)
