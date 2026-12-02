@@ -548,3 +548,14 @@ joined by an arch, white on a green rounded square. `Ui/AppIcon.cs` draws it at 
 flat green at 24 px and below, a soft gradient from 48 px), and everything comes from that drawing:
 `TrainerBridge.exe make-icon` writes `src/TrainerBridge/app.ico` (16–96 px as 32-bit bitmaps, 128 and 256 as PNG; the
 exe's `ApplicationIcon`) and `docs/logo.png` (README); the windows and the tray take `AppIcon.Icon` / `AppIcon.At`.
+
+### Updates by themselves (2026-12-02)
+
+`Core/Updates/ReleaseCheck` reads GitHub's latest release (no drafts or prereleases; the `TrainerBridge-<v>-win-x64.zip`
+asset with its SHA-256 digest) and compares versions. `Update/Updater` downloads it, checks the size and SHA-256,
+extracts the exe, runs `--version` on it, renames the running exe to `TrainerBridge.exe.old` (removed at the next
+start), copies the new one in and starts it with `run --wait --updated`; the old one then exits (the trainer is let
+go) and the new one shows "Trainer Bridge updated". The tray looks a minute after start and every 6 hours, installs by
+itself only while MyWhoosh is not running and not connected, and does not retry a version that failed (the menu item
+stays). `CanInstall` only for the single-file build. Tried: a 0.2.9 single-file build updated itself to the published
+0.3.0 in 4 s (`update --no-start`).

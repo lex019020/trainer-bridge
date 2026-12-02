@@ -315,6 +315,7 @@ Logs: `%APPDATA%\TrainerBridge\logs\bridge-YYYY-MM-DD.log` (every MyWhoosh comma
 TrainerBridge.exe                       # the bridge with the window and the tray
 TrainerBridge.exe setup                 # the setup wizard
 TrainerBridge.exe setup-checks          # what this computer needs, as text (also over SSH)
+TrainerBridge.exe update                # install a newer release now (the single-file exe; the bridge closed)
 TrainerBridge.exe setup-preview dir      # the wizard's pages drawn into pictures (developer tool)
 TrainerBridge.exe settings-preview dir climbing   # the settings' pages, the gears page with that table
 TrainerBridge.exe make-icon src\TrainerBridge\app.ico docs\logo.png   # the logo (Ui/AppIcon.cs) as the icon file and picture

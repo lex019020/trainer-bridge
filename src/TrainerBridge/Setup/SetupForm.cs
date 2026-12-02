@@ -61,7 +61,7 @@ public sealed class SetupForm : Form
     readonly GearsPanel _gears;
 
     // 5: MyWhoosh and start
-    readonly ToggleSwitch _signIn, _desktop, _startMenu;
+    readonly ToggleSwitch _signIn, _desktop, _startMenu, _installUpdates;
 
     static readonly string[] MenuItems = ["This computer", "Trainer and Clicks", "About you", "Gears", "MyWhoosh"];
 
@@ -78,7 +78,7 @@ public sealed class SetupForm : Form
         [("BottomLeft", "Bottom left"), ("BottomRight", "Bottom right"), ("TopLeft", "Top left"), ("TopRight", "Top right")];
 
     /// <summary>The settings that take effect without a restart (the gears are applied to the running bridge at once).</summary>
-    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS"];
+    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS", "InstallUpdates"];
 
     sealed record Choice(string Address, string Text)
     {
@@ -109,6 +109,7 @@ public sealed class SetupForm : Form
         using var form = new SetupForm(cfg, running: true, settings: true, start: page);
         if (form.ShowDialog(owner) != DialogResult.OK) return new Result(false, false);
         form._gears.ApplyTo(cfg);
+        cfg.InstallUpdates = form._installUpdates.Checked;
         return new Result(true, form.RestartNeeded);
     }
 
@@ -349,6 +350,9 @@ public sealed class SetupForm : Form
         Describe(startup.AddRow("Start Trainer Bridge when Windows starts", "it waits in the tray next to the clock", _signIn));
         Describe(startup.AddRow("Shortcut on the desktop", null, _desktop));
         Describe(startup.AddRow("Shortcut in the Start menu", null, _startMenu));
+        _installUpdates = new ToggleSwitch(cfg.InstallUpdates);
+        Describe(startup.AddRow("Install updates by themselves",
+            $"new versions from GitHub, while no ride is on; off: the menu next to the clock offers them · this is {Program.Version}", _installUpdates));
         p5.Controls.Add(startup);
         p5.Controls.Add(Wrapped("You can change all of this later: right-click the Trainer Bridge icon next to the clock and choose Settings.",
             Fluent.Caption, Fluent.TextSecondary));
@@ -441,6 +445,7 @@ public sealed class SetupForm : Form
             ["ReadRider"] = _readRider.Checked,
             ["AutoConnect"] = _autoConnect.Checked,
             ["LaunchOffer"] = _launchOffer.Checked,
+            ["InstallUpdates"] = _installUpdates.Checked,
         };
         foreach (var (key, value) in _gears.Values()) values[key] = value;
         try
