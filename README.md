@@ -33,7 +33,8 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
   to the pedals through the Zwift Cog. If you want accurate cadence in MyWhoosh, connect Cadence there to your
   power meter.
 - **Turns at junctions**: Z — left, Y — straight, A — right (the bridge clicks the MyWhoosh tile with the mouse).
-- A small always-on-top window shows the gear and the mode; the tray icon has the menu and Exit.
+- A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
+  the tray icon has the menu and Exit. Updates install by themselves while no ride is on.
 
 ## Installation
 
@@ -96,7 +97,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
 
 1. Start the bridge (a desktop shortcut is handy). The bridge runs in the tray; the window with the gear number
    appears in the bottom left corner (above MyWhoosh's Menu button) when MyWhoosh is running, and hides when it is
-   closed. The dots at the bottom: trainer / click / app (MyWhoosh). Green: connected, yellow: reconnecting.
+   closed. At its bottom a small drawing for each link: the trainer, the Click (with the left one: left, right) and the
+   app (a screen: MyWhoosh). Green: connected, amber: reconnecting, red and struck through: not connected.
 2. Start MyWhoosh. It connects to "Trainer Bridge" by itself (after the first setup, see below), and after the
    bridge restarts it also reconnects by itself.
 3. Ride. In Free Ride the mode is SIM: gears change the load. In a workout the mode is ERG: the trainer holds the
@@ -262,8 +264,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
     intensity or the own ERG power): "+" on the right goes up, "−" on the left goes down, and B on the right only
     changes the ride mode (held 3 s); the gear window shows "+" and "−". ↑ and ↓ are free for now. Once the left Click
     has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
-    The gear window has a dot for each puck (right, left: amber while it reconnects); in a menu, where the gear window is
-    hidden, the legend says "Left Click reconnecting…" for those seconds. Without the Zwift app's unlock the left puck
+    The gear window has a drawing for each puck (left with "−", right with two buttons; amber while it reconnects); in
+    a menu, where the gear window is hidden, the legend says "Left Click reconnecting…" for those seconds. Without the
+    Zwift app's unlock the left puck
     stops sending presses about 50 s after it connects (it says nothing, the presses just stop), so while MyWhoosh runs
     (its menus before it connects to the bridge too) the bridge restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s
     after each connection, at a pause in the presses: it is back in about 7 s, and presses in those seconds are lost. A

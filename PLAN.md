@@ -582,3 +582,17 @@ Done:
 - The Gears page: "On a flat road (FLAT)" — three choices with `GearInfo.DescribeFlat` (which gears give 60–300 W at
   90 rpm, the hardest gear's power, one step), your own as easiest / hardest / steps fine 4 % · normal 6 % · coarse 9 %,
   and a strip of FLAT's gears over the table's. Saved and applied at once like the rest of the gears.
+
+### The links drawn in the gear window, and 0.4.0 (2026-12-02)
+
+The row "● trainer ● click ● app" at the bottom of the gear window did not fit with both Clicks ("trainer right left
+app" in 160 px). Each link is now a drawing of its device, the same drawings as on the setup page
+(`DeviceIcon.Draw`): the Van Rysel D500 from the side (the arm from the front foot to the round cover of the drive with
+the cog in it, the leg to the back foot; a flywheel was tried and is too small to read at 20 px), a Zwift Click v2 as a
+rounded diamond (the right one with its four buttons in a diamond, the left one with its round pad) and a screen for
+MyWhoosh. Green connected, amber reconnecting, red and struck through not connected (the strike keeps it readable
+without colour). With the left Click the order is as in the hands: trainer, left, right, app.
+
+0.4.0 is the release of everything since 0.3.0 (the Windows 11 look, the logo, updates by themselves, FLAT's gears,
+these drawings). 0.3.0 has no updater, so its users get 0.4.0 by hand once. The website's version comes from
+`Directory.Build.props` when the site is built, so a version bump redeploys it.

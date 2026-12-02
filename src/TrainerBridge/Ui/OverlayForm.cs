@@ -188,31 +188,42 @@ sealed class OverlayForm : Form
         if (st.Warning is { } w)
             g.DrawString(w, small, amber, new RectangleF(Col * s, 74 * s, Width - (Col + 4) * s, 20 * s));
 
-        // the links in a row: with the left Click each puck has its own dot (amber while it reconnects after its RESET)
-        var dots = st.LeftClick is { } left
-            ? new[] { ("trainer", st.Trainer), ("right", st.Click), ("left", left), ("app", st.App) }
-            : [("trainer", st.Trainer), ("click", st.Click), ("app", st.App)];
-        // spread over the right column: the gaps take what the dots and words leave (at most 16, at least 2)
-        var widths = dots.Select(d => 9 + g.MeasureString(d.Item1, small, PointF.Empty, StringFormat.GenericTypographic).Width / s + 3).ToArray();
-        float gap = Math.Clamp((Wide - Col - 6 - widths.Sum()) / (dots.Length - 1), 2, 16);
-        float dx = Col;
-        for (int i = 0; i < dots.Length; i++)
+        // the links in a row, each a small drawing of its device: the trainer, the Click (with the left one each puck,
+        // the left one first, as in the hands), the app (MyWhoosh)
+        var links = st.LeftClick is { } left
+            ? new[] { (DeviceIcon.Shape.Trainer, st.Trainer), (DeviceIcon.Shape.LeftClick, left), (DeviceIcon.Shape.RightClick, st.Click), (DeviceIcon.Shape.App, st.App) }
+            : [(DeviceIcon.Shape.Trainer, st.Trainer), (DeviceIcon.Shape.RightClick, st.Click), (DeviceIcon.Shape.App, st.App)];
+        float dx = Col - 2;
+        foreach (var (shape, state) in links)
         {
-            Dot(g, s, dx, dots[i].Item1, dots[i].Item2);
-            dx += widths[i] + gap;
+            LinkIcon(g, s, dx, 95, LinkSize, shape, state, BackColor);
+            dx += LinkSize + LinkGap;
         }
+    }
 
-        void Dot(Graphics gr, float sc, float x, string label, LinkDot state)
+    /// <summary>The size of a link's drawing and the gap between two, at 96 dpi.</summary>
+    const float LinkSize = 20, LinkGap = 8;
+
+    /// <summary>
+    /// A link: its device drawn green when connected, amber while it reconnects (a Click after its RESET), red and
+    /// struck through when it is not connected.
+    /// </summary>
+    static void LinkIcon(Graphics g, float s, float x, float y, float size, DeviceIcon.Shape shape, LinkDot state, Color back)
+    {
+        var color = state switch
         {
-            using var b = new SolidBrush(state switch
-            {
-                LinkDot.On => Color.FromArgb(80, 210, 120),
-                LinkDot.Reconnecting => Color.FromArgb(255, 190, 60),
-                _ => Color.FromArgb(230, 80, 70),
-            });
-            gr.FillEllipse(b, x * sc, 102 * sc, 8 * sc, 8 * sc);
-            gr.DrawString(label, small, grey, (x + 9) * sc, 97 * sc);
-        }
+            LinkDot.On => Color.FromArgb(80, 210, 120),
+            LinkDot.Reconnecting => Color.FromArgb(255, 190, 60),
+            _ => Color.FromArgb(235, 90, 80),
+        };
+        var box = new RectangleF(x * s, y * s, size * s, size * s);
+        DeviceIcon.Draw(g, shape, box, color, 1.5f * s);
+        if (state != LinkDot.Off) return;
+        // the strike: a gap of the background around a line from corner to corner
+        var (a, b) = (new PointF(box.X + 2 * s, box.Y + 2 * s), new PointF(box.Right - 2 * s, box.Bottom - 2 * s));
+        using (var gap = new Pen(back, 4.5f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(gap, a, b);
+        using var line = new Pen(color, 1.5f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(line, a, b);
     }
 
     /// <summary>How long B is held for the switch, as the engine said with the last hold (shown in the caption).</summary>
