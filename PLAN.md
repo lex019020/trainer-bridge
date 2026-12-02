@@ -539,3 +539,12 @@ trainer and Clicks, about you, gears, MyWhoosh; the steps reached can be clicked
 Settings…, Gears… at its Gears page; the sections, Save). Saving in the settings applies the gears to the running bridge
 and offers a restart only when something else changed (`ConfigFile.Same`). `GearsForm` is gone. `setup-preview` and
 `settings-preview` draw the pages.
+
+### The logo (2026-12-02)
+
+Six concepts were drawn (an arch, a chainring with "+", a TB monogram, two wheels joined by an arch, a crank with a
+signal, cassette bars rising into an arch); the user chose "two wheels, one bridge": the trainer's flywheel and the app
+joined by an arch, white on a green rounded square. `Ui/AppIcon.cs` draws it at each size (bolder lines and a brighter
+flat green at 24 px and below, a soft gradient from 48 px), and everything comes from that drawing:
+`TrainerBridge.exe make-icon` writes `src/TrainerBridge/app.ico` (16–96 px as 32-bit bitmaps, 128 and 256 as PNG; the
+exe's `ApplicationIcon`) and `docs/logo.png` (README); the windows and the tray take `AppIcon.Icon` / `AppIcon.At`.

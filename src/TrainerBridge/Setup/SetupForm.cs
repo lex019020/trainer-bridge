@@ -126,7 +126,7 @@ public sealed class SetupForm : Form
         Font = Fluent.Body;
         BackColor = Fluent.Window;
         Text = settings ? "Trainer Bridge — Settings" : "Trainer Bridge setup";
-        Icon = SystemIcons.Application;
+        Icon = AppIcon.Icon;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1000, 720);
         MinimumSize = new Size(780, 540);

@@ -127,7 +127,7 @@ sealed class TrayContext : ApplicationContext
         menu.Items.Add("Exit (release the trainer)", null, (_, _) => ExitThread());
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = AppIcon.At(SystemInformation.SmallIconSize.Width),
             Text = "Trainer Bridge",
             ContextMenuStrip = menu,
             Visible = true,
