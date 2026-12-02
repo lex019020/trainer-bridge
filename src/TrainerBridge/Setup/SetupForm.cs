@@ -1,33 +1,39 @@
 using TrainerBridge.Core;
 using TrainerBridge.Core.Setup;
+using TrainerBridge.Ui;
 
 namespace TrainerBridge.Setup;
 
+/// <summary>The pages of the setup and of the settings.</summary>
+public enum SetupPage { Computer, Devices, Rider, Gears, MyWhoosh }
+
 /// <summary>
-/// The setup wizard, in plain words for people who are not into computers: a check of this computer, finding the trainer
-/// and the Clicks (a Bluetooth scan; the device list and addresses only under "Show details"), the rider, and MyWhoosh
-/// with how Trainer Bridge starts. Shown on the first start (no trainer set) and from the tray menu; it writes only the
-/// settings that differ from the defaults into config.json and keeps the rest of the file.
+/// The setup wizard and the settings window, in the look of Windows 11 and in plain words for people who are not into
+/// computers: this computer, the trainer and the Clicks (a Bluetooth scan; the device list and addresses only under
+/// "Show details"), the rider, the gears, and MyWhoosh with how Trainer Bridge starts. As a wizard (the first start, the
+/// "setup" command) the side menu shows the steps; as the settings window (tray → Settings… / Gears…) it shows the
+/// sections and Save. It writes only the settings that differ from the defaults into config.json.
 /// </summary>
 public sealed class SetupForm : Form
 {
+    /// <summary>What a settings window did: saved, and whether something saved needs a restart of the bridge.</summary>
+    public sealed record Result(bool Saved, bool RestartNeeded);
+
     readonly BridgeConfig _cfg;
-    readonly bool _running, _preview;
+    readonly bool _running, _preview, _settings;
+    readonly SideMenu _menu;
     readonly Label _step, _title, _subtitle;
-    readonly Button _back, _next, _cancel;
+    readonly FluentButton _back, _next, _cancel;
     readonly TableLayoutPanel[] _pages;
     readonly Panel[] _holders;
-    readonly List<Label> _wrapped = new();
-    int _page;
-
-    static readonly Color Green = Color.FromArgb(46, 158, 79), Amber = Color.FromArgb(201, 138, 0), Red = Color.FromArgb(200, 55, 45),
-        Calm = Color.FromArgb(90, 120, 160);
+    readonly List<(Label Label, int Inset)> _wrapped = new();
+    int _page, _reached;
+    bool _checked;
 
     // 1: this computer
-    readonly TableLayoutPanel _checks;
-    readonly List<Label> _checkDetails = new();
-    readonly Label _summary;
-    readonly Button _recheck;
+    readonly SettingsGroup _checks;
+    readonly InfoBar _summary;
+    readonly FluentButton _recheck;
     readonly ToolTip _tips = new();
     bool _checking;
 
@@ -35,51 +41,59 @@ public sealed class SetupForm : Form
     readonly DeviceScanner? _scanner;
     readonly DeviceScan _scan;
     readonly List<RoleRow> _roles = new();
-    readonly List<Label> _roleStatus = new();
     readonly Label _searching;
-    readonly CheckBox _details;
-    readonly TableLayoutPanel _advanced;
+    readonly LinkLabel _details;
+    readonly Card _advanced;
     readonly ListView _list;
     readonly Dictionary<ulong, ListViewItem> _rows = new();
     readonly ComboBox _trainer, _click, _leftClick;
     readonly CheckBox _showAll;
     readonly System.Windows.Forms.Timer _scanTimer = new() { Interval = 500 };
-    bool _trainerTouched, _clickTouched, _leftTouched;
+    bool _trainerTouched, _clickTouched, _leftTouched, _syncing;
     int _ticks;
 
     // 3: rider
     readonly NumericUpDown _mass, _bike;
-    readonly GearsPanel _gears;
     readonly ComboBox _corner;
-    readonly CheckBox _readRider, _autoConnect, _launchOffer;
+    readonly ToggleSwitch _readRider, _autoConnect, _launchOffer;
 
-    // 4: MyWhoosh and start
-    readonly CheckBox _signIn, _desktop, _startMenu;
+    // 4: gears
+    readonly GearsPanel _gears;
+
+    // 5: MyWhoosh and start
+    readonly ToggleSwitch _signIn, _desktop, _startMenu;
+
+    static readonly string[] MenuItems = ["This computer", "Trainer and Clicks", "About you", "Gears", "MyWhoosh"];
 
     static readonly (string Title, string Subtitle)[] Titles =
     [
         ("This computer", "A quick check that everything Trainer Bridge needs is here."),
-        ("Your trainer and Clicks", "Trainer Bridge finds them over Bluetooth."),
+        ("Your trainer and Clicks", "Turn the pedals for a few seconds and press a button on each Click."),
         ("About you", "So that riding feels right."),
-        ("MyWhoosh", "A few settings in MyWhoosh, once."),
+        ("Gears", "Which gears “+” and “−” go through, worked out for your weight on a road with no wind."),
+        ("MyWhoosh", "A few settings in MyWhoosh, once, and how Trainer Bridge starts."),
     ];
 
     static readonly (string Value, string Text)[] Corners =
         [("BottomLeft", "Bottom left"), ("BottomRight", "Bottom right"), ("TopLeft", "Top left"), ("TopRight", "Top right")];
+
+    /// <summary>The settings that take effect without a restart (the gears are applied to the running bridge at once).</summary>
+    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS"];
 
     sealed record Choice(string Address, string Text)
     {
         public override string ToString() => Text;
     }
 
-    /// <summary>One device on the second page: what it is, whether it was found, and "Don't use" / "Use" for the Clicks.</summary>
+    /// <summary>One device on the second page: what it is, whether it was found, and "Use" for the Clicks.</summary>
     sealed class RoleRow
     {
         public required ComboBox Box;
         public required DeviceKind Kind;
         public required string WakeHint;
-        public required Label Icon, Status;
-        public Button? Action;
+        public required Glyph Glyph;
+        public required Label Pill, Status;
+        public ToggleSwitch? Use;
     }
 
     /// <summary>Shows the wizard; true when the settings were saved.</summary>
@@ -89,67 +103,100 @@ public sealed class SetupForm : Form
         return form.ShowDialog(owner) == DialogResult.OK;
     }
 
-    public SetupForm(BridgeConfig cfg, bool running, bool preview = false)
+    /// <summary>Shows the settings window at a page; on Save the gears go into <paramref name="cfg"/> (the caller applies them).</summary>
+    public static Result RunSettings(BridgeConfig cfg, SetupPage page, IWin32Window? owner = null)
+    {
+        using var form = new SetupForm(cfg, running: true, settings: true, start: page);
+        if (form.ShowDialog(owner) != DialogResult.OK) return new Result(false, false);
+        form._gears.ApplyTo(cfg);
+        return new Result(true, form.RestartNeeded);
+    }
+
+    bool RestartNeeded { get; set; }
+
+    public SetupForm(BridgeConfig cfg, bool running, bool preview = false, bool settings = false, SetupPage start = SetupPage.Computer)
     {
         _cfg = cfg;
         _running = running;
         _preview = preview;
+        _settings = settings;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 10f);
-        Text = "Trainer Bridge setup";
+        Font = Fluent.Body;
+        BackColor = Fluent.Window;
+        Text = settings ? "Trainer Bridge — Settings" : "Trainer Bridge setup";
         Icon = SystemIcons.Application;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(820, 680);
-        MinimumSize = new Size(640, 500);
-        MaximizeBox = false;
+        ClientSize = new Size(1000, 720);
+        MinimumSize = new Size(780, 540);
+        MaximizeBox = settings;
 
-        // header
+        // the side menu
+        var side = new Panel { Dock = DockStyle.Left, Width = 248, Padding = new Padding(8, 4, 8, 8), BackColor = Fluent.Window };
+        _menu = new SideMenu { Dock = DockStyle.Fill, Steps = !settings };
+        _menu.SetItems(MenuItems);
+        _menu.Picked += Pick;
+        side.Controls.Add(_menu);
+
+        // the content: a rounded layer with a header, the pages and the buttons
+        var layer = new LayerPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        var host = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 8, 8), BackColor = Fluent.Window };
+        host.Controls.Add(layer);
+
         var header = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, BackColor = SystemColors.Window,
-            Padding = new Padding(20, 14, 20, 12),
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, BackColor = Color.Transparent, Padding = new Padding(32, 26, 32, 10),
         };
-        _step = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = Padding.Empty };
-        _title = new Label { AutoSize = true, Font = new Font("Segoe UI Semibold", 15f), Margin = new Padding(0, 2, 0, 2) };
-        _subtitle = new Label { AutoSize = true, Margin = Padding.Empty };
+        _step = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary);
+        _title = Fluent.Label("", Fluent.Title, margin: new Padding(0, 0, 0, 2));
+        _subtitle = Fluent.Label("", Fluent.Body, Fluent.TextSecondary);
         header.Controls.Add(_step);
         header.Controls.Add(_title);
         header.Controls.Add(_subtitle);
-        _wrapped.Add(_subtitle);
-        var line = new Label { Dock = DockStyle.Top, Height = 1, BackColor = SystemColors.ControlDark };
+        _step.Visible = !settings;
 
-        // footer
-        var footer = new FlowLayoutPanel
+        var footer = new TableLayoutPanel
         {
-            Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(16, 10, 16, 12),
+            Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 4, BackColor = Color.Transparent, Padding = new Padding(32, 12, 32, 20),
         };
-        _cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(96, 34), DialogResult = DialogResult.Cancel };
-        _next = new Button { Text = "Next", AutoSize = true, MinimumSize = new Size(120, 34) };
-        _back = new Button { Text = "Back", AutoSize = true, MinimumSize = new Size(96, 34) };
-        footer.Controls.AddRange([_cancel, _next, _back]);
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _cancel = new FluentButton("Cancel") { DialogResult = DialogResult.Cancel, Margin = Padding.Empty };
+        _back = new FluentButton("Back");
+        _next = new FluentButton(settings ? "Save" : "Next", accent: true);
+        footer.Controls.Add(_cancel, settings ? 2 : 0, 0);
+        if (!settings) footer.Controls.Add(_back, 2, 0);
+        footer.Controls.Add(_next, 3, 0);
         _next.Click += (_, _) => Next();
         _back.Click += (_, _) => ShowPage(_page - 1);
         CancelButton = _cancel;
+        AcceptButton = null;
 
-        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 12, 4) };
-        _pages = new TableLayoutPanel[4];
-        _holders = new Panel[4];
-        for (int i = 0; i < 4; i++) (_holders[i], _pages[i]) = Page();
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        _pages = new TableLayoutPanel[5];
+        _holders = new Panel[5];
+        for (int i = 0; i < 5; i++)
+        {
+            (_holders[i], _pages[i]) = Page();
+            body.Controls.Add(_holders[i]);
+        }
+        layer.Controls.Add(body);
+        layer.Controls.Add(footer);
+        layer.Controls.Add(header);
 
         // 1: this computer
         var p1 = _pages[0];
         p1.Controls.Add(Wrapped("Trainer Bridge lets MyWhoosh control your smart trainer and adds gears to the Zwift Click. " +
-            "First, a quick look at this computer."));
-        _summary = new Label { AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(0, 10, 0, 2) };
+            "First, a quick look at this computer.", margin: new Padding(0, 0, 0, 12)));
+        _summary = new InfoBar("Checking…", GlyphKind.Info) { Margin = new Padding(0, 0, 0, 12) };
+        _wrapped.Add((_summary.Message, 60));
         p1.Controls.Add(_summary);
-        _checks = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 3, Margin = new Padding(0, 6, 0, 0) };
-        _checks.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _checks.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        _checks.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _checks = new SettingsGroup { Margin = new Padding(0, 0, 0, 10) };
         p1.Controls.Add(_checks);
-        _recheck = new Button { Text = "Check again", AutoSize = true, MinimumSize = new Size(120, 32), Margin = new Padding(0, 6, 0, 0) };
+        _recheck = new FluentButton("Check again") { Margin = Padding.Empty };
         _recheck.Click += async (_, _) => await RunChecks();
         p1.Controls.Add(_recheck);
 
@@ -161,59 +208,69 @@ public sealed class SetupForm : Form
             _scanner = new DeviceScanner();
             _scan = _scanner.Scan;
         }
-        p2.Controls.Add(Wrapped("Wake up your devices so Trainer Bridge can find them: turn the pedals for a few seconds, and " +
-            "press any button on each Click."));
         _trainer = Box();
         _click = Box();
         _leftClick = Box();
-        var roles = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 3, Margin = new Padding(0, 10, 0, 0) };
-        roles.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        roles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        roles.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        AddRole(roles, "Trainer", _trainer, DeviceKind.Trainer, "Not found yet. Turn the pedals for a few seconds to wake it up.", canSkip: false);
-        AddRole(roles, "Right Click  (+ and B change gears)", _click, DeviceKind.ClickRight,
+        AddRole(p2, "Trainer", DeviceIcon.Shape.Trainer, _trainer, DeviceKind.Trainer,
+            "Not found yet. Turn the pedals for a few seconds to wake it up.", canSkip: false);
+        AddRole(p2, "Right Click", DeviceIcon.Shape.RightClick, _click, DeviceKind.ClickRight,
             "Not found yet. Press any button on the right Click.", canSkip: true);
-        AddRole(roles, "Left Click  (optional: arrows and −)", _leftClick, DeviceKind.ClickLeft,
+        AddRole(p2, "Left Click (optional)", DeviceIcon.Shape.LeftClick, _leftClick, DeviceKind.ClickLeft,
             "Optional. To add it, press any button on the left Click.", canSkip: true);
-        p2.Controls.Add(roles);
-        _searching = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 8, 0, 0) };
+        _searching = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary, new Padding(2, 2, 0, 10));
         p2.Controls.Add(_searching);
+        var hint = new InfoBar("Everything works with the right Click alone. The left one adds menu arrows, steering and an easier gear.")
+        {
+            Margin = new Padding(0, 0, 0, 8),
+        };
+        _wrapped.Add((hint.Message, 60));
+        p2.Controls.Add(hint);
         p2.Controls.Add(Wrapped(running
             ? "Devices Trainer Bridge is using right now stay asleep or connected and are kept as they are."
-            : "If a device does not show up, make sure MyWhoosh or another app is not connected to it.", gray: true, top: 4));
-        _details = new CheckBox { Text = "Show details (all devices, addresses)", AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
+            : "If a device does not show up, make sure MyWhoosh or another app is not connected to it.",
+            Fluent.Caption, Fluent.TextSecondary, new Padding(2, 0, 0, 10)));
+        _details = Fluent.Link("Show details (all devices, signal, addresses)", new Padding(0, 0, 0, 8));
         p2.Controls.Add(_details);
 
-        // the details: the device list and the boxes, as before (for typing an address or picking among several)
-        _advanced = new TableLayoutPanel
-        {
-            AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1, Visible = false, Margin = new Padding(0, 4, 0, 0),
-            ColumnStyles = { new ColumnStyle(SizeType.Percent, 100) },
-        };
+        // the details: the device list and the boxes (for typing an address or picking among several)
+        _advanced = new Card { Visible = false, Padding = new Padding(12, 10, 12, 12) };
         _list = new ListView
         {
             View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, Dock = DockStyle.Top,
-            HeaderStyle = ColumnHeaderStyle.Nonclickable, Margin = new Padding(0, 4, 0, 4), Height = 150,
+            HeaderStyle = ColumnHeaderStyle.Nonclickable, Margin = new Padding(0, 0, 0, 6), Height = 170, BorderStyle = BorderStyle.None,
+            Font = Fluent.Body,
         };
-        _list.Columns.Add("Device", 230);
+        _list.Columns.Add("Device", 200);
         _list.Columns.Add("Name", 180);
         _list.Columns.Add("Address", 150);
         _list.Columns.Add("Signal", 80, HorizontalAlignment.Right);
         _list.DoubleClick += (_, _) => TakeFromList();
-        _advanced.Controls.Add(_list);
-        _showAll = new CheckBox { Text = "Show every Bluetooth device", AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+        _advanced.Add(_list);
+        _showAll = new CheckBox { Text = "Show every Bluetooth device", AutoSize = true, Margin = new Padding(0, 0, 0, 6), BackColor = Color.Transparent };
         _showAll.CheckedChanged += (_, _) => { _list.Items.Clear(); _rows.Clear(); RefreshDevices(); };
-        _advanced.Controls.Add(_showAll);
-        var pick = Grid();
-        AddRow(pick, "Trainer", _trainer);
-        AddRow(pick, "Right Click", _click);
-        AddRow(pick, "Left Click", _leftClick);
-        _advanced.Controls.Add(pick);
-        _advanced.Controls.Add(Wrapped("Double-click a device in the list to choose it, or type its address. The left Click stops " +
+        _advanced.Add(_showAll);
+        var pick = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, BackColor = Color.Transparent, Margin = new Padding(0, 0, 0, 6) };
+        pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (var (label, box) in new[] { ("Trainer", _trainer), ("Right Click", _click), ("Left Click", _leftClick) })
+        {
+            int row = pick.RowCount++;
+            pick.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            pick.Controls.Add(Fluent.Label(label, margin: new Padding(0, 7, 16, 0)), 0, row);
+            pick.Controls.Add(box, 1, row);
+        }
+        _advanced.Add(pick);
+        var detailsNote = _advanced.Add(Fluent.Label("Double-click a device in the list to choose it, or type its address. The left Click stops " +
             "after about 50 s without the Zwift app, so Trainer Bridge restarts it every 40 s (a few seconds without presses each time).",
-            gray: true));
+            Fluent.Caption, Fluent.TextSecondary));
+        _wrapped.Add((detailsNote, 30));
         p2.Controls.Add(_advanced);
-        _details.CheckedChanged += (_, _) => { _advanced.Visible = _details.Checked; Wrap(); };
+        _details.LinkClicked += (_, _) =>
+        {
+            _advanced.Visible = !_advanced.Visible;
+            _details.Text = _advanced.Visible ? "Hide details" : "Show details (all devices, signal, addresses)";
+            Wrap();
+        };
 
         _trainer.TextUpdate += (_, _) => _trainerTouched = true;
         _trainer.SelectionChangeCommitted += (_, _) => { _trainerTouched = true; UpdateRoles(); };
@@ -228,75 +285,112 @@ public sealed class SetupForm : Form
         _leftClick.Items.Add(new Choice("", "None"));
         if (cfg.LeftClickAddress.Length > 0) Select(_leftClick, new Choice(Norm(cfg.LeftClickAddress), $"{Norm(cfg.LeftClickAddress)}  (chosen earlier)"));
         else _leftClick.SelectedIndex = 0;
+        // a Click not set up before is shown as not used in the settings (in the wizard it is looked for)
+        if (settings) { _clickTouched = cfg.ClickAddress.Length == 0; _leftTouched = cfg.LeftClickAddress.Length == 0; }
         _scanTimer.Tick += (_, _) => RefreshDevices();
 
         // 3: rider
         var p3 = _pages[2];
-        var rider = Grid();
+        p3.Controls.Add(Section("You and the bike", top: 0));
         _mass = Number(30, 200, 1, cfg.RiderMassKg);
         _bike = Number(0, 40, 1, cfg.BikeMassKg);
-
-        _corner = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(0, 4, 0, 4) };
+        _corner = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Font = Fluent.Body };
         foreach (var c in Corners) _corner.Items.Add(c.Text);
         _corner.SelectedIndex = Math.Max(0, Array.FindIndex(Corners, c => c.Value.Equals(cfg.OverlayCorner, StringComparison.OrdinalIgnoreCase)));
-        AddRow(rider, "Your weight with the bike, kg", _mass, "used until Trainer Bridge reads your weight in MyWhoosh");
-        AddRow(rider, "Bike weight, kg", _bike, "added to your weight from MyWhoosh");
+        var you = new SettingsGroup { Margin = new Padding(0, 0, 0, 14) };
+        Describe(you.AddRow("Your weight with the bike", "kg — used until Trainer Bridge reads your weight in MyWhoosh", _mass));
+        Describe(you.AddRow("Bike weight", "kg — added to your weight from MyWhoosh", _bike));
+        Describe(you.AddRow("Gear window", "where the small window with the gear sits over MyWhoosh", _corner));
+        p3.Controls.Add(you);
+        p3.Controls.Add(Section("Helpers"));
+        _readRider = new ToggleSwitch(cfg.ReadRider);
+        _autoConnect = new ToggleSwitch(cfg.AutoConnect);
+        _launchOffer = new ToggleSwitch(cfg.LaunchOffer);
+        var helpers = new SettingsGroup();
+        Describe(helpers.AddRow("Use my weight from MyWhoosh", "read from your profile on the home screen and in the pause menu", _readRider));
+        Describe(helpers.AddRow("Connect my devices in MyWhoosh for me", "on its device screen: the Clicks' remote and the devices not connected yet", _autoConnect));
+        Describe(helpers.AddRow("Start MyWhoosh with a Click button", "when MyWhoosh is not open, a press offers to start it", _launchOffer));
+        p3.Controls.Add(helpers);
 
-        AddRow(rider, "Gear display", _corner, "where the small gear window sits on the screen");
-        p3.Controls.Add(rider);
-        _readRider = Check("Use my weight from MyWhoosh", cfg.ReadRider);
-        _autoConnect = Check("Connect my devices in MyWhoosh for me", cfg.AutoConnect);
-        _launchOffer = Check("Start MyWhoosh with a Click button when it is not open", cfg.LaunchOffer);
-        p3.Controls.AddRange([_readRider, _autoConnect, _launchOffer]);
-        p3.Controls.Add(Bold("Gears", top: 18));
-        p3.Controls.Add(Wrapped("Which gears \"+\" and \"−\" go through; the numbers are worked out for the weight above. " +
-            "You can change this later: right-click the icon next to the clock and choose Gears.", gray: true));
+        // 4: gears
         _gears = new GearsPanel(cfg, cfg.RiderMassKg);
         _mass.ValueChanged += (_, _) => _gears.MassKg = (double)_mass.Value;
-        p3.Controls.Add(_gears);
+        _pages[3].Controls.Add(_gears);
 
-        // 4: MyWhoosh and start
-        var p4 = _pages[3];
-        p4.Controls.Add(Bold("In MyWhoosh (once)"));
-        p4.Controls.Add(Wrapped(
-            "1.  Open Settings → Equipment and set:  Virtual Shifting  Off,  Direct Connect  On,  Auto Connect  On.\n\n" +
-            "2.  On the same page press  Reset H/W Save Data,  so that MyWhoosh forgets your trainer: from now on Trainer Bridge " +
-            "talks to it.\n\n" +
-            "3.  On MyWhoosh's device screen choose  Trainer Bridge  for Trainer, Power and Cadence. (With \"Connect my devices in " +
-            "MyWhoosh for me\" on, Trainer Bridge does this for you.)\n\n" +
-            "4.  A heart rate strap or a power meter on the bike: connect them in MyWhoosh as usual."));
-        p4.Controls.Add(Bold("Trainer Bridge", top: 16));
-        _signIn = Check("Start Trainer Bridge when Windows starts", preview || Autostart.AtSignIn);
-        _desktop = Check("Put a shortcut on the desktop", preview || Autostart.HasShortcut(Autostart.DesktopShortcut));
-        _startMenu = Check("Put a shortcut in the Start menu", preview || Autostart.HasShortcut(Autostart.StartMenuShortcut));
-        p4.Controls.AddRange([_signIn, _desktop, _startMenu]);
-        p4.Controls.Add(Wrapped("You can change all of this later: right-click the Trainer Bridge icon next to the clock and choose Setup.",
-            gray: true, top: 16));
+        // 5: MyWhoosh and start
+        var p5 = _pages[4];
+        p5.Controls.Add(Section("In MyWhoosh, once", top: 0));
+        var steps = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 14) };
+        string[] todo =
+        [
+            "Open Settings → Equipment and set  Virtual Shifting  Off,  Direct Connect  On,  Auto Connect  On.",
+            "On the same page press  Reset H/W Save Data,  so that MyWhoosh forgets your trainer: from now on Trainer Bridge talks to it.",
+            "On MyWhoosh's device screen choose  Trainer Bridge  for Trainer, Power and Cadence. (With \"Connect my devices in MyWhoosh " +
+            "for me\" on, Trainer Bridge does this for you.)",
+            "A heart rate strap or a power meter on the bike: connect them in MyWhoosh as usual.",
+        ];
+        for (int i = 0; i < todo.Length; i++)
+        {
+            var line = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, BackColor = Color.Transparent, Margin = new Padding(0, i == 0 ? 0 : 10, 0, 0) };
+            line.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            line.Controls.Add(new Glyph { Kind = GlyphKind.Number, Number = (i + 1).ToString(), Tint = Fluent.Accent, Margin = new Padding(0, 1, 12, 0) }, 0, 0);
+            var text = Fluent.Label(todo[i]);
+            _wrapped.Add((text, 70));
+            line.Controls.Add(text, 1, 0);
+            steps.Add(line);
+        }
+        p5.Controls.Add(steps);
+        p5.Controls.Add(Section("Trainer Bridge"));
+        _signIn = new ToggleSwitch(preview || Autostart.AtSignIn);
+        _desktop = new ToggleSwitch(preview || Autostart.HasShortcut(Autostart.DesktopShortcut));
+        _startMenu = new ToggleSwitch(preview || Autostart.HasShortcut(Autostart.StartMenuShortcut));
+        var startup = new SettingsGroup { Margin = new Padding(0, 0, 0, 12) };
+        Describe(startup.AddRow("Start Trainer Bridge when Windows starts", "it waits in the tray next to the clock", _signIn));
+        Describe(startup.AddRow("Shortcut on the desktop", null, _desktop));
+        Describe(startup.AddRow("Shortcut in the Start menu", null, _startMenu));
+        p5.Controls.Add(startup);
+        p5.Controls.Add(Wrapped("You can change all of this later: right-click the Trainer Bridge icon next to the clock and choose Settings.",
+            Fluent.Caption, Fluent.TextSecondary));
 
-        foreach (var h in _holders) body.Controls.Add(h);
-        Controls.Add(body);
-        Controls.Add(line);
-        Controls.Add(header);
-        Controls.Add(footer);
+        Controls.Add(host);
+        Controls.Add(side);
         ResumeLayout(true);
 
         Resize += (_, _) => Wrap();
-        Shown += async (_, _) => { Wrap(); if (!_preview) await RunChecks(); };
+        Shown += async (_, _) => { Wrap(); if (!_preview && _page == 0) await StartChecks(); };
         FormClosed += (_, _) => { _scanTimer.Stop(); _scanner?.Dispose(); };
-        ShowPage(0);
+        if (settings) _reached = MenuItems.Length - 1;
+        ShowPage((int)start);
         if (preview) Seed();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Fluent.BlendTitleBar(this);
     }
 
     // ---- pages
 
+    void Pick(int page)
+    {
+        if (!_settings && page > _reached) return;
+        ShowPage(page);
+    }
+
     void ShowPage(int page)
     {
         _page = Math.Clamp(page, 0, _pages.Length - 1);
+        _reached = Math.Max(_reached, _page);
         for (int i = 0; i < _pages.Length; i++) _holders[i].Visible = i == _page;
+        _menu.Selected = _page;
+        _menu.Reachable = _settings ? int.MaxValue : _reached;
+        _menu.Done = _settings ? -1 : _reached - 1;
         _step.Text = $"Step {_page + 1} of {_pages.Length}";
         (_title.Text, _subtitle.Text) = Titles[_page];
         _back.Enabled = _page > 0;
-        _next.Text = _page < _pages.Length - 1 ? "Next" : _running ? "Save" : "Save and start";
+        if (!_settings) _next.Text = _page < _pages.Length - 1 ? "Next" : _running ? "Save" : "Save and start";
         if (_page == 1 && !_preview)
         {
             _scanner?.Start();
@@ -308,26 +402,29 @@ public sealed class SetupForm : Form
             _scanner?.Stop();
             _scanTimer.Stop();
         }
+        if (_page == 0 && !_preview && IsHandleCreated) _ = StartChecks();
         Wrap();
     }
 
     void Next()
     {
-        if (_page == 1 && Address(_trainer) is null)
+        if ((_page == 1 || _settings) && Address(_trainer) is null)
         {
+            if (_settings) ShowPage(1);
             MessageBox.Show(this, "Trainer Bridge hasn't found your trainer yet.\n\nTurn the pedals for a few seconds so it wakes " +
                 "up, and wait until it says \"Found\". If it still doesn't show up, make sure MyWhoosh or another app is not " +
                 "connected to it.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         foreach (var (box, what) in new[] { (_click, "right Click"), (_leftClick, "left Click") })
-            if (_page == 1 && box.Text.Length > 0 && Address(box) is null && box.SelectedIndex != 0)
+            if ((_page == 1 || _settings) && box.Text.Length > 0 && Address(box) is null && box.SelectedIndex != 0)
             {
+                if (_settings) { ShowPage(1); _advanced.Visible = true; Wrap(); }
                 MessageBox.Show(this, $"What is typed for the {what} is not a Bluetooth address (like CC:0A:DF:01:02:03).", Text,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-        if (_page < _pages.Length - 1) { ShowPage(_page + 1); return; }
+        if (!_settings && _page < _pages.Length - 1) { ShowPage(_page + 1); return; }
         if (Save()) { DialogResult = DialogResult.OK; Close(); }
     }
 
@@ -340,7 +437,6 @@ public sealed class SetupForm : Form
             ["LeftClickAddress"] = Address(_leftClick) ?? "",
             ["RiderMassKg"] = (double)_mass.Value,
             ["BikeMassKg"] = (double)_bike.Value,
-
             ["OverlayCorner"] = Corners[Math.Max(0, _corner.SelectedIndex)].Value,
             ["ReadRider"] = _readRider.Checked,
             ["AutoConnect"] = _autoConnect.Checked,
@@ -352,6 +448,7 @@ public sealed class SetupForm : Form
             if (SystemChecks.FindMyWhoosh() is { } aumid) values["MyWhooshLaunch"] = @"shell:AppsFolder\" + aumid;
         }
         catch (Exception ex) { Log.Warn($"setup: MyWhoosh not looked up: {ex.Message}"); }
+        RestartNeeded = values.Any(kv => !LiveKeys.Contains(kv.Key) && !ConfigFile.Same(_cfg, kv.Key, kv.Value));
         try
         {
             ConfigFile.Save(BridgeConfig.DefaultPath, values);
@@ -379,6 +476,13 @@ public sealed class SetupForm : Form
 
     // ---- 1: checks
 
+    Task StartChecks()
+    {
+        if (_checked) return Task.CompletedTask;
+        _checked = true;
+        return RunChecks();
+    }
+
     async Task RunChecks()
     {
         if (_checking) return;
@@ -396,58 +500,44 @@ public sealed class SetupForm : Form
         foreach (Control c in _checks.Controls.Cast<Control>().ToList()) { _checks.Controls.Remove(c); c.Dispose(); }
         _checks.RowStyles.Clear();
         _checks.RowCount = 0;
-        _checkDetails.Clear();
+        _wrapped.RemoveAll(w => w.Label.IsDisposed);
         if (results is null)
         {
-            _summary.Text = "Checking…";
-            _summary.ForeColor = SystemColors.GrayText;
+            _summary.Message.Text = "Checking…";
+            _summary.Kind = GlyphKind.Info;
+            _checks.Visible = false;
         }
         else
         {
+            _checks.Visible = true;
             bool good = SystemChecks.AllGood(results);
-            _summary.Text = good ? "✔  Everything Trainer Bridge needs is here." : "Fix the items marked ✖, then press Check again.";
-            _summary.ForeColor = good ? Green : Red;
-            var bold = new Font(Font, FontStyle.Bold);
+            _summary.Message.Text = good ? "Everything Trainer Bridge needs is here." : "Fix the items marked with a red cross, then press Check again.";
+            _summary.Kind = good ? GlyphKind.Success : GlyphKind.Error;
             foreach (var r in results)
             {
-                int row = _checks.RowCount++;
-                _checks.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 // a line that only matters for MyWhoosh on another device is shown calmly, not as a warning
                 bool calm = r.Optional && r.State is CheckState.Warn;
-                var icon = new Label
+                var glyph = new Glyph
                 {
-                    Text = calm ? "i" : r.State switch { CheckState.Ok => "✔", CheckState.Warn => "!", CheckState.Fail => "✖", _ => "–" },
-                    ForeColor = calm ? Calm : r.State switch
+                    Kind = calm ? GlyphKind.Info : r.State switch
                     {
-                        CheckState.Ok => Green, CheckState.Warn => Amber, CheckState.Fail => Red, _ => SystemColors.GrayText,
+                        CheckState.Ok => GlyphKind.Success, CheckState.Warn => GlyphKind.Warning, CheckState.Fail => GlyphKind.Error, _ => GlyphKind.Pending,
                     },
-                    Font = new Font("Segoe UI Symbol", 13f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 4, 10, 0),
-                    MinimumSize = new Size(24, 0), TextAlign = ContentAlignment.TopCenter,
                 };
-                var text = new FlowLayoutPanel
-                {
-                    FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8),
-                };
-                var title = new Label { Text = r.Title, Font = bold, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-                var detail = new Label { Text = r.Detail, AutoSize = true, Margin = new Padding(0, 1, 0, 0) };
-                if (calm) detail.ForeColor = SystemColors.GrayText;
-                text.Controls.Add(title);
-                text.Controls.Add(detail);
-                if (r.Tech is { } tech) foreach (var c in new Control[] { icon, title, detail }) _tips.SetToolTip(c, tech);
-                _checkDetails.Add(detail);
-                _checks.Controls.Add(icon, 0, row);
-                _checks.Controls.Add(text, 1, row);
+                FluentButton? button = null;
                 if (r.ActionText is { } label && r.Action is { } action)
                 {
-                    var b = new Button { Text = label, AutoSize = true, MinimumSize = new Size(100, 32), Margin = new Padding(10, 6, 0, 0) };
-                    b.Click += async (_, _) =>
+                    button = new FluentButton(label);
+                    button.Click += async (_, _) =>
                     {
-                        b.Enabled = false;
+                        button.Enabled = false;
                         try { await action(); } catch (Exception ex) { Log.Warn($"setup: {label}: {ex.Message}"); }
                         await RunChecks();
                     };
-                    _checks.Controls.Add(b, 2, row);
                 }
+                var row = _checks.AddRow(r.Title, r.Detail, button, glyph);
+                if (row.Description is { } d) _wrapped.Add((d, button is null ? 110 : 250));
+                if (r.Tech is { } tech) foreach (var c in new Control?[] { glyph, row.Title, row.Description }) if (c is not null) _tips.SetToolTip(c, tech);
             }
         }
         _checks.ResumeLayout(true);
@@ -456,72 +546,62 @@ public sealed class SetupForm : Form
 
     // ---- 2: devices
 
-    void AddRole(TableLayoutPanel grid, string title, ComboBox box, DeviceKind kind, string wakeHint, bool canSkip)
+    void AddRole(TableLayoutPanel page, string title, DeviceIcon.Shape shape, ComboBox box, DeviceKind kind, string wakeHint, bool canSkip)
     {
-        int row = grid.RowCount++;
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var icon = new Label
-        {
-            Font = new Font("Segoe UI Symbol", 13f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 6, 10, 0),
-            MinimumSize = new Size(24, 0), TextAlign = ContentAlignment.TopCenter,
-        };
-        var text = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10),
-        };
-        var status = new Label { AutoSize = true, Margin = new Padding(0, 1, 0, 0) };
-        text.Controls.Add(new Label { Text = title, Font = new Font(Font, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
-        text.Controls.Add(status);
-        _roleStatus.Add(status);
-        grid.Controls.Add(icon, 0, row);
-        grid.Controls.Add(text, 1, row);
-        var role = new RoleRow { Box = box, Kind = kind, WakeHint = wakeHint, Icon = icon, Status = status };
+        var glyph = new Glyph { Kind = GlyphKind.Pending, Size = new Size(14, 14), Margin = new Padding(0, 3, 6, 0) };
+        var pill = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary, new Padding(0, 2, 0, 0));
+        var trailing = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = Padding.Empty };
+        trailing.Controls.Add(glyph);
+        trailing.Controls.Add(pill);
+        ToggleSwitch? use = null;
         if (canSkip)
         {
-            var b = new Button { AutoSize = true, MinimumSize = new Size(100, 32), Margin = new Padding(10, 8, 0, 0), Visible = false };
-            b.Click += (_, _) => SkipOrUse(role);
-            grid.Controls.Add(b, 2, row);
-            role.Action = b;
+            use = new ToggleSwitch(true) { Margin = new Padding(18, 0, 0, 0) };
+            trailing.Controls.Add(use);
         }
+        var card = new SettingsGroup { Margin = new Padding(0, 0, 0, 4) };
+        var row = card.AddRow(title, wakeHint, trailing, new DeviceIcon(shape));
+        row.Title.Font = Fluent.BodyStrong;
+        _wrapped.Add((row.Description!, use is null ? 230 : 330));
+        page.Controls.Add(card);
+        var role = new RoleRow { Box = box, Kind = kind, WakeHint = wakeHint, Glyph = glyph, Pill = pill, Status = row.Description!, Use = use };
+        if (use is not null) use.CheckedChanged += (_, _) => { if (!_syncing) UseOrSkip(role, use.Checked); };
         _roles.Add(role);
     }
 
-    /// <summary>"Don't use" a Click (nothing is saved for it), or "Use" it again (the strongest one found is taken).</summary>
-    void SkipOrUse(RoleRow role)
+    /// <summary>"Use" off: the Click is not used (nothing is saved for it); on: the strongest one found is taken again.</summary>
+    void UseOrSkip(RoleRow role, bool use)
     {
-        bool skip = role.Action?.Text == "Don't use";
         role.Box.SelectedIndex = 0;
-        if (role.Box == _click) _clickTouched = skip; else _leftTouched = skip;
+        if (role.Box == _click) _clickTouched = !use; else _leftTouched = !use;
         RefreshDevices();
     }
 
-    /// <summary>Each device row in words: found (by name), chosen earlier, not used, or how to wake it.</summary>
+    /// <summary>Each device in words: found (by name), chosen earlier, not used, or how to wake it.</summary>
     void UpdateRoles()
     {
+        _syncing = true;
         foreach (var r in _roles)
         {
             string? address = Address(r.Box);
             bool touched = r.Box == _click ? _clickTouched : r.Box == _leftClick ? _leftTouched : _trainerTouched;
             int found = _scan.OfKind(r.Kind).Count;
             string more = found > 1 ? $"  ({found} found: \"Show details\" to pick another)" : "";
-            (string icon, Color color, string status, string? action) = address switch
+            (GlyphKind glyph, string pill, string status, bool use) = address switch
             {
-                null or "" when r.Action is not null && touched => ("–", SystemColors.GrayText, "Not used.", "Use"),
-                null or "" => ("…", SystemColors.GrayText, r.WakeHint, null),
+                null or "" when r.Use is not null && touched => (GlyphKind.Off, "Not used", "Not used. Switch it on to look for it.", false),
+                null or "" => (GlyphKind.Pending, "Waiting", r.WakeHint, true),
                 _ when _scan.Devices.FirstOrDefault(d => d.AddressText == address) is { } seen =>
-                    ("✔", Green, $"Found: {Friendly(seen)}{more}", "Don't use"),
-                _ => ("✔", Green, "Chosen earlier. It is asleep or already connected, that's fine.", "Don't use"),
+                    (GlyphKind.Success, "Ready", $"Found: {Friendly(seen)}{more}", true),
+                _ => (GlyphKind.Success, "Chosen earlier", "Asleep or already connected — that's fine.", true),
             };
-            if (r.Icon.Text != icon) r.Icon.Text = icon;
-            r.Icon.ForeColor = color;
+            r.Glyph.Kind = glyph;
+            if (r.Pill.Text != pill) r.Pill.Text = pill;
+            r.Pill.ForeColor = glyph == GlyphKind.Success ? Fluent.Success : Fluent.TextSecondary;
             if (r.Status.Text != status) r.Status.Text = status;
-            r.Status.ForeColor = color == Green ? SystemColors.ControlText : SystemColors.GrayText;
-            if (r.Action is { } b)
-            {
-                b.Visible = action is not null;
-                if (action is not null && b.Text != action) b.Text = action;
-            }
+            if (r.Use is { } u && u.Checked != use) u.Checked = use;
         }
+        _syncing = false;
         Wrap();
     }
 
@@ -608,7 +688,7 @@ public sealed class SetupForm : Form
         return DeviceScan.Parse(box.Text) is { } v ? DeviceScan.Format(v) : null;
     }
 
-    static ComboBox Box() => new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
+    static ComboBox Box() => new() { DropDownStyle = ComboBoxStyle.DropDown, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 0, 3), Font = Fluent.Body };
 
     // ---- layout helpers
 
@@ -618,75 +698,60 @@ public sealed class SetupForm : Form
         var page = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
-            Padding = new Padding(0, 0, 8, 0), GrowStyle = TableLayoutPanelGrowStyle.AddRows,
+            Padding = new Padding(0, 0, 4, 8), GrowStyle = TableLayoutPanelGrowStyle.AddRows, BackColor = Fluent.Layer,
             ColumnStyles = { new ColumnStyle(SizeType.Percent, 100) },
         };
-        var holder = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
+        var holder = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Visible = false, Padding = new Padding(32, 4, 24, 4), BackColor = Fluent.Layer };
         holder.Controls.Add(page);
         return (holder, page);
     }
 
-    static TableLayoutPanel Grid()
-    {
-        var g = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 3, Margin = new Padding(0, 8, 0, 8) };
-        g.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
-        g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-        return g;
-    }
+    Label Section(string text, int top = 8) => Fluent.Label(text, Fluent.BodyStrong, margin: new Padding(0, top, 0, 8));
 
-    static void AddRow(TableLayoutPanel grid, string label, Control control, string? note = null)
-    {
-        int row = grid.RowCount++;
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        grid.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 16, 4) }, 0, row);
-        if (note is null)
-        {
-            grid.Controls.Add(control, 1, row);
-            grid.SetColumnSpan(control, 2);
-            return;
-        }
-        var cell = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill, Margin = Padding.Empty };
-        cell.Controls.Add(control);
-        cell.Controls.Add(new Label { Text = note, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(10, 8, 0, 0) });
-        grid.Controls.Add(cell, 1, row);
-        grid.SetColumnSpan(cell, 2);
-    }
+    void Describe(SettingsGroup.Row row) { if (row.Description is { } d) _wrapped.Add((d, 260)); }
 
     static NumericUpDown Number(int min, int max, int decimals, double value) => new()
     {
-        Minimum = min, Maximum = max, DecimalPlaces = decimals, Increment = 1, Width = 90, Margin = new Padding(0, 4, 0, 4),
+        Minimum = min, Maximum = max, DecimalPlaces = decimals, Increment = 1, Width = 90, Font = Fluent.Body,
         Value = (decimal)Math.Clamp(value, min, max),
     };
 
-    static CheckBox Check(string text, bool on) => new() { Text = text, Checked = on, AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
-
-    Label Bold(string text, int top = 0) =>
-        new() { Text = text, AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(0, top, 0, 6) };
-
-    Label Wrapped(string text, bool gray = false, int top = 0)
+    Label Wrapped(string text, Font? font = null, Color? color = null, Padding? margin = null)
     {
         // (wrapped at the designed width from the start: a label wider than the page leaves scroll bars behind)
-        var l = new Label { Text = text, AutoSize = true, Margin = new Padding(0, top, 0, 4), MaximumSize = new Size(760, 0) };
-        if (gray) l.ForeColor = SystemColors.GrayText;
-        _wrapped.Add(l);
+        var l = Fluent.Label(text, font, color, margin ?? new Padding(0, 0, 0, 8));
+        l.MaximumSize = new Size(640, 0);
+        _wrapped.Add((l, 0));
         return l;
     }
 
-    /// <summary>Long labels wrap at the page's width (and the lines with an icon and a button at their middle column's).</summary>
+    /// <summary>Long labels wrap at the page's width, less what sits beside them.</summary>
     void Wrap()
     {
         var page = _pages[_page];
-        int width = _holders[_page].ClientSize.Width - page.Padding.Horizontal - 4;
-        if (width < 100) return;
-        foreach (var l in _wrapped) l.MaximumSize = new Size(width, 0);
+        var holder = _holders[_page];
+        int width = holder.ClientSize.Width - holder.Padding.Horizontal - page.Padding.Horizontal - 2;
+        if (width < 200) return;
+        foreach (var (l, inset) in _wrapped)
+            if (!l.IsDisposed) l.MaximumSize = new Size(Math.Max(140, width - this.Px(inset)), 0);
         _gears.WrapAt(width);
-        int detail = Math.Max(150, width - 24 - 10 - 120 - 12);
-        foreach (var l in _checkDetails.Concat(_roleStatus)) l.MaximumSize = new Size(detail, 0);
+        _subtitle.MaximumSize = new Size(Math.Max(200, ClientSize.Width - this.Px(248 + 80)), 0);
         page.PerformLayout();
     }
 
-    // ---- preview (developer tool: setup-preview)
+    /// <summary>The content area: a slightly lighter layer with a rounded border, on the window's grey.</summary>
+    sealed class LayerPanel : Panel
+    {
+        public LayerPanel() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Fluent.Layer; Padding = new Padding(1); }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Fluent.Window);
+            Fluent.FillRounded(e.Graphics, new RectangleF(0, 0, Width, Height), this.PxF(8), Fluent.Layer, Fluent.Stroke);
+        }
+    }
+
+    // ---- preview (developer tool: setup-preview, settings-preview)
 
     void Seed()
     {
@@ -709,7 +774,7 @@ public sealed class SetupForm : Form
         RefreshDevices();
     }
 
-    /// <summary>Draws every page off screen (the setup-preview command), one bitmap per page; "details" also draws page 2 with them open.</summary>
+    /// <summary>Draws every page off screen (the preview commands), one bitmap per page; "details" also draws page 2 with them open.</summary>
     public List<Bitmap> RenderPages(bool withDetails = false)
     {
         StartPosition = FormStartPosition.Manual;
@@ -720,8 +785,8 @@ public sealed class SetupForm : Form
         var shots = new List<Bitmap>();
         for (int i = 0; i < _pages.Length + (withDetails ? 1 : 0); i++)
         {
-            if (i == _pages.Length) { ShowPage(1); _details.Checked = true; }
-            else ShowPage(i);
+            if (i == _pages.Length) { ShowPage(1); _advanced.Visible = true; }
+            else { if (!_settings) _reached = i; ShowPage(i); }
             PerformLayout();
             Application.DoEvents();
             Wrap();

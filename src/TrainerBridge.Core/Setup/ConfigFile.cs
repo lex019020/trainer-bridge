@@ -30,6 +30,15 @@ public static class ConfigFile
         return root.ToJsonString(BridgeConfig.Json);
     }
 
+    /// <summary>Does <paramref name="cfg"/> have this value for the setting already (compared as JSON)?</summary>
+    public static bool Same(BridgeConfig cfg, string key, object? value)
+    {
+        var prop = typeof(BridgeConfig).GetProperty(key);
+        if (prop is null) return false;
+        return JsonNode.DeepEquals(JsonSerializer.SerializeToNode(prop.GetValue(cfg), BridgeConfig.Json),
+                                   JsonSerializer.SerializeToNode(value, BridgeConfig.Json));
+    }
+
     /// <summary>Updates the file (created when missing); the old one is replaced in one step.</summary>
     public static void Save(string path, IReadOnlyDictionary<string, object?> values)
     {
