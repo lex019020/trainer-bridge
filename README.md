@@ -32,22 +32,33 @@ You need:
 
 Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (one self-contained
 `TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe`. On the first start the setup
-wizard opens:
+wizard opens. It looks like a Windows 11 app (the steps on the left, cards, switches) and speaks plain words:
 
 1. **This computer**: Bluetooth, Apple Bonjour, no other trainer app open, MyWhoosh installed; for MyWhoosh on a
    phone, tablet or another computer also the home network and Windows Firewall (shown calmly, with an Allow button).
-   Plain words only: the technical details are in the tooltips and in `TrainerBridge.exe setup-checks`.
-2. **Your trainer and Clicks**: turn the pedals and press a button on each Click; each line says "Found: <name>" or how
-   to wake the device, and a Click can be left out ("Don't use"). The left Click is optional. "Show details" opens
-   the list of devices and the boxes for picking another one or typing an address.
-3. **About you**: weight with the bike, bike weight, where the gear window sits, using the weight from MyWhoosh,
-   connecting the devices in MyWhoosh, starting MyWhoosh from the Click; and the gears (as in the Gears window below).
-4. **MyWhoosh**: what to set there once (below), start with Windows and shortcuts.
+   The technical details are in the tooltips and in `TrainerBridge.exe setup-checks`.
+2. **Your trainer and Clicks**: turn the pedals and press a button on each Click; each device says "Ready" (found, by
+   name) or "Waiting" with how to wake it, and a Click can be switched off ("Use"). The left Click is optional.
+   "Show details" opens the list of devices and the boxes for picking another one or typing an address.
+3. **About you**: weight with the bike, bike weight, where the gear window sits, and three helpers: using the weight
+   from MyWhoosh, connecting the devices in MyWhoosh, starting MyWhoosh from the Click.
+4. **Gears**: the gear table (below).
+5. **MyWhoosh**: what to set there once (below), start with Windows, shortcuts and updates.
 
 It saves `%APPDATA%\TrainerBridge\config.json` (only what differs from the defaults) and starts the bridge. Later the
-tray menu has **Setup…** (the bridge restarts to apply new devices), and `TrainerBridge.exe setup` opens it too.
+tray menu has **Settings…**: the same pages with the sections on the left and Save. The gears take effect at once;
+when something else changed (devices, the rider, the helpers) it offers to restart the bridge. `TrainerBridge.exe setup`
+opens the wizard on its own.
 
-**Gears…** in the tray menu: the gear table, applied at once without a restart (the gear becomes the one nearest
+**Updates.** A minute after it starts, and then every 6 hours, the bridge asks GitHub for the latest release. A newer
+one is installed by itself while no ride is on (MyWhoosh not running): it downloads the zip, checks it against the
+SHA-256 that GitHub gives, checks the new exe runs, puts it in place of the old one and restarts (a note says so).
+With "Install updates by themselves" off (settings → MyWhoosh) the tray menu offers "Install update …" instead;
+`TrainerBridge.exe update` does it by hand. Only the single-file exe from a release updates itself; a build of many
+files (a developer's) only shows the release's page. Settings: `CheckUpdates`, `InstallUpdates` (both true),
+`UpdateRepository`.
+
+**Gears…** in the tray menu opens the settings at Gears: the gear table, applied at once without a restart (the gear becomes the one nearest
 the ratio you ride; each rider's remembered gear moves the same way). Every choice says, for your weight, the cadence
 of a 12 % climb at 150 W in gear 1, the speed at 95 rpm in the hardest gear and how much one step changes the power on
 the flat; a strip shows the gears on a line (equal steps equally apart) with the start gear and the gears in use now.
