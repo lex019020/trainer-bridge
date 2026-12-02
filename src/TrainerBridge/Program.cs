@@ -30,6 +30,7 @@ static class Program
                 "frames-preview" => FramePreview.Run(rest),
                 "setup-preview" => SetupPreview(rest),
                 "settings-preview" => SettingsPreview(rest),
+                "make-icon" => MakeIcon(rest),
                 "set" => SetConfig(rest),
                 "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
@@ -211,6 +212,24 @@ static class Program
         }
         return 0;
     }
+    /// <summary>
+    /// Developer tool: "make-icon app.ico [logo.png]" writes the logo (Ui/AppIcon.cs) as the exe's icon file, every size,
+    /// and optionally a 256 px picture (the README's).
+    /// </summary>
+    static int MakeIcon(string[] a)
+    {
+        string ico = a.FirstOrDefault() ?? "app.ico";
+        File.WriteAllBytes(ico, AppIcon.Ico(AppIcon.IcoSizes));
+        Console.WriteLine(ico);
+        if (a.Length > 1)
+        {
+            using var bmp = AppIcon.Bitmap(256);
+            bmp.Save(a[1], System.Drawing.Imaging.ImageFormat.Png);
+            Console.WriteLine(a[1]);
+        }
+        return 0;
+    }
+
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>
     static void AttachConsoleIfNeeded()
     {

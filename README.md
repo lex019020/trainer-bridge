@@ -1,3 +1,5 @@
+<img src="docs/logo.png" width="96" alt="Trainer Bridge logo: two wheels joined by an arch" align="right">
+
 # Trainer Bridge
 
 A utility for a Windows computer next to the trainer: MyWhoosh connects to the virtual trainer "Trainer Bridge"
@@ -315,6 +317,7 @@ TrainerBridge.exe setup                 # the setup wizard
 TrainerBridge.exe setup-checks          # what this computer needs, as text (also over SSH)
 TrainerBridge.exe setup-preview dir      # the wizard's pages drawn into pictures (developer tool)
 TrainerBridge.exe settings-preview dir climbing   # the settings' pages, the gears page with that table
+TrainerBridge.exe make-icon src\TrainerBridge\app.ico docs\logo.png   # the logo (Ui/AppIcon.cs) as the icon file and picture
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge
 TrainerBridge.exe gear up|down|12       # change gear on the running bridge
