@@ -151,6 +151,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             Watcher.Changed += riders.OnScreen;
         }
         _click.KeepAwakeWhen = () => AppConnected;
+        _click.UnlockHelper = cfg.ClickUnlockHelper;
         if (cfg.LaunchOffer) Launch = new LaunchOffer(platform.MyWhoosh, cfg.MenuHoldMs);
         _click.Pressed += OnClick;
         _click.Released += OnClickReleased;
@@ -163,6 +164,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             // that took its battery from about 80 % to 43 %)
             _left.KeepAwakeWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromSeconds(5));
             _left.ConnectWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2));
+            _left.UnlockHelper = cfg.ClickUnlockHelper;
             _left.Pressed += OnLeftClick;
             _left.Released += OnLeftClickReleased;
             _left.ReadyChanged += r => Log.Info($"left click {(r ? "connected" : "asleep/disconnected")}");
