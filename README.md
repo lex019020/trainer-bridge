@@ -13,7 +13,7 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 [Questions and ideas](https://github.com/lex019020/trainer-bridge/issues)
 
 <p>
-  <img src="docs/screenshots/setup-devices.png" width="49%" alt="Setup wizard, step 2: the trainer and the right Zwift Click found and ready, the left Click optional">
+  <img src="docs/screenshots/setup-devices.png" width="49%" alt="Setup wizard, step 2: the trainer and the right Zwift Click found and ready, the left Click optional, and a warning that the Clicks reconnect about once a minute">
   <img src="docs/screenshots/settings-gears.png" width="49%" alt="Settings, Gears: gear tables as in Zwift, for climbs, in fine steps or your own, with the gears drawn on a line">
 </p>
 <p>
@@ -35,6 +35,15 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 - **Turns at junctions**: Z — left, Y — straight, A — right (the bridge clicks the MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
   the tray icon has the menu and Exit. Updates install by themselves while no ride is on.
+
+> [!WARNING]
+> **The Clicks reconnect about once a minute.** A Zwift Click v2 is made for Zwift: without the Zwift app it does not
+> stay on. The right Click switches itself off about a minute after the last press, and the left one stops sending
+> presses about 50 seconds after it connects. So the bridge restarts each Click every 40–50 seconds, in a pause between
+> your presses. A Click is back in 5–8 seconds: a press in that time is lost (its drawing in the gear window is amber
+> then), and the restarts run its battery down faster.
+>
+> There is no way around this outside Zwift: ride in Zwift, or use a different controller instead of the Click.
 
 ## Installation
 
@@ -378,6 +387,13 @@ a single connection).
 **Can I use a Zwift Click with MyWhoosh?** Yes, a Zwift Click v2, through this bridge: the bridge connects to the Click
 over Bluetooth, and its buttons shift the bridge's virtual gears, switch the ride mode, change a workout's intensity
 and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick "Trainer Bridge" as the trainer.
+
+**Why do the Clicks reconnect about once a minute?** Without the Zwift app a Zwift Click v2 does not stay on: the left
+one waits for an unlock that only the Zwift app can give (Zwift's server signs it for your Zwift account) and stops
+sending presses about 50 seconds after it connects; the right one switches itself off about a minute after the last
+press. The bridge restarts each Click (a RESET) every 40–50 seconds, in a pause between presses, and it is back in 5–8
+seconds. A press in those seconds is lost, and the Click's battery runs down faster than in Zwift. Only Zwift itself
+avoids this, or a different controller instead of the Click.
 
 **Which trainers work?** A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is
 calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one

@@ -226,6 +226,17 @@ public sealed class SetupForm : Form
         };
         _wrapped.Add((hint.Message, 60));
         p2.Controls.Add(hint);
+        // said before the first ride: without the Zwift app the Clicks do not stay on, and nothing but Zwift (or another
+        // controller) avoids the restarts
+        var reconnects = new InfoBar("Without the Zwift app a Zwift Click v2 does not stay on, so Trainer Bridge restarts each Click " +
+            "every 40–50 seconds, in a pause between your presses. It is back in 5–8 seconds: a press in that time is lost, and the " +
+            "battery runs down faster. Only Zwift, or a controller other than the Click, avoids this.",
+            GlyphKind.Warning, "The Clicks reconnect about once a minute")
+        {
+            Margin = new Padding(0, 0, 0, 8),
+        };
+        _wrapped.Add((reconnects.Message, 60));
+        p2.Controls.Add(reconnects);
         p2.Controls.Add(Wrapped(running
             ? "Devices Trainer Bridge is using right now stay asleep or connected and are kept as they are."
             : "If a device does not show up, make sure MyWhoosh or another app is not connected to it.",
@@ -261,8 +272,7 @@ public sealed class SetupForm : Form
             pick.Controls.Add(box, 1, row);
         }
         _advanced.Add(pick);
-        var detailsNote = _advanced.Add(Fluent.Label("Double-click a device in the list to choose it, or type its address. The left Click stops " +
-            "after about 50 s without the Zwift app, so Trainer Bridge restarts it every 40 s (a few seconds without presses each time).",
+        var detailsNote = _advanced.Add(Fluent.Label("Double-click a device in the list to choose it, or type its address.",
             Fluent.Caption, Fluent.TextSecondary));
         _wrapped.Add((detailsNote, 30));
         p2.Controls.Add(_advanced);

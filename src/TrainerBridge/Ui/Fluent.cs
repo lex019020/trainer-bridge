@@ -207,13 +207,14 @@ sealed class Divider : Control
     public Divider() { Height = 1; Dock = DockStyle.Top; Margin = Padding.Empty; BackColor = Fluent.Divider; }
 }
 
-/// <summary>Fluent's InfoBar: a tinted card with an icon and a line of text.</summary>
+/// <summary>Fluent's InfoBar: a tinted card with an icon, an optional title in bold and the text under it.</summary>
 sealed class InfoBar : Card
 {
     readonly Glyph _glyph = new() { Kind = GlyphKind.Info };
+    public Label? Title { get; }
     public Label Message { get; }
 
-    public InfoBar(string text, GlyphKind kind = GlyphKind.Info)
+    public InfoBar(string text, GlyphKind kind = GlyphKind.Info, string? title = null)
     {
         ColumnCount = 2;
         ColumnStyles.Clear();
@@ -223,7 +224,16 @@ sealed class InfoBar : Card
         _glyph.Margin = new Padding(0, 1, 10, 0);
         Message = Fluent.Label(text, Fluent.Body);
         Controls.Add(_glyph, 0, 0);
-        Controls.Add(Message, 1, 0);
+        if (title is null) Controls.Add(Message, 1, 0);
+        else
+        {
+            RowCount = 2;
+            RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            Title = Fluent.Label(title, Fluent.BodyStrong, margin: new Padding(0, 0, 0, 2));
+            Controls.Add(Title, 1, 0);
+            Controls.Add(Message, 1, 1);
+        }
         Kind = kind;
     }
 

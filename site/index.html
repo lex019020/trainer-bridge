@@ -71,6 +71,8 @@
       "mainEntity": [
         { "@type": "Question", "name": "Can I use a Zwift Click with MyWhoosh?",
           "acceptedAnswer": { "@type": "Answer", "text": "Yes, a Zwift Click v2, through Trainer Bridge on a Windows computer: the bridge connects to the Click over Bluetooth, and its buttons shift the bridge's virtual gears, switch the ride mode, change a workout's intensity and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick Trainer Bridge as the trainer." } },
+        { "@type": "Question", "name": "Why do the Zwift Clicks reconnect about once a minute with Trainer Bridge?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Without the Zwift app a Zwift Click v2 does not stay on: the left one stops sending presses about 50 seconds after it connects (it waits for an unlock only the Zwift app can give), and the right one switches off about a minute after the last press. Trainer Bridge restarts each Click every 40 to 50 seconds, in a pause between presses; it is back in 5 to 8 seconds, a press in that time is lost, and the battery runs down faster. Only Zwift itself, or a different controller instead of the Click, avoids this." } },
         { "@type": "Question", "name": "Which trainers work with Trainer Bridge?",
           "acceptedAnswer": { "@type": "Answer", "text": "A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one." } },
         { "@type": "Question", "name": "Does MyWhoosh have to run on the same computer?",
@@ -88,12 +90,14 @@
   :root {
     --bg: #f3f3f3; --surface: #ffffff; --text: #1b1b1b; --muted: #5c5c5c; --line: #e3e3e3;
     --accent: #107c41; --accent-strong: #0b5e31; --on-accent: #ffffff; --code: #ececec;
+    --warn: #9d5d00; --warn-bg: #fff8e1; --warn-line: #f0d48c; --on: #3cb36a; --re: #f0a92a;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #1c1c1c; --surface: #272727; --text: #f2f2f2; --muted: #b4b4b4; --line: #3a3a3a;
       --accent: #3fbf74; --accent-strong: #6fd796; --on-accent: #0c1f14; --code: #333333;
+      --warn: #ffc85a; --warn-bg: #2b2414; --warn-line: #5a4719; --on: #50d278; --re: #ffbe3c;
       color-scheme: dark;
     }
   }
@@ -148,6 +152,22 @@
   details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin-bottom: 10px; }
   summary { font-weight: 600; cursor: pointer; }
   details p { margin: 10px 0 0; color: var(--muted); }
+  .warn-link { display: inline-flex; align-items: center; gap: 8px; padding: 4px 14px 4px 6px; border-radius: 999px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--text); text-decoration: none; font-size: 14px; }
+  .warn-link::before { content: "!"; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--warn); color: var(--warn-bg); font-weight: 700; font-size: 13px; }
+  .warn-link:hover { border-color: var(--warn); }
+  .notice { display: grid; grid-template-columns: 56px 1fr; gap: 20px; background: var(--warn-bg); border: 1px solid var(--warn-line); border-left: 4px solid var(--warn); border-radius: 8px; padding: 22px 24px; margin: 0 0 18px; scroll-margin-top: 16px; }
+  .notice > svg { width: 56px; height: 56px; color: var(--warn); }
+  .notice h2 { font-size: 24px; margin: 0 0 8px; }
+  .notice p { margin: 0 0 10px; }
+  .beats { display: flex; gap: 3px; height: 14px; margin: 16px 0 8px; }
+  .beats i { flex: 45; border-radius: 3px; background: var(--on); }
+  .beats i.re { flex: 6; background: var(--re); }
+  .beats-key { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+  .beats-key span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--on); margin-right: 7px; vertical-align: -1px; }
+  .beats-key span.re::before { background: var(--re); }
+  .notice ul { margin: 0; padding-left: 20px; }
+  .notice li { margin-bottom: 4px; }
+  .notice .way { margin: 12px 0 0; font-weight: 600; }
   footer { margin-top: 40px; border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 14px; color: var(--muted); }
   footer p { margin: 0 0 8px; }
   @media (max-width: 860px) {
@@ -161,6 +181,8 @@
     .link { min-width: 100%; padding: 6px 0; }
     .link::after { content: "↕"; }
     .node { width: 100%; }
+    .notice { grid-template-columns: 1fr; gap: 10px; padding: 18px; }
+    .notice > svg { width: 44px; height: 44px; }
   }
 </style>
 </head>
@@ -190,6 +212,7 @@
         <a class="btn" href="https://github.com/lex019020/trainer-bridge">Source on GitHub</a>
       </div>
       <p class="small">Version VERSION · Windows 10/11 · one self-contained .exe, no .NET needed · GPL-3.0 · no account</p>
+      <a class="warn-link" href="#clicks">The Clicks reconnect about once a minute: why</a>
     </div>
     <img class="shot" src="screenshots/settings-gears.png" width="1016" height="759"
          alt="Trainer Bridge settings, Gears page: gear tables as in Zwift, for climbs, in fine steps or your own, with the gears drawn on a line">
@@ -228,6 +251,27 @@
   </section>
 
   <section id="start">
+    <aside class="notice" id="clicks" aria-labelledby="clicks-title">
+      <svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="15" y="15" width="18" height="18" rx="5" transform="rotate(45 24 24)"/>
+        <g fill="currentColor" stroke="none"><circle cx="24" cy="19" r="1.8"/><circle cx="19" cy="24" r="1.8"/><circle cx="29" cy="24" r="1.8"/><circle cx="24" cy="29" r="1.8"/></g>
+        <path d="M27.65 3.32A21 21 0 1 1 10.5 7.91"/>
+        <path d="M4.5 7.91H10.5L9.46 13.82"/>
+      </svg>
+      <div>
+        <h2 id="clicks-title">The Clicks reconnect about once a minute</h2>
+        <p>A Zwift Click v2 is made for Zwift: without the Zwift app it does not stay on. The right Click switches itself
+          off about a minute after the last press, and the left one stops sending presses about 50 seconds after it
+          connects. So Trainer Bridge restarts each Click every 40–50 seconds, in a pause between your presses.</p>
+        <div class="beats" role="img" aria-label="Over three minutes of riding: a Click connected for 40 to 50 seconds, then reconnecting for 5 to 8 seconds, again and again"><i></i><i class="re"></i><i></i><i class="re"></i><i></i><i class="re"></i><i></i></div>
+        <p class="beats-key"><span>connected, 40–50 s</span><span class="re">reconnecting, 5–8 s</span></p>
+        <ul>
+          <li>A press while a Click reconnects is lost; its drawing in the gear window is amber then.</li>
+          <li>The restarts run the Click's battery down faster than in Zwift.</li>
+        </ul>
+        <p class="way">There is no way around this outside Zwift: ride in Zwift, or use a different controller instead of the Click.</p>
+      </div>
+    </aside>
     <div class="two">
       <div class="card">
         <h2>What you need</h2>
@@ -258,6 +302,15 @@
       <p>Yes, a Zwift Click v2, through Trainer Bridge on a Windows computer: the bridge connects to the Click over
         Bluetooth, and its buttons shift the bridge's virtual gears, switch the ride mode, change a workout's intensity
         and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick “Trainer Bridge” as the trainer.</p>
+    </details>
+    <details>
+      <summary>Why do the Clicks reconnect about once a minute?</summary>
+      <p>Without the Zwift app a Zwift Click v2 does not stay on: the left one waits for an unlock that only the Zwift
+        app can give (Zwift's server signs it for your Zwift account) and stops sending presses about 50 seconds after it
+        connects; the right one switches itself off about a minute after the last press. Trainer Bridge restarts each
+        Click every 40–50 seconds, in a pause between presses, and it is back in 5–8 seconds. A press in those seconds is
+        lost, and the battery runs down faster. Only Zwift itself avoids this, or a different controller instead of the
+        Click.</p>
     </details>
     <details>
       <summary>Which trainers work?</summary>

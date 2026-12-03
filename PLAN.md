@@ -596,3 +596,14 @@ without colour). With the left Click the order is as in the hands: trainer, left
 0.4.0 is the release of everything since 0.3.0 (the Windows 11 look, the logo, updates by themselves, FLAT's gears,
 these drawings). 0.3.0 has no updater, so its users get 0.4.0 by hand once. The website's version comes from
 `Directory.Build.props` when the site is built, so a version bump redeploys it.
+
+### The Clicks' reconnects, said up front (2026-12-03)
+
+Without the Zwift app a Click v2 does not stay on (the right one switches off ~66 s after the last press, the left one
+stops sending presses ~50 s after it connects: it waits for an unlock that only Zwift's server signs), so the bridge
+restarts each one every 40–50 s and it is back in 5–8 s. That is the price of riding MyWhoosh with a Click, and it was
+written only deep in "How to ride". Now it is said before anyone relies on it, in the same words everywhere: a
+`[!WARNING]` box in the README before Installation and a question under Questions; on the website a link under the
+download buttons and a box at the top of "Get started" (the beat of connected / reconnecting drawn as a bar), a
+question and its FAQ entry for search; llms.txt; and the setup wizard's devices page (an amber InfoBar with a title:
+`InfoBar` can now take one). The only ways around it: ride in Zwift, or use a different controller instead of the Click.
