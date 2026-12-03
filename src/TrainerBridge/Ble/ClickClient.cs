@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Devices.Bluetooth;
+using System.Diagnostics;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Platform;
@@ -65,6 +66,9 @@ sealed class ClickClient : BleLink, IClickDevice
 
     /// <summary>Answer a lock (the left puck stopped sending presses) with a RESET at once.</summary>
     public bool ResetOnLock { get; set; }
+
+    /// <summary>Optional external responder for the puck's unlock challenge (see <see cref="IClickDevice.UnlockHelper"/>).</summary>
+    public string? UnlockHelper { get; set; }
     /// <summary>Log every frame in words with the time since the puck connected (test command).</summary>
     public bool LogFrames { get; set; }
     /// <summary>Locks seen (left puck).</summary>
@@ -255,6 +259,76 @@ sealed class ClickClient : BleLink, IClickDevice
         Log.Info($"{_tag}: {why}, RESET #{ResetsSent} {(ok ? "sent" : "failed")}");
     }
 
+    // An optional external program may answer the puck's unlock challenge: the bridge hands it the challenge frame as
+    // hex ("<helper> sign <hex>") and writes back the hex it prints. The bridge ships no such program and does nothing
+    // here unless UnlockHelper is set or a file named click-unlock-helper.exe/.cmd/.bat sits next to the bridge.
+    string? _resolvedHelper;
+    bool _helperResolved;
+    volatile bool _unlocking;
+
+    string? ResolveHelper()
+    {
+        if (_helperResolved) return _resolvedHelper;
+        _helperResolved = true;
+        if (!string.IsNullOrWhiteSpace(UnlockHelper))
+            _resolvedHelper = File.Exists(UnlockHelper) ? UnlockHelper : null;
+        else
+            foreach (var name in new[] { "click-unlock-helper.exe", "click-unlock-helper.cmd", "click-unlock-helper.bat" })
+            {
+                var p = Path.Combine(AppContext.BaseDirectory, name);
+                if (File.Exists(p)) { _resolvedHelper = p; break; }
+            }
+        if (_resolvedHelper is not null) Log.Info($"{_tag}: unlock helper {Path.GetFileName(_resolvedHelper)}");
+        return _resolvedHelper;
+    }
+
+    void TryHelperUnlock(string helper, byte[] challengeFrame)
+    {
+        if (_unlocking) return;
+        _unlocking = true;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var reply = await RunHelperAsync(helper, Convert.ToHexString(challengeFrame).ToLowerInvariant());
+                if (reply is null || reply.Length == 0) { Log.Warn($"{_tag}: unlock helper returned nothing"); return; }
+                if (_ch.TryGetValue(ZwiftClick.SyncRx, out var rx))
+                {
+                    await WriteAsync(rx, reply, CancellationToken.None);
+                    Log.Info($"{_tag}: unlock reply written ({reply.Length} B)");
+                }
+            }
+            catch (Exception ex) { Log.Warn($"{_tag}: unlock helper: {ex.Message}"); }
+            finally { _unlocking = false; }
+        });
+    }
+
+    static async Task<byte[]?> RunHelperAsync(string helper, string challengeHex)
+    {
+        var psi = new ProcessStartInfo
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(helper) ?? ".",
+        };
+        bool script = helper.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || helper.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
+        if (script) { psi.FileName = "cmd.exe"; psi.ArgumentList.Add("/c"); psi.ArgumentList.Add(helper); }
+        else psi.FileName = helper;
+        psi.ArgumentList.Add("sign");
+        psi.ArgumentList.Add(challengeHex);
+
+        using var p = Process.Start(psi);
+        if (p is null) return null;
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException) { try { p.Kill(true); } catch { } return null; }
+        if (p.ExitCode != 0) return null;
+        try { return Convert.FromHexString((await stdout).Trim()); } catch { return null; }
+    }
+
     void OnFrame(GattCharacteristic sender, GattValueChangedEventArgs e)
     {
         var b = e.CharacteristicValue.ToArray();
@@ -289,7 +363,14 @@ sealed class ClickClient : BleLink, IClickDevice
         if (LogFrames) return;
         if (b.Length > 0 && b[0] == ZwiftClick.OpDeviceInfo && !_verbose) return;
         if (ZwiftClick.Status(b) is { } st) { if (_verbose) Log.Info($"{_tag}: status field {st.Field} mode {st.Mode}"); return; }
-        if (ZwiftClick.IsChallenge(b)) { Log.Info($"{_tag}: unlock challenge (needs the Zwift app; ignored)"); return; }
+        if (ZwiftClick.IsChallenge(b))
+        {
+            if (ResolveHelper() is { } helper && KeepAwakeWhen())
+                TryHelperUnlock(helper, b);
+            else
+                Log.Info($"{_tag}: unlock challenge (no helper; ignored)");
+            return;
+        }
         if (_verbose || (b.Length > 0 && b[0] != ZwiftClick.OpEmpty))
             Log.Info($"{_tag}: frame on {BleUtil.Short(sender.Uuid)} [{Log.Hex(b)}]");
     }

@@ -233,6 +233,14 @@ public sealed class BridgeConfig
     /// <summary>The overlay warns about the Click battery at or below this percent.</summary>
     public int ClickBatteryLowPercent { get; set; } = 25;
 
+    /// <summary>
+    /// Optional external responder for the Click's unlock challenge. If set to a program's path (or if a file named
+    /// <c>click-unlock-helper.exe</c>/<c>.cmd</c>/<c>.bat</c> sits next to TrainerBridge.exe), the bridge hands it the
+    /// challenge (<c>&lt;helper&gt; sign &lt;hex&gt;</c>) and writes back the hex it prints. Empty by default; the bridge
+    /// ships no such helper.
+    /// </summary>
+    public string ClickUnlockHelper { get; set; } = "";
+
     /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>
     public int DirConPort { get; set; } = 36868;
     /// <summary>Indoor Bike Data notifications to MyWhoosh per second.</summary>
