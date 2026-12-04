@@ -5,9 +5,10 @@ namespace TrainerBridge.Core.Menus;
 /// <summary>
 /// What a Click button does in a MyWhoosh menu: Y/Z/A/B move the frame up/left/right/down (the buttons sit in that
 /// diamond on the puck), "+" presses the selected item, holding "+" goes back, holding Y presses the main button.
-/// Next/Prev walk the items in order (control port, tests).
+/// Next/Prev walk the items in order (control port, tests). Cancel only answers "no" to a held button that asks first
+/// (the left Click's buttons while it waits: its → would otherwise confirm like A); with no question it does nothing.
 /// </summary>
-public enum MenuKey { Up, Down, Left, Right, Activate, Back, Main, HoldZ, HoldA, HoldB, Next, Prev }
+public enum MenuKey { Up, Down, Left, Right, Activate, Back, Main, HoldZ, HoldA, HoldB, Next, Prev, Cancel }
 
 /// <summary>Reads probe colours from the screen once per recognition pass (reference pixels, scaled to the real screen).</summary>
 public sealed class ProbeReader(IScreen screen)
@@ -457,6 +458,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             case MenuKey.Prev: return Tap(obc.Prev, "previous");
             case MenuKey.Activate: _via = "select"; return Tap(obc.Select, "select");
             case MenuKey.Back: return s.Screen.Back is { } back ? Click(s, back) : "no back here";
+            case MenuKey.Cancel: return "nothing asked here";
             default: return s.Screen.Main is { } main ? Click(s, main) : Tap(obc.Select, "select");
         }
 
@@ -552,6 +554,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 }
                 if (shortcut.Command is { } cmd) { _command = cmd; _via = cmd; return $"command {cmd}"; }
                 return Click(s, shortcut);
+            case MenuKey.Cancel:
+                return "nothing asked here";   // (a question was answered above)
             default:
                 _pending = null;
                 // choosing a profile: the framed one (Y held opened the first profile while the frame was on the second,

@@ -64,6 +64,23 @@ public static class LeftClick
         _ => null,
     };
 
+    /// <summary>
+    /// The menu key of a left button in a menu (null for the ride's actions). While a held letter asks first
+    /// (<paramref name="confirming"/>) every left button cancels: only the right Click's A confirms, as the hints say
+    /// (its → would be the same key as A otherwise).
+    /// </summary>
+    public static Menus.MenuKey? MenuKeyOf(LeftAction action, bool confirming = false) => action switch
+    {
+        LeftAction.MenuUp or LeftAction.MenuDown or LeftAction.MenuLeft or LeftAction.MenuRight or LeftAction.MenuBack when confirming
+            => Menus.MenuKey.Cancel,
+        LeftAction.MenuUp => Menus.MenuKey.Up,
+        LeftAction.MenuDown => Menus.MenuKey.Down,
+        LeftAction.MenuLeft => Menus.MenuKey.Left,
+        LeftAction.MenuRight => Menus.MenuKey.Right,
+        LeftAction.MenuBack => Menus.MenuKey.Back,
+        _ => null,
+    };
+
     /// <summary>The name a steering button has among the letter buttons (ClickJunction, ClickObcButtons keys).</summary>
     public static string? SteerName(LeftAction action) => action switch
     {

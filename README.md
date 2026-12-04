@@ -172,7 +172,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
      a workout also closes with a hold of "+" or Y.
    Where a letter has a hold action, a short press of that letter moves the frame on release. With the left Click
    in use, a short press of a letter does nothing; its arrows move the frame (see 11). The exception is a hold that
-   asks first (Z held: close MyWhoosh; B held: save and exit): A confirms it and any other letter cancels it.
+   asks first (Z held: close MyWhoosh; B held: save and exit): the right Click's A confirms it, and any other button
+   of either Click cancels it (the left Click's → too, though it moves the frame the way A does).
    In the garage "+" shows the framed item on the rider or the bike (the frame alone does not: on the way from the
    left column to Equip it would have chosen the right column's card), and the description's button is an item:
    Unlock (buys it: press twice; then "Congratulations! … Okay", a known screen too) or Equip (puts on the item shown).
