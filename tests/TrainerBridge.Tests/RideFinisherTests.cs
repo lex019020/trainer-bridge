@@ -100,4 +100,19 @@ public class RideFinisherTests
         Assert.Contains("cancelled", menus.Handle(MenuKey.Left));
         Assert.Null(command);
     }
+
+    [Fact]
+    public void ClosingMyWhooshWaitsForItsAnswer()
+    {
+        // the bridge asks the navigator on a press: while it waits, the right Click's A answers even with the left in use
+        var screen = new Screen();
+        screen.Show(MenuScreens.Settings);
+        var menus = new MenuNavigator(screen, new Pointer(_ => { }), new Front());
+        menus.Recognize();
+        Assert.False(menus.AwaitsConfirm);
+        Assert.Contains("press A to confirm", menus.Handle(MenuKey.HoldZ));
+        Assert.True(menus.AwaitsConfirm);
+        Assert.Contains("cancelled", menus.Handle(MenuKey.Left));
+        Assert.False(menus.AwaitsConfirm);
+    }
 }

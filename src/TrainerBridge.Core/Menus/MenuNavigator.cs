@@ -155,12 +155,25 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     readonly Dictionary<string, int> _index = [];
     /// <summary>The selected item's name per screen: it keeps the frame when the items around it change (scrolling).</summary>
     readonly Dictionary<string, string> _selected = [];
-    MenuTarget? _pending;
+    volatile MenuTarget? _pending;
     string? _pendingScreen;
     DateTime _pendingUtc;
 
     /// <summary>A press of a <see cref="MenuTarget.Confirm"/> target waits this long for the second press.</summary>
     public static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// A held button asked first (<see cref="MenuTarget.ConfirmWith"/>: closing MyWhoosh, save and exit) and waits for
+    /// its answer. Read on a press without the lock (a screen capture may hold it): a reference and a time, read once.
+    /// </summary>
+    public bool AwaitsConfirm
+    {
+        get
+        {
+            var held = _pending;
+            return held is { ConfirmWith: not null } && DateTime.UtcNow - _pendingUtc <= ConfirmWindow;
+        }
+    }
 
     public MenuState? Last { get; private set; }
     DateTime _lastUtc;
@@ -533,7 +546,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 // a held button that asks first (closing MyWhoosh, save and exit): its other button confirms
                 if (shortcut.ConfirmWith is { } other)
                 {
-                    _pending = shortcut; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
+                    _pendingScreen = name; _pendingUtc = DateTime.UtcNow; _pending = shortcut;   // the time first: AwaitsConfirm reads them without the lock
                     string letter = other switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
                     return $"{shortcut.Name}: press {letter} to confirm";
                 }

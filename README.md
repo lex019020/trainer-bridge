@@ -171,7 +171,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
      itself (on the ride summary hold B needs no second button: Upload is its main button anyway). Every screen after
      a workout also closes with a hold of "+" or Y.
    Where a letter has a hold action, a short press of that letter moves the frame on release. With the left Click
-   in use, a short press of a letter does nothing; its arrows move the frame (see 11).
+   in use, a short press of a letter does nothing; its arrows move the frame (see 11). The exception is a hold that
+   asks first (Z held: close MyWhoosh; B held: save and exit): A confirms it and any other letter cancels it.
    In the garage "+" shows the framed item on the rider or the bike (the frame alone does not: on the way from the
    left column to Equip it would have chosen the right column's card), and the description's button is an item:
    Unlock (buys it: press twice; then "Congratulations! … Okay", a known screen too) or Equip (puts on the item shown).
@@ -264,7 +265,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
     (any other button cancels); the offer goes away after 30 s or once MyWhoosh runs.
 11. **The left Click v2** (optional, `LeftClickAddress`; the setup wizard finds it). In a MyWhoosh menu its arrows
     move the frame in their direction and "−" goes back. On the right Click, "+" and every hold work as before (held
-    Y is the main button), but a short Y / Z / A / B does nothing. The hints then show the arrows (↑ ← → ↓ in blue)
+    Y is the main button), but a short Y / Z / A / B does nothing, except to answer a hold that asks first (A
+    confirms closing MyWhoosh, or save and exit). The hints then show the arrows (↑ ← → ↓ in blue)
     instead of Y / Z / A / B, and "−" on the back button. In a ride ← and →
     steer (at a junction they click the tile on that side, like Z and A) and "−" is the step down (the gear, the ERG
     intensity or the own ERG power): "+" on the right goes up, "−" on the left goes down, and B on the right only

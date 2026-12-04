@@ -50,9 +50,12 @@ public static class LeftClick
 
     /// <summary>
     /// How a letter of the right Click moves the frame in a menu (Y up, Z left, A right, B down). With the left Click in
-    /// use it does not: the left's arrows move the frame, and the letters only do their holds.
+    /// use it does not: the left's arrows move the frame, and the letters only do their holds. Except while a held letter
+    /// asks first (<paramref name="confirming"/>: closing MyWhoosh, save and exit): then the letters answer it (A confirms,
+    /// the others cancel), with or without the left Click.
     /// </summary>
-    public static Menus.MenuKey? RightLetterMove(ClickButtons letter, bool leftInUse) => leftInUse ? null : letter switch
+    public static Menus.MenuKey? RightLetterMove(ClickButtons letter, bool leftInUse, bool confirming = false) =>
+        leftInUse && !confirming ? null : letter switch
     {
         ClickButtons.Y => Menus.MenuKey.Up,
         ClickButtons.Z => Menus.MenuKey.Left,
