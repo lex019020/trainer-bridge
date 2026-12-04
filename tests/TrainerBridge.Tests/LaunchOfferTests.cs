@@ -55,6 +55,29 @@ public class LaunchOfferTests
     }
 
     [Fact]
+    public void HoldingYFillsItsRing()
+    {
+        var offer = new LaunchOffer(new App(), holdMs: 80, checkEvery: TimeSpan.Zero);
+        var seen = new List<HoldStage>();
+        var downs = new HashSet<DateTime>();
+        offer.Holding += (stage, down) => { lock (seen) { seen.Add(stage); downs.Add(down); } };
+        offer.Pressed(ClickButtons.Plus);                      // shows the offer: no hold
+        offer.Released(ClickButtons.Plus);
+        Assert.Empty(seen);
+
+        offer.Pressed(ClickButtons.Y);                         // let go early: the ring goes back
+        offer.Released(ClickButtons.Y);
+        Assert.Equal([HoldStage.Started, HoldStage.Released], seen);
+
+        offer.Pressed(ClickButtons.Y);                         // held: the ring fills and flashes, then the question
+        Assert.True(SpinWait.SpinUntil(() => offer.Stage == LaunchStage.Confirm, 2000));
+        Assert.True(SpinWait.SpinUntil(() => { lock (seen) return seen.Count == 4; }, 2000));
+        offer.Released(ClickButtons.Y);                        // after it fired: nothing more
+        Assert.Equal([HoldStage.Started, HoldStage.Released, HoldStage.Started, HoldStage.Fired], seen);
+        Assert.Equal(2, downs.Count);                          // each hold by when it went down
+    }
+
+    [Fact]
     public void NothingIsOfferedWhileMyWhooshRunsAndTheOfferEndsWhenItStarts()
     {
         var app = new App { IsRunning = true };

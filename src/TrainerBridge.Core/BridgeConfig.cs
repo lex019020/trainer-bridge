@@ -273,7 +273,10 @@ public sealed class BridgeConfig
     /// hours old (the pairing holds for about a day), or when the bridge saw the left Click not enabled since then.
     /// </summary>
     public int ZwiftUnlockHours { get; set; } = 20;
-    /// <summary>The Zwift launcher (empty: <c>Zwift\ZwiftLauncher.exe</c> under Program Files (x86)). Signed in already.</summary>
+    /// <summary>
+    /// The Zwift launcher, signed in already (empty: found where Windows lists the installed Zwift app or in the usual
+    /// folders, <see cref="ZwiftInstall"/>; the settings window offers to install Zwift or to choose the launcher).
+    /// </summary>
     public string ZwiftLauncher { get; set; } = "";
 
     /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>

@@ -194,7 +194,7 @@ static class Program
     }
 
     /// <summary>
-    /// Developer tool: "settings-preview dir [preset] [tall | WxH]" draws the settings window's pages off screen (settings-1.png ...),
+    /// Developer tool: "settings-preview dir [preset] [tall | WxH] [zwift]" draws the settings window's pages off screen (settings-1.png ...),
     /// the gears page with the preset given, the window WxH pixels if given.
     /// </summary>
     static int SettingsPreview(string[] a)
@@ -204,6 +204,8 @@ static class Program
         ApplicationConfiguration.Initialize();
         var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01", ClickAddress = "CC:0A:DF:00:00:01", LeftClickAddress = "CC:0A:DF:00:00:02" };
         if (a.Length > 1 && Enum.TryParse<GearPreset>(a[1], ignoreCase: true, out var preset)) { cfg.Gears = preset; cfg.ApplyGears(); }
+        // "zwift": the left Click enabled by the Zwift app (whether it is found, or how to get it)
+        if (a.Contains("zwift", StringComparer.OrdinalIgnoreCase)) cfg.ClickUnlockBy = ClickUnlockMethod.Zwift;
         using var form = new SetupForm(cfg, running: true, preview: true, settings: true);
         var pages = form.RenderPages(height: a.Contains("tall", StringComparer.OrdinalIgnoreCase) ? 1500 : 0, size: PreviewSize(a));
         for (int i = 0; i < pages.Count; i++)

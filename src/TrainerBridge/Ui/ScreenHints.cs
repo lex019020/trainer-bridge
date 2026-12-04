@@ -166,12 +166,20 @@ sealed class ScreenHints : IDisposable
             {
                 LaunchStage.Offer => new List<(string, string, bool)> { ("", "MyWhoosh is closed.", false), ("", "Hold:", false), ("Y", "Start MyWhoosh", true) },
                 LaunchStage.Confirm => [("A", "Confirm: Start MyWhoosh", false), ("", "Any other button cancels", false)],
-                _ => [("", "The Zwift app enables the left Click,", false), ("", "then MyWhoosh starts.", false), ("", "Press the left Click once Zwift runs", false)],
+                // the left puck's pad as a diamond of arrows: which Click, at a glance
+                LaunchStage.ZwiftPress => [(Diamond, "Press the left Click now", false)],
+                LaunchStage.ZwiftDone => [("", "The left Click is enabled:", false), ("", "Zwift closes", false)],
+                _ => [("", "The Zwift app enables the left Click,", false), ("", "then MyWhoosh starts.", false), ("", "Zwift is starting: wait", false)],
             };
-            // the Zwift step near the top: the launcher's start button (found by its words) is in the middle
-            var place = _launch == LaunchStage.Zwift ? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 9)
+            // the press now is the one thing to see: big, in the middle (the game needs nothing else from the rider), on a
+            // pulsing panel (HintForm.SetAlert); the other Zwift steps near the top: the launcher's start button (found by
+            // its words) is in the middle
+            bool alert = _launch == LaunchStage.ZwiftPress;
+            var place = _launch is LaunchStage.Zwift or LaunchStage.ZwiftDone ? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 9)
                 : new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 2);
-            panel = Legend(legend, place, origin, sx, sy, Math.Max(32, (int)(44 * sy)), badges, arrows: false);
+            int d = alert ? Math.Max(56, (int)(84 * sy)) : Math.Max(32, (int)(44 * sy));
+            panel = Legend(legend, place, origin, sx, sy, d, badges, arrows: alert);
+            _form.SetAlert(alert);
         }
         else if (_junctions && st.MyWhooshInFront && st.Tiles.Count > 0)
             foreach (var t in st.Tiles.Where(t => _letters.ContainsKey(t.Direction)))
@@ -190,6 +198,7 @@ sealed class ScreenHints : IDisposable
             var badge = new HintBadge(0, origin.Y + a.Cy, d, "Y", ColorOf("Y"), false, Hold: true);
             badges.Add(badge with { X = origin.X + Math.Max(a.X, badge.Outer + 2) });
         }
+        if (_launch != LaunchStage.ZwiftPress) _form.SetAlert(false);
         _frame.SetShape(frame, st.Menu?.Screen.Name);
         Watch(frame is null ? null : _frameArea, frame, st.Menu?.Screen.Name, origin);
         _form.SetHints(badges, null, panel);
@@ -470,6 +479,7 @@ sealed class HintForm : Form
             if (!HoldVisible(DateTime.UtcNow)) _holdTimer.Stop();
             Invalidate();
         };
+        _alertTimer.Tick += (_, _) => Invalidate();
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -481,6 +491,38 @@ sealed class HintForm : Form
     }
 
     protected override bool ShowWithoutActivation => true;
+
+    // ---- an alert: the legend's panel pulses between two oranges inside a bright edge (the Zwift step's "press the left
+    // Click now", which the dark panel of the other hints did not make stand out: 2026-12-04 the press came 6 s late)
+    readonly System.Windows.Forms.Timer _alertTimer = new() { Interval = 40 };
+    DateTime _alertSinceUtc;
+    static readonly Color AlertDark = Color.FromArgb(178, 52, 8), AlertBright = Color.FromArgb(234, 88, 12), AlertEdge = Color.FromArgb(255, 212, 59);
+    const double AlertPeriodMs = 900;
+
+    /// <summary>The legend's panel pulses (until set false again).</summary>
+    public void SetAlert(bool on)
+    {
+        if (on == _alertTimer.Enabled) return;
+        if (on) { _alertSinceUtc = DateTime.UtcNow; _alertTimer.Start(); }
+        else _alertTimer.Stop();
+        Invalidate();
+    }
+
+    void PaintAlert(Graphics g)
+    {
+        if (!_alertTimer.Enabled || _panel is not { } p) return;
+        double t = (DateTime.UtcNow - _alertSinceUtc).TotalMilliseconds / AlertPeriodMs;
+        double k = (1 + Math.Sin(2 * Math.PI * t)) / 2;
+        var fill = Color.FromArgb((int)(AlertDark.R + (AlertBright.R - AlertDark.R) * k), (int)(AlertDark.G + (AlertBright.G - AlertDark.G) * k),
+            (int)(AlertDark.B + (AlertBright.B - AlertDark.B) * k));
+        var r = p; r.Offset(-Left, -Top);
+        using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, r);
+        const int Edge = 6;
+        var e = Rectangle.Inflate(r, -Edge / 2, -Edge / 2);
+        using var path = RoundedRect(e, 16 - Edge / 2);
+        using var pen = new Pen(AlertEdge, Edge);
+        g.DrawPath(pen, path);
+    }
 
     // ---- a held button: its badges' ring fills while it is held, flashes when it fires, fades when let go early
     HoldProgress? _hold;
@@ -674,6 +716,7 @@ sealed class HintForm : Form
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        PaintAlert(g);
         if (_frame is { } f)
         {
             // the ring in the A colour ("A presses this") with a dark edge, visible on light and dark screens

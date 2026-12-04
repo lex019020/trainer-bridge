@@ -283,12 +283,21 @@ gears will work, but the load may differ from the calculated one; you can adjust
     work without a break (with the left one connected the right one does not fall asleep). The right Click alone is
     restarted every 50 s either way. Two ways to enable it (`ClickUnlockBy`):
     - **The Zwift app** (a free Zwift account is enough): pair the Click there (start Zwift, let it find the Click,
-      close it: no ride needed); it stays enabled for about a day, through reconnects and restarts. With
+      close it: no ride needed); it stays enabled for about a day, through reconnects and restarts. Before the bridge
+      can do it for you, start Zwift once, sign in and pair the trainer and both Clicks there, so that Zwift finds them
+      by itself later. The settings window finds Zwift where Windows lists it or in the usual folders; when it is not
+      there it offers to install it (with winget, from Zwift's own site), zwift.com/download (Zwift is not in the
+      Microsoft Store), or to choose ZwiftLauncher.exe in a folder of its own. With
       `ClickUnlockBy: Zwift` the bridge does it itself: when MyWhoosh is started from the Click's offer and the Click
       was last paired in the Zwift app 20 h ago or more (or the bridge has seen it not enabled since), it starts the
       Zwift app first (through its launcher, signed in already; LET'S GO is found by its words), waits until Zwift has
-      connected the left Click (press it once Zwift runs: the screen says so), closes Zwift and starts MyWhoosh, all in
-      a minute or two. `TrainerBridge.exe zwift` does the same at once, without MyWhoosh.
+      connected the left Click, closes Zwift and starts MyWhoosh, all in
+      a minute or two. The top of the screen says "Zwift is starting: wait" while Zwift loads. Once Zwift is on its
+      pairing or home screen and looks for devices, a big orange panel in the middle of the screen says "Press the left
+      Click now": that is the moment to press it. A few seconds after Zwift has connected it, Zwift's
+      window goes and MyWhoosh starts (Zwift finishes quitting out of sight). Until then the bridge leaves the right
+      Click alone too, so that Zwift gets the left one quickly. `TrainerBridge.exe zwift` does the same at once, without
+      MyWhoosh.
     - **An unlock helper** (`ClickUnlockBy: Helper`, the default): a small program that enables the Click without the
       Zwift app. It does not come with Trainer Bridge: ask the developer for it, lex019020@proton.me.
 
@@ -362,8 +371,9 @@ Then, with the bridge running, in the device connection window:
   TrainerBridge.exe, named `click-unlock-helper*.exe`, and that is all: it is found even while the bridge runs, and
   updates leave it there; or give its path in `ClickUnlockHelper`. It does not come with Trainer Bridge, ask the
   developer for it: lex019020@proton.me), `Zwift` (the Zwift app before MyWhoosh, see How to ride, 11; it needs the Zwift app signed in
-  to a Zwift account, a free one is enough; `ZwiftUnlockHours` (20) — how old its last pairing of the Click may be,
-  `ZwiftLauncher` — the launcher, empty: the usual place) or `None`. Not enabled, the bridge restarts both Clicks
+  to a Zwift account, a free one is enough, with the trainer and both Clicks paired there once; `ZwiftUnlockHours`
+  (20) — how old its last pairing of the Click may be, `ZwiftLauncher` — the launcher, empty: found where Windows
+  lists the Zwift app or in the usual folders) or `None`. Not enabled, the bridge restarts both Clicks
   about once a minute; enabled either way and both in use, neither; the right Click alone is restarted either way. In the settings window: Trainer and Clicks → Enable the left Click (shown with a left Click).
 - `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
   Microsoft Store app by default, or a path to `MyWhoosh.exe`).
