@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Platform;
 
@@ -33,15 +34,82 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
     /// <summary>PairAsync got the game going (else CloseAsync closes the launcher's window, if it shows).</summary>
     volatile bool _started;
 
-    string Launcher => LauncherPath(launcher);
+    string Launcher => FindLauncher(launcher) ?? LauncherPath(launcher);
 
-    /// <summary>The Zwift launcher: the configured path, or where Zwift installs it.</summary>
+    /// <summary>The Zwift launcher as configured, or where Zwift installs it by default (whether or not it is there).</summary>
     public static string LauncherPath(string? configured) => string.IsNullOrWhiteSpace(configured)
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Zwift", "ZwiftLauncher.exe")
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Zwift", ZwiftInstall.LauncherName)
         : configured;
+
+    /// <summary>
+    /// The Zwift launcher on this computer (<see cref="ZwiftInstall"/>): the configured path, the installed Zwift app as
+    /// Windows lists it, or one of the usual folders; null when none is there.
+    /// </summary>
+    public static string? FindLauncher(string? configured) =>
+        ZwiftInstall.Find(configured, InstalledPrograms(),
+            ZwiftInstall.UsualFolders(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), FixedDrives()),
+            File.Exists);
+
+    /// <summary>The installed programs named Zwift that Windows lists (the uninstall entries: all users and this one, 64- and 32-bit).</summary>
+    static IEnumerable<ZwiftInstall.Listed> InstalledPrograms()
+    {
+        const string Uninstall = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+        foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
+            foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
+            {
+                var found = new List<ZwiftInstall.Listed>();
+                try
+                {
+                    using var root = RegistryKey.OpenBaseKey(hive, view);
+                    using var list = root.OpenSubKey(Uninstall);
+                    if (list is null) continue;
+                    foreach (var name in list.GetSubKeyNames())
+                    {
+                        using var app = list.OpenSubKey(name);
+                        if (app?.GetValue("DisplayName") is not string shown || !shown.Contains("Zwift", StringComparison.OrdinalIgnoreCase)) continue;
+                        found.Add(new(shown, app.GetValue("Publisher") as string, app.GetValue("InstallLocation") as string,
+                            app.GetValue("DisplayIcon") as string));
+                    }
+                }
+                catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+                foreach (var f in found) yield return f;
+            }
+    }
+
+    static IEnumerable<string> FixedDrives()
+    {
+        DriveInfo[] drives;
+        try { drives = DriveInfo.GetDrives(); } catch (IOException) { yield break; }
+        foreach (var d in drives)
+        {
+            bool ok;
+            try { ok = d.DriveType == DriveType.Fixed && d.IsReady; } catch (IOException) { ok = false; }
+            if (ok) yield return d.RootDirectory.FullName;
+        }
+    }
+
+    /// <summary>winget, Windows' package manager (on Windows 10 and 11 through the Store's App Installer), or null.</summary>
+    public static string? Winget()
+    {
+        var alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe");
+        return File.Exists(alias) ? alias : null;
+    }
+
+    /// <summary>
+    /// Installs the Zwift app with winget (its package Zwift.Zwift fetches Zwift's own installer from Zwift's site), in a
+    /// console window of its own, so that the rider sees it and answers its questions and Windows' permission prompt.
+    /// </summary>
+    public static void InstallWithWinget()
+    {
+        const string Command = "winget install --id Zwift.Zwift --exact";
+        using var _ = Process.Start(new ProcessStartInfo("cmd.exe", $"/c title Installing Zwift & {Command} & echo. & pause") { UseShellExecute = true });
+    }
+
     static string LogDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Zwift", "Logs");
 
-    public bool IsInstalled => File.Exists(Launcher);
+    public bool IsInstalled => FindLauncher(launcher) is not null;
 
     public bool IsRunning
     {

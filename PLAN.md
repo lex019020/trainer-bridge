@@ -659,7 +659,7 @@ second Zwift began connecting the left, and Zwift took 13 s for it, against 1 s 
    `ZwiftApp` runs (2 min). The legend says "Zwift is starting: wait" (`LaunchStage.Zwift`).
 3. Once `Log.txt` shows the pairing or home screen (`ZwiftLog.LooksForDevices`), it calls `pressNow`: "Press the left
    Click now" with the left pad's arrows, big, in the middle of the screen, on a pulsing orange panel
-   (`HintForm.SetAlert`), and a sound (`LaunchStage.ZwiftPress`). Only screens logged after the step began count: the
+   (`HintForm.SetAlert`; `LaunchStage.ZwiftPress`; no sound: the rider did not want one). Only screens logged after the step began count: the
    file can still be the last run's. With no such screen it asks anyway after 90 s. On 2026-12-04 the legend asked for
    the press at once, a minute before Zwift could take it (fixed); the dark legend of the first version got the press
    6 s late.
@@ -679,5 +679,16 @@ MyWhoosh after it (18:11), and `zwift` with the press asked for on the home scre
 
 The settings window (and the setup) shows, while a left Click is set up, a warning under the Clicks ("has to be
 enabled once a day…") and the choice "Enable the left Click", with what each way needs (`ClickUnlockChoice`): the Zwift
-app signed in to a Zwift account (a free one is enough), or an unlock helper, which does not come with Trainer Bridge
-(ask the developer for it, lex019020@proton.me), and whether the launcher or a helper is there.
+app started once, signed in (a free account is enough) and with the trainer and both Clicks paired there, or an unlock
+helper, which does not come with Trainer Bridge (ask the developer for it, lex019020@proton.me), and whether the
+launcher or a helper is there.
+
+Finding Zwift (`ZwiftInstall`, Core; `WinZwift.FindLauncher` reads the registry): the configured `ZwiftLauncher` (a file
+or its folder), else the uninstall entries named Zwift (HKLM and HKCU, 32- and 64-bit; Zwift's Inno Setup entry gives
+`DisplayIcon` = the launcher and `InstallLocation`), else `Zwift\ZwiftLauncher.exe` under both Program Files,
+`%LOCALAPPDATA%\Programs`, and on each fixed drive `Zwift`, `Games\Zwift` and the Program Files folders. Not found, the
+line offers "Install Zwift" (`winget install --id Zwift.Zwift --exact` in a console window of its own; only when
+winget is there: it fetches Zwift's own installer, cdn.zwift.com), zwift.com (Zwift is not in the Microsoft Store:
+<https://forums.zwift.com/t/zwift-app-in-microsoft-store/610570>) and "Choose ZwiftLauncher.exe" (ZwiftApp.exe picked
+means the launcher next to it: the game is never started directly); found, "Found in <folder>. Choose another". The
+choice is saved as `ZwiftLauncher` only when it is not the one found by itself.

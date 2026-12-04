@@ -63,6 +63,8 @@ public sealed class SetupForm : Form
     readonly SettingsGroup _unlockGroup;
     /// <summary>What the chosen way means; the developer's address in it is a link that copies it.</summary>
     readonly LinkLabel _unlockText;
+    /// <summary>The Zwift launcher chosen here (saved as ZwiftLauncher; empty: found by itself).</summary>
+    string _zwiftLauncher;
     readonly ToggleSwitch _readRider, _autoConnect, _launchOffer;
 
     // 4: gears
@@ -126,6 +128,7 @@ public sealed class SetupForm : Form
     public SetupForm(BridgeConfig cfg, bool running, bool preview = false, bool settings = false, SetupPage start = SetupPage.Computer)
     {
         _cfg = cfg;
+        _zwiftLauncher = cfg.ZwiftLauncher;
         _running = running;
         _preview = preview;
         _settings = settings;
@@ -256,7 +259,17 @@ public sealed class SetupForm : Form
         plain.Dispose();
         holder.Controls.Add(_unlockText);
         holder.Controls.SetChildIndex(_unlockText, at);
-        _unlockText.LinkClicked += (_, e) => { if (e.Link?.LinkData is "folder") OpenBridgeFolder(); else CopyContact(); };
+        _unlockText.LinkClicked += (_, e) =>
+        {
+            switch (e.Link?.LinkData)
+            {
+                case "folder": OpenBridgeFolder(); break;
+                case "zwift-install": InstallZwift(); break;
+                case "zwift-download": OpenUrl(ZwiftInstall.DownloadUrl); break;
+                case "zwift-choose": ChooseZwift(); break;
+                default: CopyContact(); break;
+            }
+        };
         _wrapped.Add((_unlockText, 330));
         p2.Controls.Add(_unlockGroup);
         _unlock.SelectedIndexChanged += (_, _) => { ExplainUnlock(); Wrap(); };
@@ -524,6 +537,7 @@ public sealed class SetupForm : Form
             ["AutoConnect"] = _autoConnect.Checked,
             ["LaunchOffer"] = _launchOffer.Checked,
             ["ClickUnlockBy"] = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)],
+            ["ZwiftLauncher"] = _zwiftLauncher,
             ["InstallUpdates"] = _installUpdates.Checked,
         };
         foreach (var (key, value) in _gears.Values()) values[key] = value;
@@ -693,6 +707,63 @@ public sealed class SetupForm : Form
     }
 
     const string OpenFolder = "Open that folder";
+    const string ZwiftInstallLink = "Install Zwift", ZwiftDownloadLink = "zwift.com", ZwiftChooseLink = "Choose ZwiftLauncher.exe",
+        ZwiftOtherLink = "Choose another";
+
+    /// <summary>
+    /// Whether the Zwift app is there: where it was found (another can be chosen), or how to get it: winget installs it
+    /// (when Windows has winget), zwift.com/download, or the launcher chosen by hand when it is in a folder of its own.
+    /// </summary>
+    string ZwiftThere()
+    {
+        if (WinZwift.FindLauncher(_zwiftLauncher) is { } found)
+            return $" Found in {Path.GetDirectoryName(found)}. {ZwiftOtherLink}.";
+        string get = WinZwift.Winget() is not null
+            ? $"{ZwiftInstallLink} (winget gets it from Zwift's site) or download it from {ZwiftDownloadLink}"
+            : $"Download it from {ZwiftDownloadLink}";
+        return $" Not found on this computer. {get}. In a folder of its own? {ZwiftChooseLink}.";
+    }
+
+    /// <summary>winget installs the Zwift app in a console window of its own; back here the line looks again.</summary>
+    void InstallZwift()
+    {
+        try { WinZwift.InstallWithWinget(); }
+        catch (Exception ex)
+        {
+            Log.Warn($"setup: winget: {ex.Message}");
+            OpenUrl(ZwiftInstall.DownloadUrl);
+        }
+    }
+
+    void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Log.Warn($"setup: open {url}: {ex.Message}"); }
+    }
+
+    /// <summary>The Zwift launcher picked by hand (Zwift in a folder of its own); ZwiftApp.exe picked means the launcher next to it.</summary>
+    void ChooseZwift()
+    {
+        var now = WinZwift.FindLauncher(_zwiftLauncher);
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Where is ZwiftLauncher.exe?",
+            Filter = $"Zwift launcher|{ZwiftInstall.LauncherName}|Programs|*.exe",
+            InitialDirectory = now is not null ? Path.GetDirectoryName(now) : Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (ZwiftInstall.LauncherFor(dialog.FileName, File.Exists) is not { } launcher)
+        {
+            MessageBox.Show(this, $"There is no {ZwiftInstall.LauncherName} there. Trainer Bridge starts Zwift through its launcher, " +
+                "which signs in to your account.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        // the one found by itself needs no setting (it is found again if Zwift moves)
+        _zwiftLauncher = string.Equals(launcher, WinZwift.FindLauncher(null), StringComparison.OrdinalIgnoreCase) ? "" : launcher;
+        ExplainUnlock();
+        Wrap();
+    }
 
     /// <summary>
     /// What the chosen way to enable the left Click means, and whether its helper or the Zwift app is there; the
@@ -703,7 +774,7 @@ public sealed class SetupForm : Form
         var m = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)];
         string there = m switch
         {
-            ClickUnlockMethod.Zwift => File.Exists(WinZwift.LauncherPath(_cfg.ZwiftLauncher)) ? "" : " The Zwift app is not installed yet.",
+            ClickUnlockMethod.Zwift => ZwiftThere(),
             ClickUnlockMethod.Helper => ClickClient.FindHelper(_cfg.ClickUnlockHelper) is { } h
                 ? $" Found: {Path.GetFileName(h)}."
                 : $" Not there yet (its name starts with {UnlockHelperFile.Name}). {OpenFolder}.",
@@ -717,6 +788,13 @@ public sealed class SetupForm : Form
         if (at >= 0) _unlockText.Links.Add(at, ClickUnlockChoice.HelperContact.Length, "copy");
         int folder = text.IndexOf(OpenFolder, StringComparison.Ordinal);
         if (folder >= 0) _unlockText.Links.Add(folder, OpenFolder.Length, "folder");
+        foreach (var (words, data) in new[] { (ZwiftInstallLink, "zwift-install"), (ZwiftDownloadLink, "zwift-download"),
+            (ZwiftChooseLink, "zwift-choose"), (ZwiftOtherLink, "zwift-choose") })
+        {
+            // (the last time: "Zwift" is in the explanation too, the link words come after it)
+            int w = text.LastIndexOf(words, StringComparison.Ordinal);
+            if (w >= 0 && m == ClickUnlockMethod.Zwift) _unlockText.Links.Add(w, words.Length, data);
+        }
         _tips.SetToolTip(_unlockText, at >= 0 ? "Click the address to copy it" : null);
     }
 

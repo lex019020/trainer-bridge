@@ -238,6 +238,45 @@ public class ZwiftUnlockTests
     }
 
     [Fact]
+    public void TheLauncherIsFoundWhereWindowsListsZwiftOrInTheUsualFolders()
+    {
+        // as the laptop's registry lists it (the Inno Setup entry of Zwift's own installer, winget's too)
+        var zwift = new ZwiftInstall.Listed("Zwift version 1.2.0", "Zwift, LLC", @"C:\Program Files (x86)\Zwift\", @"C:\Program Files (x86)\Zwift\ZwiftLauncher.exe");
+        Assert.Equal(@"C:\Program Files (x86)\Zwift\ZwiftLauncher.exe", ZwiftInstall.FromListing(zwift));
+        // an icon in quotes with an index, or none at all: the folder
+        Assert.Equal(@"E:\Apps\Zwift\ZwiftLauncher.exe", ZwiftInstall.FromListing(zwift with { Icon = @"""E:\Apps\Zwift\ZwiftLauncher.exe"",0" }));
+        Assert.Equal(@"E:\Apps\Zwift\ZwiftLauncher.exe", ZwiftInstall.FromListing(zwift with { Location = @"""E:\Apps\Zwift""", Icon = null }));
+        // something else with Zwift in its name
+        Assert.Null(ZwiftInstall.FromListing(new("Zwift Companion Helper", "Someone Else", @"C:\X", null)));
+        Assert.Null(ZwiftInstall.FromListing(new("MyWhoosh", "MyWhoosh", @"C:\X", null)));
+
+        var usual = ZwiftInstall.UsualFolders(@"C:\Program Files (x86)", @"C:\Program Files", @"C:\Users\u\AppData\Local", [@"C:\", @"D:\"]).ToList();
+        Assert.Equal(@"C:\Program Files (x86)\Zwift", usual[0]);                 // Zwift's own default first
+        Assert.Contains(@"D:\Zwift", usual);
+        Assert.Contains(@"D:\Games\Zwift", usual);
+        Assert.Equal(usual.Count, usual.Distinct(StringComparer.OrdinalIgnoreCase).Count());   // C:\Program Files… once
+
+        var there = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"D:\Games\Zwift\ZwiftLauncher.exe" };
+        Assert.Equal(@"D:\Games\Zwift\ZwiftLauncher.exe", ZwiftInstall.Find(null, [], usual, there.Contains));
+        Assert.Null(ZwiftInstall.Find(null, [zwift], usual.Take(3), there.Contains));          // not installed
+        // the chosen one first (a folder will do); gone, the others count
+        there.Add(@"F:\Z\ZwiftLauncher.exe");
+        Assert.Equal(@"F:\Z\ZwiftLauncher.exe", ZwiftInstall.Find(@"F:\Z", [], usual, there.Contains));
+        Assert.Equal(@"D:\Games\Zwift\ZwiftLauncher.exe", ZwiftInstall.Find(@"G:\Old\ZwiftLauncher.exe", [], usual, there.Contains));
+    }
+
+    [Fact]
+    public void APickedFileMeansTheLauncherNextToIt()
+    {
+        var there = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"E:\Zwift\ZwiftLauncher.exe", @"E:\Zwift\ZwiftApp.exe" };
+        Assert.Equal(@"E:\Zwift\ZwiftLauncher.exe", ZwiftInstall.LauncherFor(@"E:\Zwift\ZwiftLauncher.exe", there.Contains));
+        // the game picked: the launcher next to it (the bridge never starts the game itself)
+        Assert.Equal(@"E:\Zwift\ZwiftLauncher.exe", ZwiftInstall.LauncherFor(@"E:\Zwift\ZwiftApp.exe", there.Contains));
+        Assert.Null(ZwiftInstall.LauncherFor(@"E:\Other\Setup.exe", there.Contains));
+        Assert.Null(ZwiftInstall.LauncherFor("", there.Contains));
+    }
+
+    [Fact]
     public void PastMidnightTheDateMovesOn()
     {
         string[] log =

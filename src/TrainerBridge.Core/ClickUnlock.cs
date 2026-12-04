@@ -134,7 +134,8 @@ public static class ClickUnlockChoice
     public static string Explain(ClickUnlockMethod m) => m switch
     {
         ClickUnlockMethod.Zwift => "Once a day, before MyWhoosh, Trainer Bridge starts the Zwift app, lets it pair the Click (press the " +
-            "left Click when asked) and closes it: no restarts while both Clicks are in use. You need the Zwift app, signed in to a Zwift account: a free one is enough.",
+            "left Click when asked) and closes it: no restarts while both Clicks are in use. You need the Zwift app: start it once, " +
+            "sign in (a free Zwift account is enough) and pair the trainer and both Clicks there, so that it finds them by itself later.",
         ClickUnlockMethod.Helper => "A small program that enables the Click without the Zwift app: no restarts while both Clicks are in use. It does not come with " +
             $"Trainer Bridge: ask the developer for it, {HelperContact}, and put it next to TrainerBridge.exe.",
         _ => "Trainer Bridge restarts both Clicks while MyWhoosh runs: the left one every 40 s, the right one every 50 s.",
