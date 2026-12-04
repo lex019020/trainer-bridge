@@ -8,7 +8,7 @@ public enum PowerSource { Auto, Trainer, Meter }
 /// <summary>
 /// How the bridge keeps a Click v2 puck usable: the right one switches off about a minute after the last press, the left
 /// one stops sending presses about 50 s after connecting unless the Zwift app has enabled it. Reset: a RESET (reboot)
-/// on a timer. Auto (the left puck): the RESET only while the puck is not known to be enabled by the Zwift app (see
+/// on a timer. Auto (the left puck): the RESET only while the puck is not known to be enabled (by the Zwift app or an unlock helper, see
 /// <see cref="LeftUnlockCheck"/>); on the right puck Auto is the same as Reset.
 /// </summary>
 public enum ClickKeepAlive { None, Handshake, BatteryRead, Get, Reset, Auto }
@@ -55,7 +55,7 @@ public sealed class BridgeConfig
     /// Without the Zwift app's unlock the left puck stops sending presses about 50 s after it connects (it says nothing:
     /// they just stop). A RESET this many seconds after it (re)connects keeps it going: it is back in about 7 s. While
     /// buttons are pressed the RESET waits for a pause, at most 5 s more. With <see cref="LeftClickKeepAlive"/> = Auto
-    /// only while the puck is not known to be enabled by the Zwift app.
+    /// only while the puck is not known to be enabled (by the Zwift app or an unlock helper).
     /// </summary>
     public int LeftClickKeepAliveSeconds { get; set; } = 40;
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
@@ -242,7 +242,7 @@ public sealed class BridgeConfig
     /// reads do not change that (tried live). Reset: after <see cref="ClickKeepAliveSeconds"/> without presses the
     /// bridge sends RESET (0x18); the puck reboots, Windows reconnects it within about 3 s and it stays usable
     /// without a waking press. Costs a gap of about 5 s per minute of idling. Not while the left puck is connected and
-    /// enabled by the Zwift app (with <see cref="LeftClickKeepAlive"/> Auto or None): then the right one does not sleep.
+    /// enabled (with <see cref="LeftClickKeepAlive"/> Auto or None): then the right one does not sleep.
     /// </summary>
     public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.Reset;
     /// <summary>

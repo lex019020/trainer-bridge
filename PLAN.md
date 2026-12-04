@@ -615,7 +615,7 @@ tests on the laptop (2026-12-03) showed when it is not needed:
   none at all = unknown. Button frames after 55 s prove it enabled; a lock frame (firmware 1.2.0) proves it not.
 
 In the bridge: `LeftUnlockCheck` (Core, tested) gives the verdict per connection; `ClickClient` feeds it the challenges,
-button frames and lock frames and logs it ("click-left: enabled by the Zwift app (30 s after the handshake): no
+button frames and lock frames and logs it ("click-left: enabled (30 s after the handshake): no
 keep-alive RESET needed"). `LeftClickKeepAlive` = `Auto` (default; `ClickKeepAlive.Auto`): the left puck's RESET only
 while it is not known to be enabled (an unknown verdict waits until 30 s, then the RESET as before); `Reset` the old
 way, `None` never. The right puck rests (`IClickDevice.RestWhen`) while the left one is connected and enabled, and gets

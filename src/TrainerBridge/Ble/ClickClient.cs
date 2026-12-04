@@ -259,7 +259,7 @@ sealed class ClickClient : BleLink, IClickDevice
                         }
                         if (left && _keepAlive == ClickKeepAlive.Auto)
                         {
-                            // enabled by the Zwift app: it does not lock, and connected it does not sleep
+                            // enabled (the Zwift app or an unlock helper): it does not lock, and connected it does not sleep
                             if (unlock == ClickUnlock.Enabled) continue;
                             // the verdict comes within 30 s of the handshake: wait for it (a RESET would start anew)
                             if (unlock == ClickUnlock.Unknown && _unlock.Up(now) < LeftUnlockCheck.DecideAt) continue;
@@ -310,7 +310,7 @@ sealed class ClickClient : BleLink, IClickDevice
             string what = u switch
             {
                 ClickUnlock.Enabled when auto => ": no keep-alive RESET needed",
-                ClickUnlock.NotEnabled when auto => $": RESET {_keepAliveEvery.TotalSeconds:0} s after each connection (pairing it once in the Zwift app stops that for about a day)",
+                ClickUnlock.NotEnabled when auto => $": RESET {_keepAliveEvery.TotalSeconds:0} s after each connection (enabling it, ClickUnlockBy: the Zwift app or an unlock helper, stops that)",
                 _ => "",
             };
             Log.Info($"{_tag}: {LeftUnlockCheck.Describe(u)} ({up.TotalSeconds:0} s after the handshake){what}");
@@ -318,7 +318,7 @@ sealed class ClickClient : BleLink, IClickDevice
         else if (u == ClickUnlock.Unknown && up >= LeftUnlockCheck.DecideAt && !_undecidedLogged)
         {
             _undecidedLogged = true;
-            Log.Info($"{_tag}: no unlock challenge seen in {up.TotalSeconds:0} s: Zwift unlock not known{(_keepAlive == ClickKeepAlive.Auto ? ", keep-alive RESET as before" : "")}");
+            Log.Info($"{_tag}: no unlock challenge seen in {up.TotalSeconds:0} s: unlock not known{(_keepAlive == ClickKeepAlive.Auto ? ", keep-alive RESET as before" : "")}");
         }
         return u;
     }

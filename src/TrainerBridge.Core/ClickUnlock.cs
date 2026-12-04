@@ -94,9 +94,9 @@ public sealed class LeftUnlockCheck
     /// <summary>The verdict in words, for the log and the status.</summary>
     public static string Describe(ClickUnlock u) => u switch
     {
-        ClickUnlock.Enabled => "enabled by the Zwift app",
-        ClickUnlock.NotEnabled => "not enabled by the Zwift app",
-        _ => "Zwift unlock not known yet",
+        ClickUnlock.Enabled => "enabled",
+        ClickUnlock.NotEnabled => "not enabled",
+        _ => "unlock not known yet",
     };
 }
 

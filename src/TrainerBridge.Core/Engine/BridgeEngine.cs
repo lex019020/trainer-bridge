@@ -1475,7 +1475,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         string what = (_cfg.LeftClickKeepAlive, u) switch
         {
             (ClickKeepAlive.Auto, ClickUnlock.Enabled) => " (no RESET needed)",
-            (ClickKeepAlive.Auto, _) => $" (RESET {_cfg.LeftClickKeepAliveSeconds} s after each connection; pairing it once in the Zwift app stops that for about a day)",
+            (ClickKeepAlive.Auto, _) => $" (RESET {_cfg.LeftClickKeepAliveSeconds} s after each connection; enabling it, ClickUnlockBy: the Zwift app or an unlock helper, stops that)",
             (ClickKeepAlive.Reset, _) => " (RESET always: LeftClickKeepAlive Reset)",
             _ => " (no RESET: LeftClickKeepAlive None)",
         };

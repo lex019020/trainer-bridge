@@ -344,10 +344,10 @@ Then, with the bridge running, in the device connection window:
 - `OverlayCorner`: `BottomLeft` (default), `TopLeft`, `TopRight`, `BottomRight`; `ShowOverlay: false` — no window;
   `OverlayOnlyWithMyWhoosh: false` — always show the window.
 - `ClickKeepAlive`: `Reset` (default, a RESET `ClickKeepAliveSeconds` = 50 s after the Click connects, only while
-  MyWhoosh is connected, and not while the left Click is connected and enabled by the Zwift app) or `None` (the Click
+  MyWhoosh is connected, and not while the left Click is connected and enabled) or `None` (the Click
   falls asleep after 66 s). Frequent reboots drain the Click's battery faster.
 - `LeftClickAddress` — the left Click v2 (empty: none); `LeftClickKeepAlive`: `Auto` (default: a RESET only while the
-  puck is not enabled by the Zwift app), `Reset` (always, the old way) or `None` (never);
+  puck is not enabled), `Reset` (always, the old way) or `None` (never);
   `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after each connection, before it locks at about 50 s. Its
   ← → steer through `ClickObcButtons` / `ClickJunction` under the names `Left` and `Right` (built in: 0x18 / 0x19 and
   the tile on that side).
@@ -388,7 +388,7 @@ TrainerBridge.exe menu                  # which MyWhoosh screen the bridge recog
 TrainerBridge.exe press +|b|a|y|z [ms]  # press a Click button (to test menus and junctions)
 TrainerBridge.exe press up|down|left|right|minus [ms]   # a left Click button
 TrainerBridge.exe click-test 90 --left ADDR --frames    # the left Click's frames, presses and RESETs
-TrainerBridge.exe click-test 160 --left ADDR --keepalive auto   # is it enabled by the Zwift app (RESET only if not)
+TrainerBridge.exe click-test 160 --left ADDR --keepalive auto   # is the left Click enabled (RESET only if not)
 TrainerBridge.exe zwift                 # the Zwift app pairs the left Click now (ClickUnlockBy Zwift)
 TrainerBridge.exe click X Y / probe X Y # click a point in MyWhoosh / pixel color (mapping menus)
 TrainerBridge.exe log 50                # tail of the running bridge's log

@@ -74,7 +74,7 @@ static class Tests
     /// click-test N [--keepalive none|handshake|battery|get|reset|auto] [--every S] [--left ADDRESS] [--reset-on-lock]
     /// [--frames] [--send HEX,...]: log presses and connection events. --left: the left puck at that address (the bridge
     /// may keep running: it holds only the right one); auto: the left puck's RESET only while it is not known to be
-    /// enabled by the Zwift app (its verdict is logged in every mode); --reset-on-lock answers a lock frame with a RESET
+    /// enabled (its verdict is logged in every mode); --reset-on-lock answers a lock frame with a RESET
     /// at once; --frames logs every frame in words with the time since the puck connected.
     /// </summary>
     public static async Task<int> ClickTest(string[] a)
