@@ -24,19 +24,25 @@ public sealed class LaunchOffer(IAppLauncher app, int holdMs, TimeSpan? showFor 
     readonly object _gate = new();
     readonly TimeSpan _showFor = showFor ?? TimeSpan.FromSeconds(30);
     readonly TimeSpan _confirmFor = confirmFor ?? TimeSpan.FromSeconds(5);
-    DateTime _until;
+    DateTime _until, _yDownUtc;
     ClickButtons _owned;
     bool _wasConnected, _yDown;
     int _hold;
 
     public LaunchStage Stage { get; private set; }
     public event Action<LaunchStage>? Changed;
+    /// <summary>
+    /// Y held for the offer: started (when it went down; it fires after the hold time), fired (the question comes), or let
+    /// go too early. The hints fill the ring around the Y badge with it, as for every other held button.
+    /// </summary>
+    public event Action<HoldStage, DateTime>? Holding;
 
     /// <summary>Buttons went down: true when the offer took them (the bridge then does nothing else with them).</summary>
     public bool Pressed(ClickButtons pressed)
     {
         LaunchStage? changed = null;
         bool launch = false;
+        DateTime? held = null;
         lock (_gate)
         {
             switch (Stage)
@@ -47,7 +53,7 @@ public sealed class LaunchOffer(IAppLauncher app, int holdMs, TimeSpan? showFor 
                     break;
                 case LaunchStage.Offer:
                     _until = DateTime.UtcNow + _showFor;
-                    if (pressed.HasFlag(ClickButtons.Y)) StartHold();
+                    if (pressed.HasFlag(ClickButtons.Y)) held = StartHold();
                     break;
                 default:
                     launch = pressed == ClickButtons.A;               // A confirms, anything else cancels
@@ -58,6 +64,7 @@ public sealed class LaunchOffer(IAppLauncher app, int holdMs, TimeSpan? showFor 
             _owned |= pressed;
         }
         if (changed is { } c) Changed?.Invoke(c);
+        if (held is { } down) Holding?.Invoke(HoldStage.Started, down);
         if (launch)
         {
             Log.Info("launch offer: starting MyWhoosh");
@@ -70,13 +77,20 @@ public sealed class LaunchOffer(IAppLauncher app, int holdMs, TimeSpan? showFor 
     /// <summary>Buttons let go: returns those whose press the offer took (they are its, not the bridge's).</summary>
     public ClickButtons Released(ClickButtons released)
     {
+        ClickButtons mine;
+        DateTime? early = null;
         lock (_gate)
         {
-            if (released.HasFlag(ClickButtons.Y)) _yDown = false;
-            var mine = released & _owned;
+            if (released.HasFlag(ClickButtons.Y))
+            {
+                if (_yDown && Stage == LaunchStage.Offer) early = _yDownUtc;   // let go before it fired
+                _yDown = false;
+            }
+            mine = released & _owned;
             _owned &= ~released;
-            return mine;
         }
+        if (early is { } down) Holding?.Invoke(HoldStage.Released, down);
+        return mine;
     }
 
     /// <summary>A few times a second: the Click woke up (offer), the offer ran out, or MyWhoosh started.</summary>
@@ -96,17 +110,22 @@ public sealed class LaunchOffer(IAppLauncher app, int holdMs, TimeSpan? showFor 
         if (changed is { } c) Changed?.Invoke(c);
     }
 
-    void StartHold()
+    /// <summary>Y went down on the offer: the question comes once it has been held long enough. Returns when it went down.</summary>
+    DateTime StartHold()
     {
         _yDown = true;
+        var down = _yDownUtc = DateTime.UtcNow;
         int id = ++_hold;
         _ = Task.Delay(holdMs).ContinueWith(_ =>
         {
             LaunchStage? changed = null;
             lock (_gate)
                 if (id == _hold && _yDown && Stage == LaunchStage.Offer) changed = Set(LaunchStage.Confirm, _confirmFor);
-            if (changed is { } c) Changed?.Invoke(c);
+            if (changed is not { } c) return;
+            Holding?.Invoke(HoldStage.Fired, down);
+            Changed?.Invoke(c);
         });
+        return down;
     }
 
     LaunchStage Set(LaunchStage stage, TimeSpan showFor)

@@ -172,7 +172,12 @@ public sealed class BridgeEngine : IAsyncDisposable
             // connecting the right one in the same second)
             if (Zwift is not null) _click.ConnectWhen = () => Zwift is not { AwaitsLeft: true };
         }
-        if (cfg.LaunchOffer) Launch = new LaunchOffer(myWhoosh, cfg.MenuHoldMs);
+        if (cfg.LaunchOffer)
+        {
+            Launch = new LaunchOffer(myWhoosh, cfg.MenuHoldMs);
+            // the ring around the offer's Y badge fills while Y is held (2026-12-04: it did not move)
+            Launch.Holding += (stage, down) => RaiseHold("Y", stage, down, cfg.MenuHoldMs, "start MyWhoosh");
+        }
         _click.Pressed += OnClick;
         _click.Released += OnClickReleased;
         _trainer.ReadyChanged += r => Log.Info($"trainer {(r ? "connected" : "disconnected")}");
