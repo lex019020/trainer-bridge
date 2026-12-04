@@ -22,7 +22,7 @@ public class LaunchOfferTests
         Assert.Equal(LaunchStage.Offer, offer.Stage);
 
         Assert.True(offer.Pressed(ClickButtons.Y));            // hold Y...
-        SpinWait.SpinUntil(() => offer.Stage == LaunchStage.Confirm, 2000);
+        Assert.True(SpinWait.SpinUntil(() => offer.Stage == LaunchStage.Confirm, 10_000));
         Assert.Equal(LaunchStage.Confirm, offer.Stage);
         Assert.Equal(ClickButtons.Y, offer.Released(ClickButtons.Y)); // its release is the offer's too
         Assert.Equal(0, app.Launches);
@@ -47,7 +47,7 @@ public class LaunchOfferTests
         Assert.Equal(LaunchStage.Offer, offer.Stage);
 
         offer.Pressed(ClickButtons.Y);
-        SpinWait.SpinUntil(() => offer.Stage == LaunchStage.Confirm, 2000);
+        Assert.True(SpinWait.SpinUntil(() => offer.Stage == LaunchStage.Confirm, 10_000));
         offer.Released(ClickButtons.Y);
         offer.Pressed(ClickButtons.B);                         // not A: cancelled
         Assert.Equal(LaunchStage.None, offer.Stage);
@@ -70,8 +70,8 @@ public class LaunchOfferTests
         Assert.Equal([HoldStage.Started, HoldStage.Released], seen);
 
         offer.Pressed(ClickButtons.Y);                         // held: the ring fills and flashes, then the question
-        Assert.True(SpinWait.SpinUntil(() => offer.Stage == LaunchStage.Confirm, 2000));
-        Assert.True(SpinWait.SpinUntil(() => { lock (seen) return seen.Count == 4; }, 2000));
+        Assert.True(SpinWait.SpinUntil(() => offer.Stage == LaunchStage.Confirm, 10_000));
+        Assert.True(SpinWait.SpinUntil(() => { lock (seen) return seen.Count == 4; }, 10_000));
         offer.Released(ClickButtons.Y);                        // after it fired: nothing more
         Assert.Equal([HoldStage.Started, HoldStage.Released, HoldStage.Started, HoldStage.Fired], seen);
         Assert.Equal(2, downs.Count);                          // each hold by when it went down

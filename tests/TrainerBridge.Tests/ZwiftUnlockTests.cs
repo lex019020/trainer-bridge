@@ -76,13 +76,14 @@ public class ZwiftUnlockTests
         Assert.True(s.First.IsRunning);                 // the offer to start MyWhoosh does not come back meanwhile
         Assert.Equal(0, s.MyWhoosh.Launches);
         Assert.True(s.First.Launch());                  // a second start while busy does nothing
-        SpinWait.SpinUntil(() => s.Zwift.PressNow is not null, 2000);
+        // the step runs on the thread pool: on a busy CI runner 2 s were not always enough (2026-12-04)
+        Assert.True(SpinWait.SpinUntil(() => s.Zwift.PressNow is not null, 10_000), "the step did not start within 10 s");
         Assert.Equal([LaunchStage.Zwift], s.Stages);    // "wait": the game is still loading, no press yet
         s.Zwift.PressNow!();                            // the game looks for devices
         Assert.Equal([LaunchStage.Zwift, LaunchStage.ZwiftPress], s.Stages);
         s.Zwift.Result.SetResult(true);
         // the game has the Click: it is closed, and MyWhoosh starts while it is still quitting (out of sight)
-        Assert.True(SpinWait.SpinUntil(() => s.MyWhoosh.Launches == 1, 2000));
+        Assert.True(SpinWait.SpinUntil(() => s.MyWhoosh.Launches == 1, 10_000));
         Assert.Equal(1, s.Zwift.Closes);
         Assert.False(s.First.AwaitsLeft);
         Assert.True(s.First.Busy);                      // the left Click stays the Zwift app's until it has quit
