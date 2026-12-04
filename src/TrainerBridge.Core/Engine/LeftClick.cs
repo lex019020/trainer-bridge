@@ -48,6 +48,39 @@ public static class LeftClick
         _ => LeftAction.None,
     };
 
+    /// <summary>
+    /// How a letter of the right Click moves the frame in a menu (Y up, Z left, A right, B down). With the left Click in
+    /// use it does not: the left's arrows move the frame, and the letters only do their holds. Except while a held letter
+    /// asks first (<paramref name="confirming"/>: closing MyWhoosh, save and exit): then the letters answer it (A confirms,
+    /// the others cancel), with or without the left Click.
+    /// </summary>
+    public static Menus.MenuKey? RightLetterMove(ClickButtons letter, bool leftInUse, bool confirming = false) =>
+        leftInUse && !confirming ? null : letter switch
+    {
+        ClickButtons.Y => Menus.MenuKey.Up,
+        ClickButtons.Z => Menus.MenuKey.Left,
+        ClickButtons.A => Menus.MenuKey.Right,
+        ClickButtons.B => Menus.MenuKey.Down,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The menu key of a left button in a menu (null for the ride's actions). While a held letter asks first
+    /// (<paramref name="confirming"/>) every left button cancels: only the right Click's A confirms, as the hints say
+    /// (its → would be the same key as A otherwise).
+    /// </summary>
+    public static Menus.MenuKey? MenuKeyOf(LeftAction action, bool confirming = false) => action switch
+    {
+        LeftAction.MenuUp or LeftAction.MenuDown or LeftAction.MenuLeft or LeftAction.MenuRight or LeftAction.MenuBack when confirming
+            => Menus.MenuKey.Cancel,
+        LeftAction.MenuUp => Menus.MenuKey.Up,
+        LeftAction.MenuDown => Menus.MenuKey.Down,
+        LeftAction.MenuLeft => Menus.MenuKey.Left,
+        LeftAction.MenuRight => Menus.MenuKey.Right,
+        LeftAction.MenuBack => Menus.MenuKey.Back,
+        _ => null,
+    };
+
     /// <summary>The name a steering button has among the letter buttons (ClickJunction, ClickObcButtons keys).</summary>
     public static string? SteerName(LeftAction action) => action switch
     {

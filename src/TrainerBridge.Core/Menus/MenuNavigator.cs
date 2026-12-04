@@ -5,9 +5,10 @@ namespace TrainerBridge.Core.Menus;
 /// <summary>
 /// What a Click button does in a MyWhoosh menu: Y/Z/A/B move the frame up/left/right/down (the buttons sit in that
 /// diamond on the puck), "+" presses the selected item, holding "+" goes back, holding Y presses the main button.
-/// Next/Prev walk the items in order (control port, tests).
+/// Next/Prev walk the items in order (control port, tests). Cancel only answers "no" to a held button that asks first
+/// (the left Click's buttons while it waits: its → would otherwise confirm like A); with no question it does nothing.
 /// </summary>
-public enum MenuKey { Up, Down, Left, Right, Activate, Back, Main, HoldZ, HoldA, HoldB, Next, Prev }
+public enum MenuKey { Up, Down, Left, Right, Activate, Back, Main, HoldZ, HoldA, HoldB, Next, Prev, Cancel }
 
 /// <summary>Reads probe colours from the screen once per recognition pass (reference pixels, scaled to the real screen).</summary>
 public sealed class ProbeReader(IScreen screen)
@@ -155,12 +156,25 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     readonly Dictionary<string, int> _index = [];
     /// <summary>The selected item's name per screen: it keeps the frame when the items around it change (scrolling).</summary>
     readonly Dictionary<string, string> _selected = [];
-    MenuTarget? _pending;
+    volatile MenuTarget? _pending;
     string? _pendingScreen;
     DateTime _pendingUtc;
 
     /// <summary>A press of a <see cref="MenuTarget.Confirm"/> target waits this long for the second press.</summary>
     public static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// A held button asked first (<see cref="MenuTarget.ConfirmWith"/>: closing MyWhoosh, save and exit) and waits for
+    /// its answer. Read on a press without the lock (a screen capture may hold it): a reference and a time, read once.
+    /// </summary>
+    public bool AwaitsConfirm
+    {
+        get
+        {
+            var held = _pending;
+            return held is { ConfirmWith: not null } && DateTime.UtcNow - _pendingUtc <= ConfirmWindow;
+        }
+    }
 
     public MenuState? Last { get; private set; }
     DateTime _lastUtc;
@@ -444,6 +458,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             case MenuKey.Prev: return Tap(obc.Prev, "previous");
             case MenuKey.Activate: _via = "select"; return Tap(obc.Select, "select");
             case MenuKey.Back: return s.Screen.Back is { } back ? Click(s, back) : "no back here";
+            case MenuKey.Cancel: return "nothing asked here";
             default: return s.Screen.Main is { } main ? Click(s, main) : Tap(obc.Select, "select");
         }
 
@@ -533,12 +548,14 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 // a held button that asks first (closing MyWhoosh, save and exit): its other button confirms
                 if (shortcut.ConfirmWith is { } other)
                 {
-                    _pending = shortcut; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
+                    _pendingScreen = name; _pendingUtc = DateTime.UtcNow; _pending = shortcut;   // the time first: AwaitsConfirm reads them without the lock
                     string letter = other switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
                     return $"{shortcut.Name}: press {letter} to confirm";
                 }
                 if (shortcut.Command is { } cmd) { _command = cmd; _via = cmd; return $"command {cmd}"; }
                 return Click(s, shortcut);
+            case MenuKey.Cancel:
+                return "nothing asked here";   // (a question was answered above)
             default:
                 _pending = null;
                 // choosing a profile: the framed one (Y held opened the first profile while the frame was on the second,

@@ -65,6 +65,39 @@ public class ClickLeftTests
     }
 
     [Fact]
+    public void WithTheLeftClickInUseTheRightLettersDoNotMoveTheFrame()
+    {
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Up, LeftClick.RightLetterMove(ClickButtons.Y, leftInUse: false));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Left, LeftClick.RightLetterMove(ClickButtons.Z, leftInUse: false));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Right, LeftClick.RightLetterMove(ClickButtons.A, leftInUse: false));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Down, LeftClick.RightLetterMove(ClickButtons.B, leftInUse: false));
+        // the left's arrows move it then; the letters keep only their holds
+        foreach (var letter in new[] { ClickButtons.Y, ClickButtons.Z, ClickButtons.A, ClickButtons.B })
+            Assert.Null(LeftClick.RightLetterMove(letter, leftInUse: true));
+        // "+" is no move either way: it presses the item
+        Assert.Null(LeftClick.RightLetterMove(ClickButtons.Plus, leftInUse: false));
+        // Z held asked "close MyWhoosh?": A answers it even with the left Click in use (2026-12-04: it did nothing)
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Right, LeftClick.RightLetterMove(ClickButtons.A, leftInUse: true, confirming: true));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Left, LeftClick.RightLetterMove(ClickButtons.Z, leftInUse: true, confirming: true));
+    }
+
+    [Fact]
+    public void TheLeftButtonsMoveTheFrameButOnlyCancelAQuestion()
+    {
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Up, LeftClick.MenuKeyOf(LeftAction.MenuUp));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Down, LeftClick.MenuKeyOf(LeftAction.MenuDown));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Left, LeftClick.MenuKeyOf(LeftAction.MenuLeft));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Right, LeftClick.MenuKeyOf(LeftAction.MenuRight));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Back, LeftClick.MenuKeyOf(LeftAction.MenuBack));
+        // its → is the same key as the right's A: while "close MyWhoosh?" waits it must not confirm
+        foreach (var a in new[] { LeftAction.MenuUp, LeftAction.MenuDown, LeftAction.MenuLeft, LeftAction.MenuRight, LeftAction.MenuBack })
+            Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Cancel, LeftClick.MenuKeyOf(a, confirming: true));
+        // the ride's actions are no menu keys
+        Assert.Null(LeftClick.MenuKeyOf(LeftAction.SteerRight, confirming: true));
+        Assert.Null(LeftClick.MenuKeyOf(LeftAction.GearDown));
+    }
+
+    [Fact]
     public void InARideLeftAndRightSteerMinusShiftsDownUpAndDownAreFree()
     {
         Assert.Equal(LeftAction.SteerLeft, LeftClick.For(ClickButtons.Left, inMenu: false));
