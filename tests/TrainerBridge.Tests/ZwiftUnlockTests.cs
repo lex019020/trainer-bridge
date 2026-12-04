@@ -30,6 +30,10 @@ public class ZwiftUnlockTests
         public bool IsRunning => Running;
         public DateTime? LastPairedUtc(string address) => Logged;
         public Task<bool> PairAsync(string address, Action pressNow, CancellationToken ct) { Pairs++; PressNow = pressNow; return Result.Task; }
+        /// <summary>The game quits when this ends (its window went at once).</summary>
+        public TaskCompletionSource Quit = new();
+        public int Closes;
+        public Task CloseAsync() { Closes++; return Quit.Task; }
     }
 
     static readonly TimeSpan Every = TimeSpan.FromHours(20);
@@ -68,6 +72,7 @@ public class ZwiftUnlockTests
         Assert.True(s.First.Due(DateTime.UtcNow));
         Assert.True(s.First.Launch());
         Assert.True(s.First.Busy);
+        Assert.True(s.First.AwaitsLeft);                // the right Click is not connected meanwhile either
         Assert.True(s.First.IsRunning);                 // the offer to start MyWhoosh does not come back meanwhile
         Assert.Equal(0, s.MyWhoosh.Launches);
         Assert.True(s.First.Launch());                  // a second start while busy does nothing
@@ -76,12 +81,19 @@ public class ZwiftUnlockTests
         s.Zwift.PressNow!();                            // the game looks for devices
         Assert.Equal([LaunchStage.Zwift, LaunchStage.ZwiftPress], s.Stages);
         s.Zwift.Result.SetResult(true);
+        // the game has the Click: it is closed, and MyWhoosh starts while it is still quitting (out of sight)
+        Assert.True(SpinWait.SpinUntil(() => s.MyWhoosh.Launches == 1, 2000));
+        Assert.Equal(1, s.Zwift.Closes);
+        Assert.False(s.First.AwaitsLeft);
+        Assert.True(s.First.Busy);                      // the left Click stays the Zwift app's until it has quit
+        Assert.Equal([LaunchStage.Zwift, LaunchStage.ZwiftPress, LaunchStage.ZwiftDone], s.Stages);
+        s.Zwift.Quit.SetResult();
         await s.First.Running!;
         Assert.Equal(1, s.Zwift.Pairs);
         Assert.False(s.First.Busy);
         Assert.Equal(1, s.MyWhoosh.Launches);
         Assert.True(DateTime.UtcNow - s.Own < TimeSpan.FromSeconds(5));
-        Assert.Equal([LaunchStage.Zwift, LaunchStage.ZwiftPress, LaunchStage.None], s.Stages);
+        Assert.Equal([LaunchStage.Zwift, LaunchStage.ZwiftPress, LaunchStage.ZwiftDone, LaunchStage.None], s.Stages);
         Assert.False(s.First.Due(DateTime.UtcNow));     // and not again today
         Assert.True(s.First.Due(DateTime.UtcNow + Every));
     }
@@ -92,8 +104,11 @@ public class ZwiftUnlockTests
         var s = new Setup();
         s.First.Launch();
         s.Zwift.Result.SetResult(false);
+        s.Zwift.Quit.SetResult();
         await s.First.Running!;
         Assert.Equal(1, s.MyWhoosh.Launches);
+        Assert.Equal(1, s.Zwift.Closes);                // closed either way
+        Assert.DoesNotContain(LaunchStage.ZwiftDone, s.Stages);
         Assert.Equal(default, s.Own);
         Assert.True(s.First.Due(DateTime.UtcNow));
     }
@@ -133,6 +148,7 @@ public class ZwiftUnlockTests
         s.MyWhoosh.Running = false;
         Assert.StartsWith("the Zwift app is starting", s.First.PairNow());
         s.Zwift.Result.SetResult(true);
+        s.Zwift.Quit.SetResult();
         await s.First.Running!;
         Assert.Equal(0, s.MyWhoosh.Launches);
         Assert.Contains("paired in the Zwift app", s.First.Describe(DateTime.UtcNow));
@@ -183,6 +199,42 @@ public class ZwiftUnlockTests
         Assert.Equal("ZSF_DROPIN_SCREEN", ZwiftLog.LastState(Log1, At(15, 16, 0), utc));
         Assert.Equal("ZSF_DROPIN_SCREEN", ZwiftLog.LastState(Log1, At(15, 20, 3), utc));   // the log's whole seconds
         Assert.Null(ZwiftLog.LastState(Log1, At(15, 20, 5), utc));
+    }
+
+    [Fact]
+    public void TheGamesLogIsReadAsItGrows()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tb-logtail-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "Log.txt");
+        try
+        {
+            var tail = new LogTail(path);
+            Assert.False(tail.Read());                                  // not there yet
+            void Append(string text)
+            {
+                using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                var b = System.Text.Encoding.UTF8.GetBytes(text);
+                fs.Write(b);
+            }
+            Append("\uFEFF[15:15:15] Log Time: 15:15:15 2026-12-03\r\n[15:16:31] INFO LEVEL: [GameState] ZSF_POST_LOGIN_INIT -> ZSF_DROPIN_SCREEN\r\n[15:18:2");
+            Assert.True(tail.Read());
+            Assert.Equal(2, tail.Lines.Count);                          // the line being written waits
+            Assert.StartsWith("[15:15:15] Log Time", tail.Lines[0]);    // no mark, no \r
+            Assert.Equal("ZSF_DROPIN_SCREEN", ZwiftLog.LastState(tail.Lines));
+            Assert.False(tail.Read());                                  // nothing new
+            Append("9] INFO LEVEL: [ZwiftProtocol] Comms established with Zwift Click 1234.\r\n");
+            Assert.True(tail.Read());
+            Assert.Equal(new DateTime(2026, 12, 3, 15, 18, 29, DateTimeKind.Utc), ZwiftLog.LastConnected(tail.Lines, "1234", TimeZoneInfo.Utc));
+            // the next run: the game moves the file aside and begins a new one
+            File.Move(path, Path.Combine(dir, "Log (old 1).txt"));
+            Append("[16:00:00] Log Time: 16:00:00 2026-12-03\n[16:00:05] INFO LEVEL: [GameState] ZSF_TOKEN_LOGIN -> ZSF_EULA\n");
+            Assert.True(tail.Read());
+            Assert.Equal(2, tail.Lines.Count);
+            Assert.Null(ZwiftLog.LastConnected(tail.Lines, "1234", TimeZoneInfo.Utc));
+            Assert.Equal("ZSF_EULA", ZwiftLog.LastState(tail.Lines));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
     }
 
     [Fact]

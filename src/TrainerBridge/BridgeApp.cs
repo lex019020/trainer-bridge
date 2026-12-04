@@ -170,7 +170,12 @@ sealed class TrayContext : ApplicationContext
         engine.Menus.MyWhooshClosing += () => _ui.Post(_ => StartClosing(), null);
         // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
         if (engine.Launch is { } launch) launch.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
-        if (engine.Zwift is { } zwift) zwift.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
+        // (the press now also with a sound: the rider may not be looking at the screen just then)
+        if (engine.Zwift is { } zwift) zwift.Changed += stage => _ui.Post(_ =>
+        {
+            _hints?.ShowLaunch(stage);
+            if (stage == LaunchStage.ZwiftPress) System.Media.SystemSounds.Exclamation.Play();
+        }, null);
         // a button held for an action: the ring around its badge fills (the ERG / SIM switch in the gear window)
         engine.Hold += h => _ui.Post(_ =>
         {

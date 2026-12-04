@@ -168,6 +168,9 @@ public sealed class BridgeEngine : IAsyncDisposable
                 myWhoosh = Zwift = new ZwiftFirst(platform.MyWhoosh, zwift, cfg.LeftClickAddress, TimeSpan.FromHours(cfg.ZwiftUnlockHours),
                     () => _leftZwiftUtc, () => _leftNotEnabledUtc, t => { _leftZwiftUtc = t; SaveState(); });
             else Log.Warn("ClickUnlockBy Zwift: the Zwift app cannot be started on this computer");
+            // the right one too, until the Zwift app has connected the left (it took 13 s instead of 1 with the bridge
+            // connecting the right one in the same second)
+            if (Zwift is not null) _click.ConnectWhen = () => Zwift is not { AwaitsLeft: true };
         }
         if (cfg.LaunchOffer) Launch = new LaunchOffer(myWhoosh, cfg.MenuHoldMs);
         _click.Pressed += OnClick;
@@ -1497,7 +1500,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
             sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}" +
-                (_click.RestWhen() ? ", no RESET while the left Click is connected and enabled" : ""));
+                (_click.RestWhen() ? ", no RESET while the left Click is connected and enabled" : "") +
+                (_click.ConnectWhen() ? "" : ", let go until the Zwift app has the left Click"));
             if (_left is not null)
                 sb.AppendLine($"left click: set up {_left.IsReady}, connected {_left.IsConnected}, RESETs {_left.ResetsRecovered}/{_left.ResetsSent}, battery {_left.BatteryPercent?.ToString() ?? "?"} %" +
                     (_left.IsConnected ? $", {LeftUnlockText()}" : "") +

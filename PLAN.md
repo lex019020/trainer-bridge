@@ -651,21 +651,31 @@ pucks get `UnlockHelper = null` unless it is `Helper`.
 pairing (the bridge's own, `BridgeState.LeftZwiftUtc`, or the user's, from the Zwift logs: `ZwiftLog.LastConnected`,
 the date from the "Log Time" line) is `ZwiftUnlockHours` (20) old, or when the bridge has seen the left Click not
 enabled since (`BridgeState.LeftNotEnabledUtc`, noted from `IClickDevice.Unlock`). Then, in the background, with the
-legend near the top of the screen and the left puck let go (`ConnectWhen` false while `Busy`):
+legend near the top of the screen and the left puck let go (`ConnectWhen` false while `Busy`), the right one too
+until the Zwift app has the left (`ZwiftFirst.AwaitsLeft`: on 2026-12-04 the bridge connected the right Click in the
+second Zwift began connecting the left, and Zwift took 13 s for it, against 1 s in T6):
 1. `IZwiftApp.PairAsync` (Windows `WinZwift`) starts the launcher.
 2. It presses LET'S GO (UPDATE LATER first if it offers one), found by `ITextReader.Lines` + `TextFind.Phrase`, until
    `ZwiftApp` runs (2 min). The legend says "Zwift is starting: wait" (`LaunchStage.Zwift`).
-3. Once `Log.txt` shows the pairing or home screen (`ZwiftLog.LooksForDevices`), it calls `pressNow` and the legend
-   says "press it now" (`LaunchStage.ZwiftPress`). Only screens logged after the step began count: the file can still
-   be the last run's. With no such screen it asks anyway after 90 s. On 2026-12-04 the legend asked for the press at
-   once, a minute before Zwift could take it.
-4. It waits for "Comms established with Zwift Click XXXX" in `Log.txt` (3 min), 8 s more, then WM_CLOSE (ended after
-   30 s).
+3. Once `Log.txt` shows the pairing or home screen (`ZwiftLog.LooksForDevices`), it calls `pressNow`: "Press the left
+   Click now" with the left pad's arrows, big, in the middle of the screen, on a pulsing orange panel
+   (`HintForm.SetAlert`), and a sound (`LaunchStage.ZwiftPress`). Only screens logged after the step began count: the
+   file can still be the last run's. With no such screen it asks anyway after 90 s. On 2026-12-04 the legend asked for
+   the press at once, a minute before Zwift could take it (fixed); the dark legend of the first version got the press
+   6 s late.
+4. It waits for "Comms established with Zwift Click XXXX" in `Log.txt` (3 min; `LogTail` reads only what was added,
+   twice a second), 3 s more (8 s until 2026-12-04: the battery and input requests come in the same second as that
+   line, so the puck is enabled by then), and returns (`LaunchStage.ZwiftDone`: "The left Click is enabled: Zwift
+   closes").
+5. `IZwiftApp.CloseAsync`: WM_CLOSE and the window hidden at once; Zwift takes about 8 s more to quit (it signs out
+   and unpairs the puck from Windows), ended after 30 s. MyWhoosh starts at the WM_CLOSE; `Busy` (the left puck
+   Zwift's) lasts until Zwift has quit.
 
 
 MyWhoosh starts either way. Not due, no launcher or Zwift running already: MyWhoosh at once. The control command
 `zwift` (`TrainerBridge.exe zwift`) runs the step now without MyWhoosh; `status` says when Zwift last paired the Click.
-Whether it worked shows on the next connection (`LeftUnlockCheck`). Not tried live yet.
+Whether it worked shows on the next connection (`LeftUnlockCheck`). Tried live on 2026-12-04: the offer, the step and
+MyWhoosh after it (18:11), and `zwift` with the press asked for on the home screen (22:38).
 
 The settings window (and the setup) shows, while a left Click is set up, a warning under the Clicks ("has to be
 enabled once a day…") and the choice "Enable the left Click", with what each way needs (`ClickUnlockChoice`): the Zwift

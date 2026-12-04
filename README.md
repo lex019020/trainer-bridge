@@ -289,8 +289,11 @@ gears will work, but the load may differ from the calculated one; you can adjust
       Zwift app first (through its launcher, signed in already; LET'S GO is found by its words), waits until Zwift has
       connected the left Click, closes Zwift and starts MyWhoosh, all in
       a minute or two. The top of the screen says "Zwift is starting: wait" while Zwift loads. Once Zwift is on its
-      pairing or home screen and looks for devices, it says "press it now": that is the moment to press the left
-      Click. `TrainerBridge.exe zwift` does the same at once, without MyWhoosh.
+      pairing or home screen and looks for devices, a big orange panel in the middle of the screen says "Press the left
+      Click now" (with a sound): that is the moment to press it. A few seconds after Zwift has connected it, Zwift's
+      window goes and MyWhoosh starts (Zwift finishes quitting out of sight). Until then the bridge leaves the right
+      Click alone too, so that Zwift gets the left one quickly. `TrainerBridge.exe zwift` does the same at once, without
+      MyWhoosh.
     - **An unlock helper** (`ClickUnlockBy: Helper`, the default): a small program that enables the Click without the
       Zwift app. It does not come with Trainer Bridge: ask the developer for it, lex019020@proton.me.
 

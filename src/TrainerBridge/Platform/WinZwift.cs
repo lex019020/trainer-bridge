@@ -9,20 +9,29 @@ namespace TrainerBridge.Platform;
 /// The Zwift app on Windows, driven through its launcher, its log and its window only (no fixed pixels: its look changes
 /// between versions). The launcher (signed in already) shows LET'S GO, found by its words (OCR) and clicked; the game
 /// logs to <c>%LOCALAPPDATA%\Zwift\Logs\Log.txt</c> (<see cref="ZwiftLog"/>), so the bridge sees when it has connected
-/// the left Click; a WM_CLOSE closes it (on its home and pairing screens it asks nothing). The launcher hands the game
+/// the left Click; a WM_CLOSE closes it (on its home and pairing screens it asks nothing), its window hidden at once
+/// (quitting takes it about 8 s more: it signs out and lets the puck go). The launcher hands the game
 /// the user's sign-in on its command line: the bridge never starts the game itself and never reads that.
 /// </summary>
 sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, string launcher) : IZwiftApp
 {
     const string Game = "ZwiftApp";
-    static readonly TimeSpan StartFor = TimeSpan.FromMinutes(2), PairFor = TimeSpan.FromMinutes(3),
-        Settle = TimeSpan.FromSeconds(8), CloseFor = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan StartFor = TimeSpan.FromMinutes(2), PairFor = TimeSpan.FromMinutes(3), CloseFor = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// After "Comms established" (the game has enabled the puck by then: its battery and input requests follow in the same
+    /// second), a moment for the rest of that exchange before the game is closed. Was 8 s until 2026-12-04.
+    /// </summary>
+    static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
+    /// <summary>How often the game's log is looked at while the bridge waits for it (only what was added is read).</summary>
+    static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(500);
     /// <summary>No screen in the log that looks for devices by then (another version names them otherwise): ask for the press anyway.</summary>
     static readonly TimeSpan PressAnywayAfter = TimeSpan.FromSeconds(90);
     /// <summary>The largest picture the OCR is given at once (Windows.Media.Ocr has a limit; larger screens go in tiles).</summary>
     const int OcrTile = 2600;
 
     readonly Dictionary<string, (DateTime Written, long Length, DateTime? Paired)> _logs = [];
+    /// <summary>PairAsync got the game going (else CloseAsync closes the launcher's window, if it shows).</summary>
+    volatile bool _started;
 
     string Launcher => LauncherPath(launcher);
 
@@ -65,16 +74,12 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
     {
         var suffix = ZwiftLog.Suffix(address);
         var since = DateTime.UtcNow;
-        bool started = false;
-        try
-        {
-            started = await StartAsync(ct);
-            if (!started) { Log.Warn($"zwift: the game did not start in {StartFor.TotalMinutes:0} min"); return false; }
-            if (!await WaitConnectedAsync(suffix, since, pressNow, ct)) return false;
-            await Task.Delay(Settle, ct);     // the puck and the game finish their exchange
-            return true;
-        }
-        finally { await CloseAsync(started); }
+        _started = false;
+        _started = await StartAsync(ct);
+        if (!_started) { Log.Warn($"zwift: the game did not start in {StartFor.TotalMinutes:0} min"); return false; }
+        if (!await WaitConnectedAsync(suffix, since, pressNow, ct)) return false;
+        await Task.Delay(Settle, ct);     // the puck and the game finish their exchange
+        return true;
     }
 
     /// <summary>Starts the launcher and presses LET'S GO (UPDATE LATER first if it offers an update) until the game runs.</summary>
@@ -102,16 +107,22 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
     /// </summary>
     async Task<bool> WaitConnectedAsync(string suffix, DateTime sinceUtc, Action pressNow, CancellationToken ct)
     {
-        var path = Path.Combine(LogDir, "Log.txt");
+        var log = new LogTail(Path.Combine(LogDir, "Log.txt"));
         var runs = DateTime.UtcNow;
         var until = runs + PairFor;
+        var checkedRunning = runs;
         string? state = null;
         bool asked = false;
         while (DateTime.UtcNow < until)
         {
-            await Task.Delay(2000, ct);
-            if (!IsRunning) { Log.Warn("zwift: the game closed by itself"); return false; }
-            var lines = ReadShared(path);
+            await Task.Delay(LookEvery, ct);
+            if (DateTime.UtcNow - checkedRunning >= TimeSpan.FromSeconds(2))   // (looking for the process takes a few ms)
+            {
+                checkedRunning = DateTime.UtcNow;
+                if (!IsRunning) { Log.Warn("zwift: the game closed by itself"); return false; }
+            }
+            if (!log.Read() && asked) continue;   // nothing new (before the press: the 90 s may have passed)
+            var lines = log.Lines;
             if (ZwiftLog.LastState(lines, sinceUtc) is { } now && now != state) Log.Info($"zwift: game screen {state = now}");
             if (!asked && (ZwiftLog.LooksForDevices(state) || DateTime.UtcNow - runs >= PressAnywayAfter))
             {
@@ -130,16 +141,16 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
         return false;
     }
 
-    /// <summary>Closes the game (WM_CLOSE; ended after 30 s), or the launcher's window when the game never ran.</summary>
-    async Task CloseAsync(bool started)
+    /// <summary>Closes the game (WM_CLOSE, its window hidden at once; ended after 30 s), or the launcher's window when the game never ran.</summary>
+    public async Task CloseAsync()
     {
         if (!IsRunning)
         {
-            if (!started) PostClose("ZwiftLauncher");     // its window stays in the tray; nothing in front of MyWhoosh
+            if (!_started) PostClose("ZwiftLauncher");     // its window stays in the tray; nothing in front of MyWhoosh
             return;
         }
         Log.Info("zwift: closing the game");
-        PostClose(Game);
+        PostClose(Game, hide: true);
         var until = DateTime.UtcNow + CloseFor;
         while (DateTime.UtcNow < until && IsRunning) await Task.Delay(1000);
         if (!IsRunning) { Log.Info("zwift: the game closed"); return; }
@@ -184,8 +195,11 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
         return lines;
     }
 
-    /// <summary>WM_CLOSE to the visible top-level windows of a process (what the window's X does).</summary>
-    static void PostClose(string processName)
+    /// <summary>
+    /// WM_CLOSE to the visible top-level windows of a process (what the window's X does); <paramref name="hide"/>: and
+    /// hides them, so that nothing of it stays in front while it quits.
+    /// </summary>
+    static void PostClose(string processName, bool hide = false)
     {
         var ids = new HashSet<uint>();
         foreach (var p in Process.GetProcessesByName(processName)) { ids.Add((uint)p.Id); p.Dispose(); }
@@ -193,15 +207,21 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
         EnumWindows((hwnd, _) =>
         {
             GetWindowThreadProcessId(hwnd, out var pid);
-            if (ids.Contains(pid) && IsWindowVisible(hwnd)) PostMessage(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
+            if (ids.Contains(pid) && IsWindowVisible(hwnd))
+            {
+                PostMessage(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
+                if (hide) ShowWindowAsync(hwnd, SwHide);    // (queued after the WM_CLOSE: never waits on the game)
+            }
             return true;
         }, IntPtr.Zero);
     }
 
     const uint WmClose = 0x0010;
+    const int SwHide = 0;
     delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int cmd);
 }

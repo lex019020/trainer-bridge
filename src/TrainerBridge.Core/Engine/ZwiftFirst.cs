@@ -6,22 +6,31 @@ namespace TrainerBridge.Core;
 /// <see cref="ClickUnlockMethod.Zwift"/>: MyWhoosh started from the Click's offer goes through here. When the Zwift
 /// app's last pairing of the left Click is old (<see cref="BridgeConfig.ZwiftUnlockHours"/>), or the bridge has seen
 /// the left Click not enabled since, the Zwift app is started first: it pairs the Click (a press wakes it), which
-/// enables it for about a day, and is closed again; then MyWhoosh starts. Meanwhile <see cref="IsRunning"/> is true (the
-/// offer does not come back) and the bridge leaves the left Click alone (<see cref="Busy"/>): one app at a time.
+/// enables it for about a day, and is closed again; MyWhoosh starts as soon as it is closed (it takes the Zwift app about
+/// 8 s more to quit, out of sight). Meanwhile <see cref="IsRunning"/> is true (the offer does not come back) and the bridge
+/// leaves the left Click alone (<see cref="Busy"/>): one app at a time; until the Zwift app has it, the right Click too
+/// (<see cref="AwaitsLeft"/>).
 /// Whether it worked shows on the next connection (<see cref="LeftUnlockCheck"/>); if not, the RESET keep-alive goes on.
 /// </summary>
 public sealed class ZwiftFirst(IAppLauncher myWhoosh, IZwiftApp zwift, string leftAddress, TimeSpan every,
     Func<DateTime> pairedUtc, Func<DateTime> notEnabledUtc, Action<DateTime> paired) : IAppLauncher
 {
     readonly object _gate = new();
-    volatile bool _busy;
+    volatile bool _busy, _awaitsLeft;
     bool _warned;
 
     /// <summary>The Zwift app is being started, pairs the left Click, or is being closed.</summary>
     public bool Busy => _busy;
     /// <summary>
+    /// The Zwift app is started or waits for the left Click: the bridge does not connect the right one meanwhile (2026-12-04:
+    /// the bridge connected the right Click in the second the app began connecting the left, and the app took 13 s instead
+    /// of 1 s for it).
+    /// </summary>
+    public bool AwaitsLeft => _awaitsLeft;
+    /// <summary>
     /// The Zwift step began (<see cref="LaunchStage.Zwift"/>), the app looks for devices so the left Click is to be
-    /// pressed now (<see cref="LaunchStage.ZwiftPress"/>), or the step ended (<see cref="LaunchStage.None"/>).
+    /// pressed now (<see cref="LaunchStage.ZwiftPress"/>), the app has it and is closing (<see cref="LaunchStage.ZwiftDone"/>),
+    /// or the step ended (<see cref="LaunchStage.None"/>).
     /// </summary>
     public event Action<LaunchStage>? Changed;
     /// <summary>The running Zwift step (tests wait on it).</summary>
@@ -91,7 +100,7 @@ public sealed class ZwiftFirst(IAppLauncher myWhoosh, IZwiftApp zwift, string le
         lock (_gate)
         {
             if (_busy) return;
-            _busy = true;
+            _busy = _awaitsLeft = true;
         }
         var last = LastPairedUtc();
         Log.Info($"zwift: starting the Zwift app to enable the left Click ({(last == DateTime.MinValue ? "never paired" : $"last paired {Hours(DateTime.UtcNow - last)} ago")})");
@@ -101,15 +110,25 @@ public sealed class ZwiftFirst(IAppLauncher myWhoosh, IZwiftApp zwift, string le
             bool ok = false;
             try { ok = await zwift.PairAsync(leftAddress, () => Changed?.Invoke(LaunchStage.ZwiftPress), CancellationToken.None); }
             catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
+            _awaitsLeft = false;
             if (ok) paired(DateTime.UtcNow);
             Log.Info(ok ? "zwift: the Zwift app paired the left Click"
                 : "zwift: the Zwift app did not pair the left Click (the RESET keep-alive goes on as needed)");
+            if (ok) Changed?.Invoke(LaunchStage.ZwiftDone);
+            Task closing = Task.CompletedTask;
+            try { closing = zwift.CloseAsync(); }
+            catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
+            if (thenMyWhoosh)
+            {
+                // its window is gone already: MyWhoosh need not wait for it to finish quitting
+                Log.Info("launch offer: starting MyWhoosh");
+                try { if (!myWhoosh.Launch()) Log.Warn("launch offer: MyWhoosh did not start"); }
+                catch (Exception ex) { Log.Warn($"launch offer: {ex.Message}"); }
+            }
+            try { await closing; }
+            catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
             _busy = false;
             Changed?.Invoke(LaunchStage.None);
-            if (!thenMyWhoosh) return;
-            Log.Info("launch offer: starting MyWhoosh");
-            try { if (!myWhoosh.Launch()) Log.Warn("launch offer: MyWhoosh did not start"); }
-            catch (Exception ex) { Log.Warn($"launch offer: {ex.Message}"); }
         });
     }
 
