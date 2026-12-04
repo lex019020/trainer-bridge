@@ -60,7 +60,8 @@ public sealed class SetupForm : Form
     /// <summary>The left Click has to be enabled: the warning and the choice how, shown while a left Click is set up.</summary>
     readonly InfoBar _leftWarn;
     readonly SettingsGroup _unlockGroup;
-    readonly Label _unlockText;
+    /// <summary>What the chosen way means; the developer's address in it is a link that copies it.</summary>
+    readonly LinkLabel _unlockText;
     readonly ToggleSwitch _readRider, _autoConnect, _launchOffer;
 
     // 4: gears
@@ -241,7 +242,20 @@ public sealed class SetupForm : Form
         _unlock.SelectedIndex = Math.Max(0, Array.IndexOf(ClickUnlockChoice.Order, cfg.ClickUnlockBy));
         _unlockGroup = new SettingsGroup { Margin = new Padding(0, 0, 0, 8), Visible = false };
         var unlockRow = _unlockGroup.AddRow("Enable the left Click", "", _unlock);
-        _unlockText = unlockRow.Description!;
+        var plain = unlockRow.Description!;
+        _unlockText = new LinkLabel
+        {
+            AutoSize = true, BackColor = Color.Transparent, Font = plain.Font, ForeColor = plain.ForeColor, Margin = plain.Margin,
+            UseMnemonic = false, LinkColor = Fluent.Accent, ActiveLinkColor = Fluent.AccentPressed, VisitedLinkColor = Fluent.Accent,
+            LinkBehavior = LinkBehavior.HoverUnderline,
+        };
+        var holder = plain.Parent!;
+        int at = holder.Controls.GetChildIndex(plain);
+        holder.Controls.Remove(plain);
+        plain.Dispose();
+        holder.Controls.Add(_unlockText);
+        holder.Controls.SetChildIndex(_unlockText, at);
+        _unlockText.LinkClicked += (_, _) => CopyContact();
         _wrapped.Add((_unlockText, 330));
         p2.Controls.Add(_unlockGroup);
         _unlock.SelectedIndexChanged += (_, _) => { ExplainUnlock(); Wrap(); };
@@ -633,8 +647,11 @@ public sealed class SetupForm : Form
         Wrap();
     }
 
-    /// <summary>What the chosen way to enable the left Click means, and whether its helper or the Zwift app is there.</summary>
-    void ExplainUnlock()
+    /// <summary>
+    /// What the chosen way to enable the left Click means, and whether its helper or the Zwift app is there; the
+    /// developer's address is a link (a click copies it).
+    /// </summary>
+    void ExplainUnlock(bool copied = false)
     {
         var m = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)];
         string there = m switch
@@ -643,7 +660,31 @@ public sealed class SetupForm : Form
             ClickUnlockMethod.Helper => ClickClient.FindHelper(_cfg.ClickUnlockHelper) is { } h ? $" Found: {Path.GetFileName(h)}." : " None found yet.",
             _ => "",
         };
-        _unlockText.Text = ClickUnlockChoice.Explain(m) + there;
+        var text = ClickUnlockChoice.Explain(m) + (copied ? " The address is copied." : there);
+        _unlockText.Text = text;
+        _unlockText.Links.Clear();
+        int at = text.IndexOf(ClickUnlockChoice.HelperContact, StringComparison.Ordinal);
+        if (at >= 0) _unlockText.Links.Add(at, ClickUnlockChoice.HelperContact.Length);
+        _tips.SetToolTip(_unlockText, at >= 0 ? "Click the address to copy it" : null);
+    }
+
+    /// <summary>The developer's address to the clipboard; the line says so for a moment.</summary>
+    void CopyContact()
+    {
+        try { Clipboard.SetText(ClickUnlockChoice.HelperContact); }
+        catch (Exception ex) { Log.Warn($"setup: copy: {ex.Message}"); return; }
+        ExplainUnlock(copied: true);
+        Wrap();
+        var back = new System.Windows.Forms.Timer { Interval = 2500 };
+        back.Tick += (_, _) =>
+        {
+            back.Stop();
+            back.Dispose();
+            if (IsDisposed) return;
+            ExplainUnlock();
+            Wrap();
+        };
+        back.Start();
     }
 
     static string Friendly(SeenDevice d) => d.Kind switch
