@@ -610,9 +610,17 @@ tests on the laptop (2026-12-03) showed when it is not needed:
 - Telling enabled from not, on this puck (firmware 1.0.1, which never sends the lock frame): not enabled, it sends the
   unlock challenge at about +3.5 s and again about 16 s later (all five sessions of 2026-11-29); enabled, the first
   one only, no repeat within 70–160 s (four sessions of 2026-12-03). The first one can be missed while the link is set
-  up (one session logged only the +17.8 s one), so the verdict goes by timing: a challenge 12 s or more after the
-  handshake (or a second one) = not enabled; an early one and nothing more by 30 s = enabled (before the 40 s RESET);
-  none at all = unknown. Button frames after 55 s prove it enabled; a lock frame (firmware 1.2.0) proves it not.
+  up (one session logged only the +17.8 s one), so the verdict goes by timing: a challenge 12–30 s after the
+  handshake (or a second one by 30 s) = not enabled; an early one and nothing more by 30 s = enabled (before the 40 s
+  RESET); none at all = unknown. Button frames after 55 s prove it enabled, whatever came before; a lock frame
+  (firmware 1.2.0) proves it not.
+- A challenge after 30 s says nothing (2026-12-04, 25 h after the Zwift app paired the puck, still enabled). It came
+  in some sessions, never in others:
+  - at about +92 s after a reboot, twice;
+  - at +37 s on a reconnect without a reboot, which brings no early challenge.
+
+  Presses went on: one session ran 190 s past such a challenge with no RESET. Counted as a repeat, these late ones
+  first made the bridge RESET an enabled puck about every 90 s.
 
 In the bridge: `LeftUnlockCheck` (Core, tested) gives the verdict per connection; `ClickClient` feeds it the challenges,
 button frames and lock frames and logs it ("click-left: enabled (30 s after the handshake): no

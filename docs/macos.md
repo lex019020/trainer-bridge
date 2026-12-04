@@ -74,7 +74,8 @@ A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avaloni
   After a reconnect you have to subscribe to the characteristics again and repeat the handshake.
 - **The left Click v2 locks without the Zwift app** about 50 s after connecting (firmware 1.0.1: no lock frame, the
   presses just stop). Pairing it once in the Zwift app enables it for about a day; whether it is enabled shows in its
-  unlock challenges (`LeftUnlockCheck`: enabled, one at about +4 s; not, a repeat about 16 s later). Enabled, it needs
+  unlock challenges (`LeftUnlockCheck`: enabled, one at about +4 s; not, a repeat about 16 s later; one after 30 s
+  says nothing, an enabled puck sends one now and then). Enabled, it needs
   no RESET, and the right Click does not sleep while the left one is connected.
 - **Click battery**: the Battery Level characteristic always reports 100 %; the real charge is in the `0x19` messages
   (protobuf, field 2), in steps of 12.5 %.
