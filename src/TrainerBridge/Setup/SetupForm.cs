@@ -227,7 +227,8 @@ public sealed class SetupForm : Form
             "Optional. To add it, press any button on the left Click.", canSkip: true);
         _searching = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary, new Padding(2, 2, 0, 10));
         p2.Controls.Add(_searching);
-        var hint = new InfoBar("Everything works with the right Click alone. The left one adds menu arrows, steering and an easier gear.")
+        var hint = new InfoBar("Everything works with the right Click alone; on its own it is restarted every 50 s so that it does not " +
+            "fall asleep. The left one adds menu arrows, steering and an easier gear, and once it is enabled both work without restarts.")
         {
             Margin = new Padding(0, 0, 0, 8),
         };

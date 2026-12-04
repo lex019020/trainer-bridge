@@ -109,7 +109,7 @@ public static class ClickUnlockChoice
     /// <summary>Shown above the choice while a left Click is set up.</summary>
     public const string Warning = "Without enabling the left Click, Trainer Bridge has to restart both Clicks: the left one every " +
         "40 s (it stops sending presses), the right one every 50 s (it falls asleep). A press in those few seconds is lost. " +
-        "Enabled either way below, neither needs a restart: both work without a break.";
+        "Enabled either way below and used together, neither needs a restart: both work without a break.";
 
     /// <summary>The choices in the order shown.</summary>
     public static readonly ClickUnlockMethod[] Order = [ClickUnlockMethod.Zwift, ClickUnlockMethod.Helper, ClickUnlockMethod.None];
@@ -124,8 +124,8 @@ public static class ClickUnlockChoice
     public static string Explain(ClickUnlockMethod m) => m switch
     {
         ClickUnlockMethod.Zwift => "Once a day, before MyWhoosh, Trainer Bridge starts the Zwift app, lets it pair the Click (press the " +
-            "left Click when asked) and closes it: no restarts. You need the Zwift app, signed in to a Zwift account: a free one is enough.",
-        ClickUnlockMethod.Helper => "A small program that enables the Click without the Zwift app: no restarts. It does not come with " +
+            "left Click when asked) and closes it: no restarts while both Clicks are in use. You need the Zwift app, signed in to a Zwift account: a free one is enough.",
+        ClickUnlockMethod.Helper => "A small program that enables the Click without the Zwift app: no restarts while both Clicks are in use. It does not come with " +
             $"Trainer Bridge: ask the developer for it, {HelperContact}.",
         _ => "Trainer Bridge restarts both Clicks while MyWhoosh runs: the left one every 40 s, the right one every 50 s.",
     };
