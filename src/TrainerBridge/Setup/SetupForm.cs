@@ -410,6 +410,35 @@ public sealed class SetupForm : Form
         Fluent.BlendTitleBar(this);
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        FitHeight();
+    }
+
+    /// <summary>
+    /// The window as tall as its tallest page (with the left Click's choice shown), so that no page scrolls, but no taller
+    /// than the screen (on a small screen the longest page, the gears, still scrolls).
+    /// </summary>
+    void FitHeight()
+    {
+        var holder = _holders[_page];
+        PerformLayout();
+        Wrap();
+        bool warn = _leftWarn.Visible, choice = _unlockGroup.Visible;
+        _leftWarn.Visible = _unlockGroup.Visible = true;
+        int width = holder.ClientSize.Width - holder.Padding.Horizontal;
+        int tallest = _pages.Max(p => p.GetPreferredSize(new Size(width, 0)).Height) + holder.Padding.Vertical;
+        _leftWarn.Visible = warn;
+        _unlockGroup.Visible = choice;
+        int need = tallest - holder.ClientSize.Height;
+        if (need <= 0) return;
+        var area = Screen.FromControl(this).WorkingArea;
+        Height = Math.Min(Height + need, area.Height);
+        if (StartPosition == FormStartPosition.CenterScreen) Top = area.Top + (area.Height - Height) / 2;
+        Wrap();
+    }
+
     // ---- pages
 
     void Pick(int page)
