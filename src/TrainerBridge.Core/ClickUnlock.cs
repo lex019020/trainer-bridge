@@ -107,8 +107,9 @@ public static class ClickUnlockChoice
     public const string HelperContact = "lex019020@proton.me";
 
     /// <summary>Shown above the choice while a left Click is set up.</summary>
-    public const string Warning = "The left Click has to be enabled once a day. Until then it stops sending presses about 50 s " +
-        "after it connects, so Trainer Bridge restarts it every 40 s (a press in those few seconds is lost).";
+    public const string Warning = "Without enabling the left Click, Trainer Bridge has to restart both Clicks: the left one every " +
+        "40 s (it stops sending presses), the right one every 50 s (it falls asleep). A press in those few seconds is lost. " +
+        "Enabled either way below, neither needs a restart: both work without a break.";
 
     /// <summary>The choices in the order shown.</summary>
     public static readonly ClickUnlockMethod[] Order = [ClickUnlockMethod.Zwift, ClickUnlockMethod.Helper, ClickUnlockMethod.None];
@@ -123,9 +124,9 @@ public static class ClickUnlockChoice
     public static string Explain(ClickUnlockMethod m) => m switch
     {
         ClickUnlockMethod.Zwift => "Once a day, before MyWhoosh, Trainer Bridge starts the Zwift app, lets it pair the Click (press the " +
-            "left Click when asked) and closes it. You need the Zwift app, signed in to a Zwift account: a free one is enough.",
-        ClickUnlockMethod.Helper => "A small program that enables the Click without the Zwift app. It does not come with Trainer Bridge: " +
-            $"ask the developer for it, {HelperContact}.",
-        _ => "Trainer Bridge restarts the left Click every 40 s while MyWhoosh runs.",
+            "left Click when asked) and closes it: no restarts. You need the Zwift app, signed in to a Zwift account: a free one is enough.",
+        ClickUnlockMethod.Helper => "A small program that enables the Click without the Zwift app: no restarts. It does not come with " +
+            $"Trainer Bridge: ask the developer for it, {HelperContact}.",
+        _ => "Trainer Bridge restarts both Clicks while MyWhoosh runs: the left one every 40 s, the right one every 50 s.",
     };
 }

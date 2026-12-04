@@ -295,8 +295,8 @@ public sealed class SetupForm : Form
             pick.Controls.Add(box, 1, row);
         }
         _advanced.Add(pick);
-        var detailsNote = _advanced.Add(Fluent.Label("Double-click a device in the list to choose it, or type its address. The left Click stops " +
-            "after about 50 s without the Zwift app, so Trainer Bridge restarts it every 40 s (a few seconds without presses each time).",
+        var detailsNote = _advanced.Add(Fluent.Label("Double-click a device in the list to choose it, or type its address. Until the left " +
+            "Click is enabled, Trainer Bridge restarts both Clicks about once a minute (a few seconds without presses each time).",
             Fluent.Caption, Fluent.TextSecondary));
         _wrapped.Add((detailsNote, 30));
         p2.Controls.Add(_advanced);
