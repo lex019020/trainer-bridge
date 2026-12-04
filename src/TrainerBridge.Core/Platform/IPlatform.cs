@@ -115,7 +115,7 @@ public interface IClickDevice : IDeviceLink
     /// <summary>
     /// Optional path to an external program the bridge runs to answer the puck's unlock challenge: it is given the
     /// challenge frame as a hex argument (<c>&lt;helper&gt; sign &lt;hex&gt;</c>) and prints the hex of the bytes to
-    /// write back. Empty: a <c>click-unlock-helper</c> next to the bridge, if any; null: never (another
+    /// write back. Empty: a <c>click-unlock-helper*.exe</c> next to the bridge, if any (<see cref="UnlockHelperFile"/>); null: never (another
     /// <see cref="ClickUnlockMethod"/> was chosen). The bridge works without it and ships no such program.
     /// </summary>
     string? UnlockHelper { get; set; }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using TrainerBridge.Ble;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Setup;
@@ -51,7 +52,7 @@ public sealed class SetupForm : Form
     readonly ComboBox _trainer, _click, _leftClick;
     readonly CheckBox _showAll;
     readonly System.Windows.Forms.Timer _scanTimer = new() { Interval = 500 };
-    bool _trainerTouched, _clickTouched, _leftTouched, _syncing;
+    bool _trainerTouched, _clickTouched, _leftTouched, _syncing, _leftShown;
     int _ticks;
 
     // 3: rider
@@ -138,7 +139,6 @@ public sealed class SetupForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1000, 720);
         MinimumSize = new Size(780, 540);
-        MaximizeBox = settings;
 
         // the side menu
         var side = new Panel { Dock = DockStyle.Left, Width = 248, Padding = new Padding(8, 4, 8, 8), BackColor = Fluent.Window };
@@ -256,7 +256,7 @@ public sealed class SetupForm : Form
         plain.Dispose();
         holder.Controls.Add(_unlockText);
         holder.Controls.SetChildIndex(_unlockText, at);
-        _unlockText.LinkClicked += (_, _) => CopyContact();
+        _unlockText.LinkClicked += (_, e) => { if (e.Link?.LinkData is "folder") OpenBridgeFolder(); else CopyContact(); };
         _wrapped.Add((_unlockText, 330));
         p2.Controls.Add(_unlockGroup);
         _unlock.SelectedIndexChanged += (_, _) => { ExplainUnlock(); Wrap(); };
@@ -413,30 +413,44 @@ public sealed class SetupForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        FitHeight();
+        FitScreen();
     }
 
     /// <summary>
-    /// The window as tall as its tallest page (with the left Click's choice shown), so that no page scrolls, but no taller
-    /// than the screen (on a small screen the longest page, the gears, still scrolls).
+    /// The window sized so that no page scrolls: as tall as its tallest page (with the left Click's choice shown); if the
+    /// screen is not that tall, wider (the gears page then puts SIM and FLAT side by side); on a screen where even that
+    /// fills it nearly to the top (1920×1080 at 125 %), maximized, the pages using all of it.
     /// </summary>
-    void FitHeight()
+    void FitScreen()
     {
+        var area = Screen.FromControl(this).WorkingArea;
+        if (FitsAt(Width, area, area.Height)) return;
+        int wide = Math.Min(area.Width, this.Px(1360));
+        if (wide > Width && FitsAt(wide, area, area.Height * 85 / 100)) return;
+        // what the window comes back to from maximized: as wide, as tall as the screen
+        Bounds = new Rectangle(area.Left + (area.Width - wide) / 2, area.Top, wide, area.Height);
+        if (!_preview) WindowState = FormWindowState.Maximized;
+        Wrap();
+    }
+
+    /// <summary>At this width: the window grown to its tallest page and centred, if that is no taller than <paramref name="most"/>.</summary>
+    bool FitsAt(int width, Rectangle area, int most)
+    {
+        if (Width != width) Width = width;
         var holder = _holders[_page];
         PerformLayout();
         Wrap();
-        bool warn = _leftWarn.Visible, choice = _unlockGroup.Visible;
         _leftWarn.Visible = _unlockGroup.Visible = true;
-        int width = holder.ClientSize.Width - holder.Padding.Horizontal;
-        int tallest = _pages.Max(p => p.GetPreferredSize(new Size(width, 0)).Height) + holder.Padding.Vertical;
-        _leftWarn.Visible = warn;
-        _unlockGroup.Visible = choice;
-        int need = tallest - holder.ClientSize.Height;
-        if (need <= 0) return;
-        var area = Screen.FromControl(this).WorkingArea;
-        Height = Math.Min(Height + need, area.Height);
-        if (StartPosition == FormStartPosition.CenterScreen) Top = area.Top + (area.Height - Height) / 2;
+        int inner = holder.ClientSize.Width - holder.Padding.Horizontal;
+        int tallest = _pages.Max(p => p.GetPreferredSize(new Size(inner, 0)).Height) + holder.Padding.Vertical;
+        _leftWarn.Visible = _unlockGroup.Visible = _leftShown;
+        int need = Math.Max(0, tallest - holder.ClientSize.Height);
+        if (Height + need > most) return false;
+        Height += need;
+        if (StartPosition == FormStartPosition.CenterScreen)
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
         Wrap();
+        return true;
     }
 
     // ---- pages
@@ -671,15 +685,18 @@ public sealed class SetupForm : Form
             if (r.Status.Text != status) r.Status.Text = status;
             if (r.Use is { } u && u.Checked != use) u.Checked = use;
         }
-        bool left = Address(_leftClick) is { Length: > 0 };
-        if (_leftWarn.Visible != left) _leftWarn.Visible = _unlockGroup.Visible = left;
+        // (a field, not Visible: Visible reads false while the page is not the one shown)
+        _leftShown = Address(_leftClick) is { Length: > 0 };
+        _leftWarn.Visible = _unlockGroup.Visible = _leftShown;
         _syncing = false;
         Wrap();
     }
 
+    const string OpenFolder = "Open that folder";
+
     /// <summary>
     /// What the chosen way to enable the left Click means, and whether its helper or the Zwift app is there; the
-    /// developer's address is a link (a click copies it).
+    /// developer's address is a link (a click copies it), and so is the bridge's folder while no helper is in it.
     /// </summary>
     void ExplainUnlock(bool copied = false)
     {
@@ -687,16 +704,38 @@ public sealed class SetupForm : Form
         string there = m switch
         {
             ClickUnlockMethod.Zwift => File.Exists(WinZwift.LauncherPath(_cfg.ZwiftLauncher)) ? "" : " The Zwift app is not installed yet.",
-            ClickUnlockMethod.Helper => ClickClient.FindHelper(_cfg.ClickUnlockHelper) is { } h ? $" Found: {Path.GetFileName(h)}." : " None found yet.",
+            ClickUnlockMethod.Helper => ClickClient.FindHelper(_cfg.ClickUnlockHelper) is { } h
+                ? $" Found: {Path.GetFileName(h)}."
+                : $" Not there yet (its name starts with {UnlockHelperFile.Name}). {OpenFolder}.",
             _ => "",
         };
         var text = ClickUnlockChoice.Explain(m) + (copied ? " The address is copied." : there);
+        if (_unlockText.Text == text) return;
         _unlockText.Text = text;
         _unlockText.Links.Clear();
         int at = text.IndexOf(ClickUnlockChoice.HelperContact, StringComparison.Ordinal);
-        if (at >= 0) _unlockText.Links.Add(at, ClickUnlockChoice.HelperContact.Length);
+        if (at >= 0) _unlockText.Links.Add(at, ClickUnlockChoice.HelperContact.Length, "copy");
+        int folder = text.IndexOf(OpenFolder, StringComparison.Ordinal);
+        if (folder >= 0) _unlockText.Links.Add(folder, OpenFolder.Length, "folder");
         _tips.SetToolTip(_unlockText, at >= 0 ? "Click the address to copy it" : null);
     }
+
+    /// <summary>The folder TrainerBridge.exe is in, in Explorer (to drop the helper in); back here the line looks again.</summary>
+    void OpenBridgeFolder()
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppContext.BaseDirectory.TrimEnd('\\')}\"") { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Log.Warn($"setup: open the folder: {ex.Message}"); }
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (_copyBack is not null || !_unlockGroup.Visible) return;
+        ExplainUnlock();
+        Wrap();
+    }
+
+    System.Windows.Forms.Timer? _copyBack;
 
     /// <summary>The developer's address to the clipboard; the line says so for a moment.</summary>
     void CopyContact()
@@ -705,11 +744,13 @@ public sealed class SetupForm : Form
         catch (Exception ex) { Log.Warn($"setup: copy: {ex.Message}"); return; }
         ExplainUnlock(copied: true);
         Wrap();
-        var back = new System.Windows.Forms.Timer { Interval = 2500 };
+        _copyBack?.Dispose();
+        var back = _copyBack = new System.Windows.Forms.Timer { Interval = 2500 };
         back.Tick += (_, _) =>
         {
             back.Stop();
             back.Dispose();
+            if (_copyBack == back) _copyBack = null;
             if (IsDisposed) return;
             ExplainUnlock();
             Wrap();
@@ -887,13 +928,14 @@ public sealed class SetupForm : Form
     }
 
     /// <summary>Draws every page off screen (the preview commands), one bitmap per page; "details" also draws page 2 with them open.</summary>
-    public List<Bitmap> RenderPages(bool withDetails = false, int height = 0)
+    public List<Bitmap> RenderPages(bool withDetails = false, int height = 0, Size? size = null)
     {
         StartPosition = FormStartPosition.Manual;
         Location = new Point(-10000, -10000);
         ShowInTaskbar = false;
         Show();
         if (height > 0) Height = height;   // tall enough to show a long page whole
+        if (size is { } s) Size = s;       // a screen's work area: the window as when maximized there
         Application.DoEvents();
         var shots = new List<Bitmap>();
         for (int i = 0; i < _pages.Length + (withDetails ? 1 : 0); i++)

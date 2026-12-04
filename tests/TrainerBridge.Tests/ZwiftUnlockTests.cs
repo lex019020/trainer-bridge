@@ -214,4 +214,39 @@ public class ZwiftUnlockTests
         var read = JsonSerializer.Deserialize<BridgeConfig>("{\"ClickUnlockBy\": \"Zwift\"}", BridgeConfig.Json)!;
         Assert.Equal(ClickUnlockMethod.Zwift, read.ClickUnlockBy);
     }
+
+    [Fact]
+    public void AHelperDroppedNextToTheBridgeIsFoundByItsName()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "tb-helper-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string Touch(string name, int minutesAgo)
+            {
+                string f = Path.Combine(dir, name);
+                File.WriteAllText(f, "");
+                File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-minutesAgo));
+                return f;
+            }
+
+            Assert.Null(UnlockHelperFile.Find("", dir));
+            Touch("other-program.exe", 0);
+            Touch("click-unlock-helper.txt", 0);
+            Assert.Null(UnlockHelperFile.Find("", dir));         // only that name, and only something it can run
+
+            var cmd = Touch("click-unlock-helper.cmd", 0);
+            Assert.Equal(cmd, UnlockHelperFile.Find("", dir));
+            var exe = Touch("click-unlock-helper.exe", 10);
+            Assert.Equal(exe, UnlockHelperFile.Find(null, dir));   // an exe before a script
+            var again = Touch("click-unlock-helper (1).exe", 1);
+            Assert.Equal(again, UnlockHelperFile.Find("", dir));  // the newest download
+
+            var elsewhere = Touch("my-own-name.exe", 0);
+            Assert.Equal(elsewhere, UnlockHelperFile.Find(elsewhere, dir));                          // the configured one first
+            Assert.Equal(again, UnlockHelperFile.Find(Path.Combine(dir, "gone.exe"), dir));         // not there: next to the bridge
+            Assert.Null(UnlockHelperFile.Find("", Path.Combine(dir, "no-such-folder")));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
 }

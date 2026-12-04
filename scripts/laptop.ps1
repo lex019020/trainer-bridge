@@ -129,7 +129,8 @@ if ($Deploy) {
 if (Get-Bridge | Where-Object { `$_.CommandLine -match 'trainer-test|click-test|meter-test|dircon-probe' }) { throw 'A test command is running on the laptop; wait for it to finish' }
 Stop-Bridge
 New-Item -ItemType Directory -Force -Path `$AppDir | Out-Null
-Get-ChildItem `$AppDir | Remove-Item -Recurse -Force
+# what a build brings goes; an unlock helper put next to the bridge (and its own files) stays, as with an update
+Get-ChildItem `$AppDir | Where-Object { `$_.Name -like 'TrainerBridge*' -or `$_.Extension -eq '.dll' } | Remove-Item -Recurse -Force
 Expand-Archive -Path (Join-Path `$HOME 'trainer-bridge-deploy\TrainerBridge.zip') -DestinationPath `$AppDir -Force
 & `$Exe --version | ForEach-Object { "Installed: `$_" }
 $startLine

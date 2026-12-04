@@ -14,7 +14,7 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 
 <p>
   <img src="docs/screenshots/setup-devices.png" width="49%" alt="Setup wizard, step 2: the trainer and the right Zwift Click found and ready, the left Click optional">
-  <img src="docs/screenshots/settings-gears.png" width="49%" alt="Settings, Gears: gear tables as in Zwift, for climbs, in fine steps or your own, with the gears drawn on a line">
+  <img src="docs/screenshots/settings-gears.png" width="49%" alt="Settings, Gears, full screen on 1920×1080: SIM tables as in Zwift, for climbs, in fine steps or your own beside FLAT's own gears, each drawn on a line">
 </p>
 <p>
   <img src="docs/screenshots/gear-window.png" alt="The gear window over MyWhoosh: gear 12 of 24 in SIM, a workout at 105 % in ERG while B is held to switch, and FLAT with both Clicks">
@@ -48,7 +48,9 @@ You need:
 
 Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (one self-contained
 `TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe`. On the first start the setup
-wizard opens. It looks like a Windows 11 app (the steps on the left, cards, switches) and speaks plain words:
+wizard opens. It looks like a Windows 11 app (the steps on the left, cards, switches) and speaks plain words. No page
+scrolls: the window opens as tall as its longest page, and where the screen is not that tall (1920×1080) it fills the
+screen, the gears page then showing SIM and FLAT side by side:
 
 1. **This computer**: Bluetooth, Apple Bonjour, no other trainer app open, MyWhoosh installed; for MyWhoosh on a
    phone, tablet or another computer also the home network and Windows Firewall (shown calmly, with an Allow button).
@@ -82,7 +84,7 @@ Also there: the start gear, "hold + or − to keep shifting" (after 0.5 s one ge
 mode switch) and "smooth shifts" (the resistance changes over about a second, as a real bike speeds up, instead of at
 once). **On a flat road (FLAT)**: FLAT's own gears, since a flat road needs none of a climbing table's easy half:
 "Flat-road gears" (the default: 30 gears 1.60–5.00, steps of 4 %; at 90 rpm gears 4–19 ride 60–300 W and gear 30
-about 1000 W, for a sprint), "the same as above", or your own; a second strip shows them over the gears above. Going
+about 1000 W, for a sprint), "the same as in SIM", or your own; a second strip shows them over the SIM gears. Going
 between SIM and FLAT keeps the load: the gear becomes the one nearest the ratio you chose last, so going back lands in
 the same gear (the gear window shows the number in the table of the mode, e.g. 24 / 30 in SIM, 11 / 30 in FLAT).
 Why the tables: in the rides so far the flat took 71 % of the time in gears 11–12, climbs of 8 % and more
@@ -351,9 +353,10 @@ Then, with the bridge running, in the device connection window:
   `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after each connection, before it locks at about 50 s. Its
   ← → steer through `ClickObcButtons` / `ClickJunction` under the names `Left` and `Right` (built in: 0x18 / 0x19 and
   the tile on that side).
-- `ClickUnlockBy` — how the left Click gets enabled: `Helper` (default: an unlock helper, `ClickUnlockHelper` or a
-  `click-unlock-helper.exe` next to TrainerBridge.exe; it does not come with Trainer Bridge, ask the developer for it:
-  lex019020@proton.me), `Zwift` (the Zwift app before MyWhoosh, see How to ride, 11; it needs the Zwift app signed in
+- `ClickUnlockBy` — how the left Click gets enabled: `Helper` (default: an unlock helper; put it next to
+  TrainerBridge.exe, named `click-unlock-helper*.exe`, and that is all: it is found even while the bridge runs, and
+  updates leave it there; or give its path in `ClickUnlockHelper`. It does not come with Trainer Bridge, ask the
+  developer for it: lex019020@proton.me), `Zwift` (the Zwift app before MyWhoosh, see How to ride, 11; it needs the Zwift app signed in
   to a Zwift account, a free one is enough; `ZwiftUnlockHours` (20) — how old its last pairing of the Click may be,
   `ZwiftLauncher` — the launcher, empty: the usual place) or `None`. Not enabled, the bridge restarts both Clicks
   about once a minute; enabled either way and both in use, neither; the right Click alone is restarted either way. In the settings window: Trainer and Clicks → Enable the left Click (shown with a left Click).
@@ -379,6 +382,7 @@ TrainerBridge.exe setup-checks          # what this computer needs, as text (als
 TrainerBridge.exe update                # install a newer release now (the single-file exe; the bridge closed)
 TrainerBridge.exe setup-preview dir      # the wizard's pages drawn into pictures (developer tool)
 TrainerBridge.exe settings-preview dir climbing   # the settings' pages, the gears page with that table
+TrainerBridge.exe settings-preview dir 1536x826   # ... in a window that size (1920×1080 at 125 %, as maximized)
 TrainerBridge.exe make-icon src\TrainerBridge\app.ico docs\logo.png   # the logo (Ui/AppIcon.cs) as the icon file and picture
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge

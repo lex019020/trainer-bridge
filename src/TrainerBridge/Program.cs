@@ -172,8 +172,8 @@ static class Program
     }
 
     /// <summary>
-    /// Developer tool: "setup-preview dir" draws the setup wizard's pages off screen with sample checks and devices
-    /// (setup-1.png ... setup-4.png).
+    /// Developer tool: "setup-preview dir [WxH]" draws the setup wizard's pages off screen with sample checks and devices
+    /// (setup-1.png ... setup-6.png), the window WxH pixels if given (a screen's work area, as when maximized there).
     /// </summary>
     static int SetupPreview(string[] a)
     {
@@ -182,7 +182,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01" };
         using var form = new SetupForm(cfg, running: true, preview: true);
-        var pages = form.RenderPages(withDetails: true);
+        var pages = form.RenderPages(withDetails: true, size: PreviewSize(a));
         for (int i = 0; i < pages.Count; i++)
         {
             var path = Path.Combine(dir, $"setup-{i + 1}.png");
@@ -194,8 +194,8 @@ static class Program
     }
 
     /// <summary>
-    /// Developer tool: "settings-preview dir [preset] [tall]" draws the settings window's pages off screen (settings-1.png ...), the
-    /// gears page with the preset given.
+    /// Developer tool: "settings-preview dir [preset] [tall | WxH]" draws the settings window's pages off screen (settings-1.png ...),
+    /// the gears page with the preset given, the window WxH pixels if given.
     /// </summary>
     static int SettingsPreview(string[] a)
     {
@@ -205,7 +205,7 @@ static class Program
         var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01", ClickAddress = "CC:0A:DF:00:00:01", LeftClickAddress = "CC:0A:DF:00:00:02" };
         if (a.Length > 1 && Enum.TryParse<GearPreset>(a[1], ignoreCase: true, out var preset)) { cfg.Gears = preset; cfg.ApplyGears(); }
         using var form = new SetupForm(cfg, running: true, preview: true, settings: true);
-        var pages = form.RenderPages(height: a.Contains("tall", StringComparer.OrdinalIgnoreCase) ? 1500 : 0);
+        var pages = form.RenderPages(height: a.Contains("tall", StringComparer.OrdinalIgnoreCase) ? 1500 : 0, size: PreviewSize(a));
         for (int i = 0; i < pages.Count; i++)
         {
             var path = Path.Combine(dir, $"settings-{i + 1}.png");
@@ -215,6 +215,11 @@ static class Program
         }
         return 0;
     }
+    /// <summary>A preview's "1536x826" argument (1920×1080 at 125 %, less the taskbar), or null.</summary>
+    static System.Drawing.Size? PreviewSize(string[] a) =>
+        a.Skip(1).Select(x => x.Split('x', 'X')).Where(p => p.Length == 2 && int.TryParse(p[0], out _) && int.TryParse(p[1], out _))
+            .Select(p => (System.Drawing.Size?)new System.Drawing.Size(int.Parse(p[0]), int.Parse(p[1]))).FirstOrDefault();
+
     /// <summary>
     /// Developer tool: "make-icon app.ico [logo.png]" writes the logo (Ui/AppIcon.cs) as the exe's icon file, every size,
     /// and optionally a 256 px picture (the README's).

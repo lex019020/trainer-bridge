@@ -126,7 +126,37 @@ public static class ClickUnlockChoice
         ClickUnlockMethod.Zwift => "Once a day, before MyWhoosh, Trainer Bridge starts the Zwift app, lets it pair the Click (press the " +
             "left Click when asked) and closes it: no restarts while both Clicks are in use. You need the Zwift app, signed in to a Zwift account: a free one is enough.",
         ClickUnlockMethod.Helper => "A small program that enables the Click without the Zwift app: no restarts while both Clicks are in use. It does not come with " +
-            $"Trainer Bridge: ask the developer for it, {HelperContact}.",
+            $"Trainer Bridge: ask the developer for it, {HelperContact}, and put it next to TrainerBridge.exe.",
         _ => "Trainer Bridge restarts both Clicks while MyWhoosh runs: the left one every 40 s, the right one every 50 s.",
     };
+}
+
+/// <summary>
+/// Where the unlock helper (<see cref="ClickUnlockMethod.Helper"/>) is: dropping it next to TrainerBridge.exe is enough.
+/// The bridge runs it as <c>&lt;helper&gt; sign &lt;challenge hex&gt;</c> in the helper's own folder.
+/// </summary>
+public static class UnlockHelperFile
+{
+    /// <summary>What it is called: click-unlock-helper.exe, or with more after the name (click-unlock-helper-2.exe, a
+    /// browser's "click-unlock-helper (1).exe").</summary>
+    public const string Name = "click-unlock-helper";
+    static readonly string[] Kinds = [".exe", ".cmd", ".bat"];
+
+    /// <summary>
+    /// The configured path if that file exists, else the click-unlock-helper*.exe (or .cmd, .bat; the newest of several)
+    /// in <paramref name="folder"/> (the bridge's), or null. Only that name counts: the bridge runs no other program it finds.
+    /// </summary>
+    public static string? Find(string? configured, string folder)
+    {
+        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
+        try
+        {
+            return new DirectoryInfo(folder).EnumerateFiles(Name + "*")
+                .Select(f => (File: f, Kind: Array.IndexOf(Kinds, f.Extension.ToLowerInvariant())))
+                .Where(x => x.Kind >= 0)
+                .OrderBy(x => x.Kind).ThenByDescending(x => x.File.LastWriteTimeUtc)
+                .Select(x => x.File.FullName).FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
 }

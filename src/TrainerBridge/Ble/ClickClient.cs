@@ -334,33 +334,27 @@ sealed class ClickClient : BleLink, IClickDevice
 
     // An optional external program may answer the puck's unlock challenge: the bridge hands it the challenge frame as
     // hex ("<helper> sign <hex>") and writes back the hex it prints. The bridge ships no such program and does nothing
-    // here unless UnlockHelper is set or a file named click-unlock-helper.exe/.cmd/.bat sits next to the bridge; null
-    // (another ClickUnlockBy chosen) turns it off.
+    // here unless UnlockHelper names one or a click-unlock-helper*.exe sits next to the bridge (looked for again at the
+    // puck's challenges until found: one dropped there while the bridge runs counts); null (another ClickUnlockBy
+    // chosen) turns it off.
     string? _resolvedHelper;
-    bool _helperResolved;
+    DateTime _helperLookedUtc;
     volatile bool _unlocking;
 
     string? ResolveHelper()
     {
-        if (_helperResolved) return _resolvedHelper;
-        _helperResolved = true;
         if (UnlockHelper is null) return null;
-        _resolvedHelper = FindHelper(UnlockHelper);
-        if (_resolvedHelper is not null) Log.Info($"{_tag}: unlock helper {Path.GetFileName(_resolvedHelper)}");
-        return _resolvedHelper;
+        if (_resolvedHelper is not null && File.Exists(_resolvedHelper)) return _resolvedHelper;
+        var now = DateTime.UtcNow;
+        if (now - _helperLookedUtc < TimeSpan.FromSeconds(10)) return _resolvedHelper = null;
+        _helperLookedUtc = now;
+        var found = FindHelper(UnlockHelper);
+        if (found is not null) Log.Info($"{_tag}: unlock helper {Path.GetFileName(found)}");
+        return _resolvedHelper = found;
     }
 
-    /// <summary>The unlock helper: the configured path if it exists, else a click-unlock-helper next to the bridge, or null.</summary>
-    public static string? FindHelper(string? configured)
-    {
-        if (!string.IsNullOrWhiteSpace(configured)) return File.Exists(configured) ? configured : null;
-        foreach (var name in new[] { "click-unlock-helper.exe", "click-unlock-helper.cmd", "click-unlock-helper.bat" })
-        {
-            var p = Path.Combine(AppContext.BaseDirectory, name);
-            if (File.Exists(p)) return p;
-        }
-        return null;
-    }
+    /// <summary>The unlock helper: the configured path if that file exists, else a click-unlock-helper*.exe next to the bridge, or null.</summary>
+    public static string? FindHelper(string? configured) => UnlockHelperFile.Find(configured, AppContext.BaseDirectory);
 
     void TryHelperUnlock(string helper, byte[] challengeFrame)
     {

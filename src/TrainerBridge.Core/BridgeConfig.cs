@@ -255,7 +255,7 @@ public sealed class BridgeConfig
 
     /// <summary>
     /// Optional external responder for the Click's unlock challenge. If set to a program's path (or if a file named
-    /// <c>click-unlock-helper.exe</c>/<c>.cmd</c>/<c>.bat</c> sits next to TrainerBridge.exe), the bridge hands it the
+    /// <c>click-unlock-helper*.exe</c>/<c>.cmd</c>/<c>.bat</c> sits next to TrainerBridge.exe), the bridge hands it the
     /// challenge (<c>&lt;helper&gt; sign &lt;hex&gt;</c>) and writes back the hex it prints. Empty by default; the bridge
     /// ships no such helper.
     /// </summary>

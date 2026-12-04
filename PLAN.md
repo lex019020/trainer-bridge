@@ -633,8 +633,10 @@ bridge never starts the game itself and never reads that.
 
 #### Choosing how the left Click gets enabled (`ClickUnlockBy`)
 
-`Helper` (default) = the external unlock helper (`ClickUnlockHelper` or a `click-unlock-helper` next to the bridge;
-the bridge ships none), `Zwift` = the Zwift app before MyWhoosh, `None` = neither (the RESET keep-alive as needed). The
+`Helper` (default) = the external unlock helper (`ClickUnlockHelper`, or a `click-unlock-helper*.exe`/`.cmd`/`.bat`
+next to the bridge, the newest of several: `UnlockHelperFile`; looked for again at each challenge until found, so one
+dropped in while the bridge runs counts; the updater replaces only TrainerBridge.exe, so it stays; the bridge runs no
+other program it finds, and ships none), `Zwift` = the Zwift app before MyWhoosh, `None` = neither (the RESET keep-alive as needed). The
 pucks get `UnlockHelper = null` unless it is `Helper`.
 
 `Zwift`: `ZwiftFirst` (Core) stands in for the MyWhoosh launcher behind the Click's offer. It is due when the last
