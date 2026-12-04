@@ -38,12 +38,28 @@ public static partial class ZwiftLog
         return found is { } t ? ToUtc(t, zone ?? TimeZoneInfo.Local) : null;
     }
 
-    /// <summary>The app's last screen in the log (<c>ZSF_DROPIN_SCREEN</c> and the like), or null.</summary>
-    public static string? LastState(IEnumerable<string> lines)
+    /// <summary>
+    /// The app is on a screen where it looks for devices: its pairing screen, or its home screen ("drop-in", where it
+    /// reconnects the devices it remembers). Before that (sign-in, terms, loading) a press would wake the puck too early.
+    /// </summary>
+    public static bool LooksForDevices(string? state) => state is "ZSF_PAIRING_SCREEN" or "ZSF_DROPIN_SCREEN";
+
+    /// <summary>
+    /// The app's last screen in the log (<c>ZSF_DROPIN_SCREEN</c> and the like), or null. With <paramref name="sinceUtc"/>
+    /// only screens logged from then on count: right after the start the file can still be the last run's.
+    /// </summary>
+    public static string? LastState(IEnumerable<string> lines, DateTime? sinceUtc = null, TimeZoneInfo? zone = null)
     {
         string? state = null;
-        foreach (var line in lines)
-            if (StateRx().Match(line) is { Success: true } m) state = m.Groups[1].Value;
+        if (sinceUtc is not { } since)
+        {
+            foreach (var line in lines)
+                if (StateRx().Match(line) is { Success: true } m) state = m.Groups[1].Value;
+            return state;
+        }
+        foreach (var (local, line) in Timed(lines))
+            if (StateRx().Match(line) is { Success: true } m && ToUtc(local, zone ?? TimeZoneInfo.Local) >= since - TimeSpan.FromSeconds(2))
+                state = m.Groups[1].Value;
         return state;
     }
 

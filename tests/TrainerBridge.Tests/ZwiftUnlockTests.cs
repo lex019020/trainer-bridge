@@ -24,10 +24,12 @@ public class ZwiftUnlockTests
         public DateTime? Logged;
         public int Pairs;
         public TaskCompletionSource<bool> Result = new();
+        /// <summary>The game reached a screen that looks for devices (null: not yet).</summary>
+        public Action? PressNow;
         public bool IsInstalled => Installed;
         public bool IsRunning => Running;
         public DateTime? LastPairedUtc(string address) => Logged;
-        public Task<bool> PairAsync(string address, CancellationToken ct) { Pairs++; return Result.Task; }
+        public Task<bool> PairAsync(string address, Action pressNow, CancellationToken ct) { Pairs++; PressNow = pressNow; return Result.Task; }
     }
 
     static readonly TimeSpan Every = TimeSpan.FromHours(20);
@@ -69,13 +71,17 @@ public class ZwiftUnlockTests
         Assert.True(s.First.IsRunning);                 // the offer to start MyWhoosh does not come back meanwhile
         Assert.Equal(0, s.MyWhoosh.Launches);
         Assert.True(s.First.Launch());                  // a second start while busy does nothing
+        SpinWait.SpinUntil(() => s.Zwift.PressNow is not null, 2000);
+        Assert.Equal([LaunchStage.Zwift], s.Stages);    // "wait": the game is still loading, no press yet
+        s.Zwift.PressNow!();                            // the game looks for devices
+        Assert.Equal([LaunchStage.Zwift, LaunchStage.ZwiftPress], s.Stages);
         s.Zwift.Result.SetResult(true);
         await s.First.Running!;
         Assert.Equal(1, s.Zwift.Pairs);
         Assert.False(s.First.Busy);
         Assert.Equal(1, s.MyWhoosh.Launches);
         Assert.True(DateTime.UtcNow - s.Own < TimeSpan.FromSeconds(5));
-        Assert.Equal([LaunchStage.Zwift, LaunchStage.None], s.Stages);
+        Assert.Equal([LaunchStage.Zwift, LaunchStage.ZwiftPress, LaunchStage.None], s.Stages);
         Assert.False(s.First.Due(DateTime.UtcNow));     // and not again today
         Assert.True(s.First.Due(DateTime.UtcNow + Every));
     }
@@ -160,6 +166,23 @@ public class ZwiftUnlockTests
         Assert.Equal("ZSF_DROPIN_SCREEN", ZwiftLog.LastState(Log1));
         // without the "Log Time" line there is no date: nothing is guessed
         Assert.Null(ZwiftLog.LastConnected(Log1.Skip(1), "1234", utc));
+    }
+
+    [Fact]
+    public void ThePressIsAskedForOnceTheAppLooksForDevices()
+    {
+        // 2026-12-04 18:11: launcher, then sign-in and loading (~60 s), then its home screen, which reconnects devices
+        foreach (var early in new[] { null, "ZSF_TOKEN_LOGIN", "ZSF_EULA", "ZSF_TRAINING_PLAN", "ZSF_POST_LOGIN_INIT" })
+            Assert.False(ZwiftLog.LooksForDevices(early));
+        Assert.True(ZwiftLog.LooksForDevices("ZSF_PAIRING_SCREEN"));
+        Assert.True(ZwiftLog.LooksForDevices("ZSF_DROPIN_SCREEN"));
+        // right after the start Log.txt can still be the last run's: its home screen must not count
+        var utc = TimeZoneInfo.Utc;
+        DateTime At(int h, int m, int s) => new(2026, 12, 3, h, m, s, DateTimeKind.Utc);
+        Assert.Null(ZwiftLog.LastState(Log1, At(15, 30, 0), utc));
+        Assert.Equal("ZSF_DROPIN_SCREEN", ZwiftLog.LastState(Log1, At(15, 16, 0), utc));
+        Assert.Equal("ZSF_DROPIN_SCREEN", ZwiftLog.LastState(Log1, At(15, 20, 3), utc));   // the log's whole seconds
+        Assert.Null(ZwiftLog.LastState(Log1, At(15, 20, 5), utc));
     }
 
     [Fact]

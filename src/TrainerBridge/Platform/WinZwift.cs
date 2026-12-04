@@ -17,6 +17,8 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
     const string Game = "ZwiftApp";
     static readonly TimeSpan StartFor = TimeSpan.FromMinutes(2), PairFor = TimeSpan.FromMinutes(3),
         Settle = TimeSpan.FromSeconds(8), CloseFor = TimeSpan.FromSeconds(30);
+    /// <summary>No screen in the log that looks for devices by then (another version names them otherwise): ask for the press anyway.</summary>
+    static readonly TimeSpan PressAnywayAfter = TimeSpan.FromSeconds(90);
     /// <summary>The largest picture the OCR is given at once (Windows.Media.Ocr has a limit; larger screens go in tiles).</summary>
     const int OcrTile = 2600;
 
@@ -59,7 +61,7 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
         return last;
     }
 
-    public async Task<bool> PairAsync(string address, CancellationToken ct)
+    public async Task<bool> PairAsync(string address, Action pressNow, CancellationToken ct)
     {
         var suffix = ZwiftLog.Suffix(address);
         var since = DateTime.UtcNow;
@@ -68,7 +70,7 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
         {
             started = await StartAsync(ct);
             if (!started) { Log.Warn($"zwift: the game did not start in {StartFor.TotalMinutes:0} min"); return false; }
-            if (!await WaitConnectedAsync(suffix, since, ct)) return false;
+            if (!await WaitConnectedAsync(suffix, since, pressNow, ct)) return false;
             await Task.Delay(Settle, ct);     // the puck and the game finish their exchange
             return true;
         }
@@ -94,18 +96,30 @@ sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, strin
         return false;
     }
 
-    /// <summary>Waits until the game's log says it connected the puck (after <paramref name="sinceUtc"/>).</summary>
-    async Task<bool> WaitConnectedAsync(string suffix, DateTime sinceUtc, CancellationToken ct)
+    /// <summary>
+    /// Waits until the game's log says it connected the puck (after <paramref name="sinceUtc"/>); calls
+    /// <paramref name="pressNow"/> once the game is on a screen that looks for devices (or after a while anyway).
+    /// </summary>
+    async Task<bool> WaitConnectedAsync(string suffix, DateTime sinceUtc, Action pressNow, CancellationToken ct)
     {
         var path = Path.Combine(LogDir, "Log.txt");
-        var until = DateTime.UtcNow + PairFor;
+        var runs = DateTime.UtcNow;
+        var until = runs + PairFor;
         string? state = null;
+        bool asked = false;
         while (DateTime.UtcNow < until)
         {
             await Task.Delay(2000, ct);
             if (!IsRunning) { Log.Warn("zwift: the game closed by itself"); return false; }
             var lines = ReadShared(path);
-            if (ZwiftLog.LastState(lines) is { } now && now != state) Log.Info($"zwift: game screen {state = now}");
+            if (ZwiftLog.LastState(lines, sinceUtc) is { } now && now != state) Log.Info($"zwift: game screen {state = now}");
+            if (!asked && (ZwiftLog.LooksForDevices(state) || DateTime.UtcNow - runs >= PressAnywayAfter))
+            {
+                asked = true;
+                Log.Info(ZwiftLog.LooksForDevices(state) ? "zwift: the game looks for devices: press the left Click"
+                    : $"zwift: no device screen in the game's log after {PressAnywayAfter.TotalSeconds:0} s: asking for the press anyway");
+                pressNow();
+            }
             if (ZwiftLog.LastConnected(lines, suffix) is { } t && t >= sinceUtc - TimeSpan.FromSeconds(2))
             {
                 Log.Info($"zwift: the game connected Zwift Click {suffix}");

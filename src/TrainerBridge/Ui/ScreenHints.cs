@@ -166,10 +166,11 @@ sealed class ScreenHints : IDisposable
             {
                 LaunchStage.Offer => new List<(string, string, bool)> { ("", "MyWhoosh is closed.", false), ("", "Hold:", false), ("Y", "Start MyWhoosh", true) },
                 LaunchStage.Confirm => [("A", "Confirm: Start MyWhoosh", false), ("", "Any other button cancels", false)],
-                _ => [("", "The Zwift app enables the left Click,", false), ("", "then MyWhoosh starts.", false), ("", "Press the left Click once Zwift runs", false)],
+                LaunchStage.ZwiftPress => [("", "Zwift looks for the left Click:", false), ("", "press it now", false)],
+                _ => [("", "The Zwift app enables the left Click,", false), ("", "then MyWhoosh starts.", false), ("", "Zwift is starting: wait", false)],
             };
             // the Zwift step near the top: the launcher's start button (found by its words) is in the middle
-            var place = _launch == LaunchStage.Zwift ? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 9)
+            var place = _launch is LaunchStage.Zwift or LaunchStage.ZwiftPress ? new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 9)
                 : new LegendPlace(MenuScreens.Width / 2, MenuScreens.Height / 2);
             panel = Legend(legend, place, origin, sx, sy, Math.Max(32, (int)(44 * sy)), badges, arrows: false);
         }

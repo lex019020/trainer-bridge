@@ -19,7 +19,10 @@ public sealed class ZwiftFirst(IAppLauncher myWhoosh, IZwiftApp zwift, string le
 
     /// <summary>The Zwift app is being started, pairs the left Click, or is being closed.</summary>
     public bool Busy => _busy;
-    /// <summary>The Zwift step began (<see cref="LaunchStage.Zwift"/>) or ended (<see cref="LaunchStage.None"/>).</summary>
+    /// <summary>
+    /// The Zwift step began (<see cref="LaunchStage.Zwift"/>), the app looks for devices so the left Click is to be
+    /// pressed now (<see cref="LaunchStage.ZwiftPress"/>), or the step ended (<see cref="LaunchStage.None"/>).
+    /// </summary>
     public event Action<LaunchStage>? Changed;
     /// <summary>The running Zwift step (tests wait on it).</summary>
     internal Task? Running { get; private set; }
@@ -59,7 +62,7 @@ public sealed class ZwiftFirst(IAppLauncher myWhoosh, IZwiftApp zwift, string le
         if (myWhoosh.IsRunning) return "not now: MyWhoosh runs";
         if (!CanStart("now")) return "not started: see the log";
         Start(thenMyWhoosh: false);
-        return "the Zwift app is starting: press the left Click once it runs";
+        return "the Zwift app is starting: press the left Click when the screen asks for it";
     }
 
     /// <summary>For the status.</summary>
@@ -96,7 +99,7 @@ public sealed class ZwiftFirst(IAppLauncher myWhoosh, IZwiftApp zwift, string le
         Running = Task.Run(async () =>
         {
             bool ok = false;
-            try { ok = await zwift.PairAsync(leftAddress, CancellationToken.None); }
+            try { ok = await zwift.PairAsync(leftAddress, () => Changed?.Invoke(LaunchStage.ZwiftPress), CancellationToken.None); }
             catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
             if (ok) paired(DateTime.UtcNow);
             Log.Info(ok ? "zwift: the Zwift app paired the left Click"

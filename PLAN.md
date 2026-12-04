@@ -651,10 +651,18 @@ pucks get `UnlockHelper = null` unless it is `Helper`.
 pairing (the bridge's own, `BridgeState.LeftZwiftUtc`, or the user's, from the Zwift logs: `ZwiftLog.LastConnected`,
 the date from the "Log Time" line) is `ZwiftUnlockHours` (20) old, or when the bridge has seen the left Click not
 enabled since (`BridgeState.LeftNotEnabledUtc`, noted from `IClickDevice.Unlock`). Then, in the background, with the
-legend near the top of the screen ("press the left Click once Zwift runs") and the left puck let go
-(`ConnectWhen` false while `Busy`): `IZwiftApp.PairAsync` (Windows `WinZwift`) starts the launcher, presses LET'S GO
-(UPDATE LATER first if it offers one) found by `ITextReader.Lines` + `TextFind.Phrase` until `ZwiftApp` runs (2 min),
-waits for "Comms established with Zwift Click XXXX" in `Log.txt` (3 min), 8 s more, then WM_CLOSE (ended after 30 s);
+legend near the top of the screen and the left puck let go (`ConnectWhen` false while `Busy`):
+1. `IZwiftApp.PairAsync` (Windows `WinZwift`) starts the launcher.
+2. It presses LET'S GO (UPDATE LATER first if it offers one), found by `ITextReader.Lines` + `TextFind.Phrase`, until
+   `ZwiftApp` runs (2 min). The legend says "Zwift is starting: wait" (`LaunchStage.Zwift`).
+3. Once `Log.txt` shows the pairing or home screen (`ZwiftLog.LooksForDevices`), it calls `pressNow` and the legend
+   says "press it now" (`LaunchStage.ZwiftPress`). Only screens logged after the step began count: the file can still
+   be the last run's. With no such screen it asks anyway after 90 s. On 2026-12-04 the legend asked for the press at
+   once, a minute before Zwift could take it.
+4. It waits for "Comms established with Zwift Click XXXX" in `Log.txt` (3 min), 8 s more, then WM_CLOSE (ended after
+   30 s).
+
+
 MyWhoosh starts either way. Not due, no launcher or Zwift running already: MyWhoosh at once. The control command
 `zwift` (`TrainerBridge.exe zwift`) runs the step now without MyWhoosh; `status` says when Zwift last paired the Click.
 Whether it worked shows on the next connection (`LeftUnlockCheck`). Not tried live yet.

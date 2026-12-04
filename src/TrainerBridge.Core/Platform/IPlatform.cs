@@ -55,8 +55,9 @@ public interface IZwiftApp
     /// <summary>
     /// Starts the Zwift app, waits until it has connected the puck at <paramref name="address"/> (the user wakes it with a
     /// press), closes the app; true when the app connected the puck. Gives up (and closes the app) after a few minutes.
+    /// <paramref name="pressNow"/> is called once, when the app looks for devices: then is the time for the press.
     /// </summary>
-    Task<bool> PairAsync(string address, CancellationToken ct);
+    Task<bool> PairAsync(string address, Action pressNow, CancellationToken ct);
 }
 
 /// <summary>A Bluetooth LE peripheral that the platform keeps connected (reconnects by itself) while <see cref="RunAsync"/> runs.</summary>
