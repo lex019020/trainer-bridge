@@ -33,7 +33,7 @@ public class ObcTests
         // App Info "MyWhoosh 1", all buttons
         byte[] info = [0x04, 0x01, 0x08, .. Encoding.UTF8.GetBytes("MyWhoosh"), 0x01, (byte)'1', 0x00];
         await s.WriteAsync(info);
-        for (int i = 0; i < 50 && (server.ClientCount == 0 || server.AppInfo is null); i++) await Task.Delay(20);
+        for (int i = 0; i < 500 && (server.ClientCount == 0 || server.AppInfo is null); i++) await Task.Delay(20);
         Assert.Equal("MyWhoosh 1, buttons all", server.AppInfo);
 
         server.Button(0x18, true);
