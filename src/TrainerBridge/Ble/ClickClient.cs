@@ -437,19 +437,23 @@ sealed class ClickClient : BleLink, IClickDevice
                 });
             return;
         }
-        // counted before anything else may return: their timing tells whether the Zwift app has enabled the left puck
-        if (ZwiftClick.IsChallenge(b)) _unlock.Challenge(LastFrameUtc);
+        // their timing tells whether the left puck is enabled; answered by the unlock helper with frames logged too
+        if (ZwiftClick.IsChallenge(b))
+        {
+            _unlock.Challenge(LastFrameUtc);
+            string at = $"{_unlock.Up(LastFrameUtc).TotalSeconds:0.0} s after the handshake";
+            if (ResolveHelper() is { } helper && KeepAwakeWhen())
+            {
+                Log.Info($"{_tag}: unlock challenge {at}: asking the unlock helper");
+                TryHelperUnlock(helper, b);
+            }
+            else
+                Log.Info($"{_tag}: unlock challenge {at} (no helper; ignored)");
+            return;
+        }
         if (LogFrames) return;
         if (b.Length > 0 && b[0] == ZwiftClick.OpDeviceInfo && !_verbose) return;
         if (ZwiftClick.Status(b) is { } st) { if (_verbose) Log.Info($"{_tag}: status field {st.Field} mode {st.Mode}"); return; }
-        if (ZwiftClick.IsChallenge(b))
-        {
-            if (ResolveHelper() is { } helper && KeepAwakeWhen())
-                TryHelperUnlock(helper, b);
-            else
-                Log.Info($"{_tag}: unlock challenge (no helper; ignored)");
-            return;
-        }
         if (_verbose || (b.Length > 0 && b[0] != ZwiftClick.OpEmpty))
             Log.Info($"{_tag}: frame on {BleUtil.Short(sender.Uuid)} [{Log.Hex(b)}]");
     }

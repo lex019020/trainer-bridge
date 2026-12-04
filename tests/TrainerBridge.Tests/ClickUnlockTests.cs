@@ -5,7 +5,8 @@ namespace TrainerBridge.Tests;
 
 /// <summary>
 /// The left Click's Zwift unlock from its frames, with the timings logged on the laptop (firmware 1.0.1): not enabled,
-/// the challenge comes at about +3.5 s and again at about +20 s; enabled (after the Zwift app), only the first one.
+/// the challenge comes at about +3.5 s and again at about +20 s; enabled (after the Zwift app), only the first one by
+/// 30 s, and now and then a late one that changes nothing.
 /// </summary>
 public class ClickUnlockTests
 {
@@ -82,6 +83,45 @@ public class ClickUnlockTests
         Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(54)));
         c.ButtonFrame(At(58.8));
         Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(59)));
+    }
+
+    [Fact]
+    public void ALateChallengeDoesNotTurnAnEnabledPuckNotEnabled()
+    {
+        // 2026-12-04 16:27, laptop: challenges at +5.2 s and +92.7 s after a reboot, presses until the RESET that the
+        // late one caused; in another session presses went on 190 s after such a late challenge
+        var c = Started();
+        c.Challenge(At(5.2));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(30)));
+        c.Challenge(At(92.7));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(92.8)));
+        c.ButtonFrame(At(150));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(200)));
+    }
+
+    [Fact]
+    public void AReconnectWithoutARebootBringsNoEarlyChallenge()
+    {
+        // 2026-12-04 16:34: no challenge by 30 s, then one at +37.3 s, presses all along
+        var c = Started();
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(30)));
+        c.Challenge(At(37.3));
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(40)));
+        c.ButtonFrame(At(56.4));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(57)));
+    }
+
+    [Fact]
+    public void PressesPastTheLockTimeOutweighARepeatButNotALockFrame()
+    {
+        var c = Started();
+        c.Challenge(At(3.5));
+        c.Challenge(At(20));
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(25)));
+        c.ButtonFrame(At(58));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(58.1)));
+        c.Lock();
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(60)));
     }
 
     [Fact]

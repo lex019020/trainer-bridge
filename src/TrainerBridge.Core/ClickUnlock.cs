@@ -16,16 +16,22 @@ public enum ClickUnlock
 /// it, and the puck keeps it for about a day, through reconnects and RESETs. Seen on the laptop (firmware 1.0.1): a few
 /// seconds after the handshake the puck sends its unlock challenge (<c>FF 03</c>, about +4 s). Not enabled, it sends it
 /// again about 16 s later (about +20 s) and about 50 s after connecting it simply stops sending presses (no lock frame
-/// at all); enabled, it sends the first one only. So a challenge in the repeat window (or a second one) means not
-/// enabled; an early challenge and nothing else by <see cref="DecideAt"/> means enabled; no challenge at all stays
-/// unknown (the first one can be missed while the link is set up). A button frame after <see cref="LockAfter"/> proves
-/// it enabled, a lock frame (<see cref="ZwiftClick.IsLock"/>, other firmware) proves it not.
+/// at all); enabled, it sends the first one only by then. So a challenge in the repeat window (or a second one) before
+/// <see cref="DecideAt"/> means not enabled; an early challenge and nothing else by then means enabled; no challenge at
+/// all stays unknown (the first one can be missed while the link is set up, and a reconnect without a reboot brings
+/// none). A challenge from <see cref="DecideAt"/> on says nothing: an enabled puck sends one now and then too (seen
+/// about 90 s after a reboot, and 37 s into a reconnect without one) and goes on sending presses. A button frame after
+/// <see cref="LockAfter"/> proves it enabled, whatever came before; a lock frame (<see cref="ZwiftClick.IsLock"/>,
+/// other firmware) proves it not.
 /// </summary>
 public sealed class LeftUnlockCheck
 {
     /// <summary>A challenge this soon after the handshake is the first one; a later one is the repeat.</summary>
     public static readonly TimeSpan FirstBefore = TimeSpan.FromSeconds(12);
-    /// <summary>No repeat by then (after an early challenge): enabled. Comes before the left's RESET (40 s).</summary>
+    /// <summary>
+    /// No repeat by then (after an early challenge): enabled. Comes before the left's RESET (40 s). A challenge from
+    /// then on is not counted.
+    /// </summary>
     public static readonly TimeSpan DecideAt = TimeSpan.FromSeconds(30);
     /// <summary>A not enabled puck stops sending button frames about 48–52 s after connecting: one after this proves it enabled.</summary>
     public static readonly TimeSpan LockAfter = TimeSpan.FromSeconds(55);
@@ -52,8 +58,10 @@ public sealed class LeftUnlockCheck
         lock (_gate)
         {
             if (_start == DateTime.MinValue) return;
+            var up = now - _start;
+            if (up >= DecideAt) return; // an enabled puck sends a late one now and then too
             _challenges++;
-            if (_challenges == 1 && now - _start < FirstBefore) _early = true;
+            if (_challenges == 1 && up < FirstBefore) _early = true;
             else _repeat = true;
         }
     }
@@ -84,8 +92,10 @@ public sealed class LeftUnlockCheck
         lock (_gate)
         {
             if (_start == DateTime.MinValue) return ClickUnlock.Unknown;
-            if (_lock || _repeat) return ClickUnlock.NotEnabled;
+            if (_lock) return ClickUnlock.NotEnabled;
+            // presses still coming after the time a not enabled puck stops: that is the proof, whatever the challenges said
             if (_framesAfterLock) return ClickUnlock.Enabled;
+            if (_repeat) return ClickUnlock.NotEnabled;
             if (now - _start >= DecideAt && _early) return ClickUnlock.Enabled;
             return ClickUnlock.Unknown;
         }
