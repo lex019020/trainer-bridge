@@ -606,6 +606,8 @@ public sealed class BridgeEngine : IAsyncDisposable
         if (!_cfg.MenuNavigation || Watcher.State is not { InMenu: true, Fresh: true } st) return false;
         var screen = st.Menu!.Screen;
         bool leftInUse = LeftInUse;
+        // a held letter asked first (Z held: close MyWhoosh?): the letters answer it, the left Click or not
+        bool confirming = Menus.AwaitsConfirm;
         bool any = false;
         foreach (var b in new[] { ClickButtons.Y, ClickButtons.Z, ClickButtons.A, ClickButtons.B, ClickButtons.Plus })
         {
@@ -613,7 +615,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             any = true;
             if (b is ClickButtons.A or ClickButtons.Z or ClickButtons.Y) lock (_letterLock) _menuLetters.Add(b.ToString());
             var holdKey = b switch { ClickButtons.Y => MenuKey.Main, ClickButtons.Z => MenuKey.HoldZ, ClickButtons.A => MenuKey.HoldA, _ => MenuKey.HoldB };
-            var move = LeftClick.RightLetterMove(b, leftInUse);
+            var move = LeftClick.RightLetterMove(b, leftInUse, confirming);
             // a letter that also has a hold action on this screen moves the frame on release instead of on press
             MenuPress? hold = b == ClickButtons.Plus ? new MenuPress(MenuKey.Activate, MenuKey.Back)
                 : screen.Hold(holdKey) is not null ? new MenuPress(move, holdKey) : null;

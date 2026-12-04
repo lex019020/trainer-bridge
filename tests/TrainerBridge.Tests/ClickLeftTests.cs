@@ -76,6 +76,9 @@ public class ClickLeftTests
             Assert.Null(LeftClick.RightLetterMove(letter, leftInUse: true));
         // "+" is no move either way: it presses the item
         Assert.Null(LeftClick.RightLetterMove(ClickButtons.Plus, leftInUse: false));
+        // Z held asked "close MyWhoosh?": A answers it even with the left Click in use (2026-12-04: it did nothing)
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Right, LeftClick.RightLetterMove(ClickButtons.A, leftInUse: true, confirming: true));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Left, LeftClick.RightLetterMove(ClickButtons.Z, leftInUse: true, confirming: true));
     }
 
     [Fact]
