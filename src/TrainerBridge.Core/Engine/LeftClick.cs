@@ -48,6 +48,19 @@ public static class LeftClick
         _ => LeftAction.None,
     };
 
+    /// <summary>
+    /// How a letter of the right Click moves the frame in a menu (Y up, Z left, A right, B down). With the left Click in
+    /// use it does not: the left's arrows move the frame, and the letters only do their holds.
+    /// </summary>
+    public static Menus.MenuKey? RightLetterMove(ClickButtons letter, bool leftInUse) => leftInUse ? null : letter switch
+    {
+        ClickButtons.Y => Menus.MenuKey.Up,
+        ClickButtons.Z => Menus.MenuKey.Left,
+        ClickButtons.A => Menus.MenuKey.Right,
+        ClickButtons.B => Menus.MenuKey.Down,
+        _ => null,
+    };
+
     /// <summary>The name a steering button has among the letter buttons (ClickJunction, ClickObcButtons keys).</summary>
     public static string? SteerName(LeftAction action) => action switch
     {

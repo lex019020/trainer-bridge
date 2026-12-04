@@ -565,10 +565,13 @@ public sealed class BridgeEngine : IAsyncDisposable
         Log.Info(opened ? "click Y held: MyWhoosh menu opened" : "click Y held: not riding, nothing to open");
     }
 
-    /// <summary>A menu button that may be held: the short action runs on release, the hold action once held long enough.</summary>
-    sealed class MenuPress(MenuKey shortKey, MenuKey holdKey)
+    /// <summary>
+    /// A menu button that may be held: the short action (if any) runs on release, the hold action once held long enough.
+    /// </summary>
+    sealed class MenuPress(MenuKey? shortKey, MenuKey holdKey)
     {
-        public readonly MenuKey Short = shortKey, Hold = holdKey;
+        public readonly MenuKey? Short = shortKey;
+        public readonly MenuKey Hold = holdKey;
         public readonly DateTime DownUtc = DateTime.UtcNow;
         public bool Released, HoldFired;
     }
@@ -594,27 +597,30 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     /// <summary>
     /// In a MyWhoosh menu: Y/Z/A/B move the frame up/left/right/down, "+" presses the selected item (on release),
-    /// holding "+" goes back, holding Y presses the screen's main button (then Y moves up on release).
+    /// holding "+" goes back, holding Y presses the screen's main button (then Y moves up on release). With the left
+    /// Click in use its arrows move the frame: the letters then only do their holds ("+" stays as it is).
     /// Runs off the Bluetooth thread. False when no menu is on the screen.
     /// </summary>
     bool MenuButtons(ClickButtons pressed)
     {
         if (!_cfg.MenuNavigation || Watcher.State is not { InMenu: true, Fresh: true } st) return false;
         var screen = st.Menu!.Screen;
+        bool leftInUse = LeftInUse;
         bool any = false;
         foreach (var b in new[] { ClickButtons.Y, ClickButtons.Z, ClickButtons.A, ClickButtons.B, ClickButtons.Plus })
         {
             if (!pressed.HasFlag(b)) continue;
             any = true;
             if (b is ClickButtons.A or ClickButtons.Z or ClickButtons.Y) lock (_letterLock) _menuLetters.Add(b.ToString());
-            var arrow = b switch { ClickButtons.Y => MenuKey.Up, ClickButtons.Z => MenuKey.Left, ClickButtons.A => MenuKey.Right, _ => MenuKey.Down };
             var holdKey = b switch { ClickButtons.Y => MenuKey.Main, ClickButtons.Z => MenuKey.HoldZ, ClickButtons.A => MenuKey.HoldA, _ => MenuKey.HoldB };
+            var move = LeftClick.RightLetterMove(b, leftInUse);
             // a letter that also has a hold action on this screen moves the frame on release instead of on press
             MenuPress? hold = b == ClickButtons.Plus ? new MenuPress(MenuKey.Activate, MenuKey.Back)
-                : screen.Hold(holdKey) is not null ? new MenuPress(arrow, holdKey) : null;
+                : screen.Hold(holdKey) is not null ? new MenuPress(move, holdKey) : null;
             if (hold is null)
             {
-                RunMenu(b, arrow);
+                if (move is { } m) RunMenu(b, m);
+                else Log.Info($"click {b}: menu {screen.Name}: nothing (the left Click's arrows move the frame)");
                 continue;
             }
             lock (_letterLock) _menuPresses[b] = hold;
@@ -648,7 +654,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             if (!p.HoldFired)
             {
                 RaiseHold(Letter(b), HoldStage.Released, p.DownUtc, _cfg.MenuHoldMs, p.Hold.ToString());
-                RunMenu(b, p.Short);
+                if (p.Short is { } k) RunMenu(b, k);
             }
             released &= ~b;
         }

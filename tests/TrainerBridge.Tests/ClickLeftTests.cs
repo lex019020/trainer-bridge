@@ -65,6 +65,20 @@ public class ClickLeftTests
     }
 
     [Fact]
+    public void WithTheLeftClickInUseTheRightLettersDoNotMoveTheFrame()
+    {
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Up, LeftClick.RightLetterMove(ClickButtons.Y, leftInUse: false));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Left, LeftClick.RightLetterMove(ClickButtons.Z, leftInUse: false));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Right, LeftClick.RightLetterMove(ClickButtons.A, leftInUse: false));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Down, LeftClick.RightLetterMove(ClickButtons.B, leftInUse: false));
+        // the left's arrows move it then; the letters keep only their holds
+        foreach (var letter in new[] { ClickButtons.Y, ClickButtons.Z, ClickButtons.A, ClickButtons.B })
+            Assert.Null(LeftClick.RightLetterMove(letter, leftInUse: true));
+        // "+" is no move either way: it presses the item
+        Assert.Null(LeftClick.RightLetterMove(ClickButtons.Plus, leftInUse: false));
+    }
+
+    [Fact]
     public void InARideLeftAndRightSteerMinusShiftsDownUpAndDownAreFree()
     {
         Assert.Equal(LeftAction.SteerLeft, LeftClick.For(ClickButtons.Left, inMenu: false));
