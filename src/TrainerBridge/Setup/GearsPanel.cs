@@ -9,6 +9,7 @@ namespace TrainerBridge.Setup;
 /// Choosing the gears in plain terms (the setup's and the settings' Gears page): four cards — three tables and one of
 /// your own — each with what it means on the bike for your weight, the gears on a line; FLAT's own gears (flat-road,
 /// the same, your own) with their line; and the start gear, holding to keep shifting and smooth shifts as settings rows.
+/// On a wide page (a full-screen window on a 1080p screen) SIM and FLAT sit side by side, so that the page does not scroll.
 /// </summary>
 sealed class GearsPanel : TableLayoutPanel
 {
@@ -23,9 +24,17 @@ sealed class GearsPanel : TableLayoutPanel
     readonly ToggleSwitch _repeat, _smooth;
     readonly Label _summary, _flatNote;
     readonly SettingsGroup.Row _startRow;
-    readonly GearStrip _strip = new(), _flatStrip = new() { Legend = "blue: the FLAT gears   grey: the gears above" };
-    readonly TableLayoutPanel _cards, _flatCards;
+    readonly GearStrip _strip = new(), _flatStrip = new() { Legend = "blue: the FLAT gears   grey: the SIM gears" };
+    readonly TableLayoutPanel _cards, _flatCards, _simColumn = Column(), _flatColumn = Column();
+    readonly Label _flatTitle;
+    readonly SettingsGroup _rows = new();
+    readonly InfoBar? _ownBar;
+    bool _wide;
+    int _rowsAt;
     double _massKg;
+
+    /// <summary>From this page width on (at 100 %) SIM and FLAT sit side by side.</summary>
+    const int WideFrom = 960;
     int _autoStart;
     bool _loading = true;
 
@@ -39,15 +48,13 @@ sealed class GearsPanel : TableLayoutPanel
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Dock = DockStyle.Top;
-        ColumnCount = 1;
-        GrowStyle = TableLayoutPanelGrowStyle.AddRows;
-        ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         BackColor = Color.Transparent;
         Margin = Padding.Empty;
 
         if (cfg.OwnRatios)
-            Add(new InfoBar($"config.json has its own list of ratios (GearRatios, {cfg.GearRatios.Length} gears): it is used, the " +
-                            "choices below are not. Remove GearRatios from config.json to choose here.", GlyphKind.Warning) { Margin = new Padding(0, 0, 0, 8) });
+            _ownBar = new InfoBar($"config.json has its own list of ratios (GearRatios, {cfg.GearRatios.Length} gears): it is used, the " +
+                                  "choices below are not. Remove GearRatios from config.json to choose here.", GlyphKind.Warning) { Margin = new Padding(0, 0, 0, 8) };
+        Put(_simColumn, Fluent.Label("With climbs (SIM)", Fluent.BodyStrong, null, new Padding(0, 0, 0, 6)));
 
         _cards = new TableLayoutPanel
         {
@@ -60,7 +67,7 @@ sealed class GearsPanel : TableLayoutPanel
         AddOption(GearPreset.Climbing, "For climbs", 1, 0);
         AddOption(GearPreset.Fine, "Fine steps", 0, 1);
         var own = AddOption(GearPreset.Custom, "My own", 1, 1);
-        Add(_cards);
+        Put(_simColumn, _cards);
 
         _easiest = Number(0.25m, 1.50m, 0.05m, cfg.GearEasiest);
         _hardest = Number(1.50m, 6.00m, 0.10m, cfg.GearHardest);
@@ -69,14 +76,14 @@ sealed class GearsPanel : TableLayoutPanel
         // the step nearest the saved count
         double saved = GearTable.StepPercent(GearTable.Even(cfg.GearEasiest, cfg.GearHardest, cfg.GearCount));
         _steps.SelectedIndex = Array.IndexOf(StepChoices, StepChoices.MinBy(s => Math.Abs(s.Percent - saved)));
-        var inputs = new TableLayoutPanel { AutoSize = true, ColumnCount = 4, RowCount = 2, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
+        // one under the other: the card is a quarter of the page wide
+        var inputs = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 3, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
         inputs.Controls.Add(Caption("Easiest"), 0, 0);
         inputs.Controls.Add(_easiest, 1, 0);
-        inputs.Controls.Add(Caption("Hardest"), 2, 0);
-        inputs.Controls.Add(_hardest, 3, 0);
-        inputs.Controls.Add(Caption("Steps"), 0, 1);
-        inputs.Controls.Add(_steps, 1, 1);
-        inputs.SetColumnSpan(_steps, 3);
+        inputs.Controls.Add(Caption("Hardest"), 0, 1);
+        inputs.Controls.Add(_hardest, 1, 1);
+        inputs.Controls.Add(Caption("Steps"), 0, 2);
+        inputs.Controls.Add(_steps, 1, 2);
         own.AddBelow(inputs);
 
         var stripCard = new Card { Padding = new Padding(16, 12, 16, 8), Margin = new Padding(0, 0, 0, 6) };
@@ -89,14 +96,15 @@ sealed class GearsPanel : TableLayoutPanel
         stripCard.Add(head);
         _strip.Margin = new Padding(0, 6, 0, 0);
         stripCard.Add(_strip);
-        Add(stripCard);
+        Put(_simColumn, stripCard);
 
         // FLAT: no climbs there, so gears of its own around the cruising gear, up to a sprint
-        Add(Fluent.Label("On a flat road (FLAT)", Fluent.BodyStrong, null, new Padding(0, 12, 0, 0)));
+        _flatTitle = Fluent.Label("On a flat road (FLAT)", Fluent.BodyStrong, null, new Padding(0, 12, 0, 0));
+        Put(_flatColumn, _flatTitle);
         _flatNote = Fluent.Label("FLAT has no climbs, so it can ride gears of its own: from easy spinning to a sprint, in small steps. " +
                                  "Going between SIM and FLAT keeps the load: the gear nearest the one you ride.",
                                  Fluent.Caption, Fluent.TextSecondary, new Padding(0, 2, 0, 6));
-        Add(_flatNote);
+        Put(_flatColumn, _flatNote);
         _flatCards = new TableLayoutPanel
         {
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = 2, RowCount = 2,
@@ -105,11 +113,11 @@ sealed class GearsPanel : TableLayoutPanel
         _flatCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _flatCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         AddFlatOption(FlatGearPreset.FlatRoad, "Flat-road gears", 0, 0);
-        AddFlatOption(FlatGearPreset.Same, "The same as above", 1, 0);
+        AddFlatOption(FlatGearPreset.Same, "The same as in SIM", 1, 0);
         var flatOwn = AddFlatOption(FlatGearPreset.Custom, "My own", 0, 1);
         _flatCards.SetColumnSpan(flatOwn, 2);
         flatOwn.Margin = new Padding(0, 0, 0, 6);
-        Add(_flatCards);
+        Put(_flatColumn, _flatCards);
 
         _flatEasiest = Number(0.50m, 3.00m, 0.05m, cfg.FlatGearEasiest);
         _flatHardest = Number(2.00m, 6.00m, 0.10m, cfg.FlatGearHardest);
@@ -128,17 +136,18 @@ sealed class GearsPanel : TableLayoutPanel
 
         var flatStripCard = new Card { Padding = new Padding(16, 10, 16, 8), Margin = new Padding(0, 0, 0, 6) };
         flatStripCard.Add(_flatStrip);
-        Add(flatStripCard);
+        Put(_flatColumn, flatStripCard);
+        _flatColumn.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _rowsAt = _flatColumn.RowCount++;      // the rows go here when SIM and FLAT sit side by side
 
         _start =new NumericUpDown { Minimum = 1, Maximum = 60, Width = 72, Font = Fluent.Body };
         _repeat = new ToggleSwitch(cfg.GearRepeat);
         _smooth = new ToggleSwitch(cfg.ShiftSmoothingS > 0);
-        var rows = new SettingsGroup();
-        _startRow = rows.AddRow("Start in gear", "", _start);
-        rows.AddRow("Hold + or − to keep shifting",
+        _startRow = _rows.AddRow("Start in gear", "", _start);
+        _rows.AddRow("Hold + or − to keep shifting",
             $"after {cfg.GearRepeatDelayMs / 1000.0:0.0#} s, one gear every {cfg.GearRepeatMs / 1000.0:0.0#} s", _repeat);
-        rows.AddRow("Smooth shifts", "the resistance changes over about a second, as a real bike speeds up", _smooth);
-        Add(rows);
+        _rows.AddRow("Smooth shifts", "the resistance changes over about a second, as a real bike speeds up", _smooth);
+        Arrange(wide: false, px: v => v);   // (before the window scales to the screen: plain numbers)
 
         var chosen = _options.FirstOrDefault(o => o.Preset == cfg.Gears) ?? _options[0];
         Choose(chosen.Card);
@@ -238,7 +247,7 @@ sealed class GearsPanel : TableLayoutPanel
         foreach (var o in _flatOptions)
         {
             var table = GearTable.ForFlat(o.Preset, now, (double)_flatEasiest.Value, (double)_flatHardest.Value, FlatCount());
-            o.Card.Description.Text = (o.Preset == FlatGearPreset.Same ? "The gears above in FLAT too. " : "") + GearInfo.DescribeFlat(table, _massKg, _cfg);
+            o.Card.Description.Text = (o.Preset == FlatGearPreset.Same ? "The SIM gears in FLAT too. " : "") + GearInfo.DescribeFlat(table, _massKg, _cfg);
         }
         _flatStrip.Show(FlatRatios(), now);
         ShowStart();
@@ -291,16 +300,70 @@ sealed class GearsPanel : TableLayoutPanel
         return card;
     }
 
-    void Add(Control c)
+    static TableLayoutPanel Column() => new()
     {
-        RowCount++;
-        RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        Controls.Add(c, 0, RowCount - 1);
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = 1, BackColor = Color.Transparent,
+        Margin = Padding.Empty, GrowStyle = TableLayoutPanelGrowStyle.AddRows, ColumnStyles = { new ColumnStyle(SizeType.Percent, 100) },
+    };
+
+    static void Put(TableLayoutPanel table, Control c)
+    {
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        table.Controls.Add(c, 0, table.RowCount++);
     }
 
-    /// <summary>Long lines wrap at this width (the page's).</summary>
+    /// <summary>
+    /// SIM and FLAT one under the other, then the rows; or side by side (<paramref name="wide"/>), the rows under FLAT
+    /// (SIM's cards are the taller ones). The warning, if any, goes across. <paramref name="px"/> turns sizes at 100 %
+    /// into this screen's.
+    /// </summary>
+    void Arrange(bool wide, Func<int, int> px)
+    {
+        _wide = wide;
+        SuspendLayout();
+        Controls.Clear();
+        RowStyles.Clear();
+        ColumnStyles.Clear();
+        ColumnCount = wide ? 2 : 1;
+        for (int i = 0; i < ColumnCount; i++) ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / ColumnCount));
+        RowCount = 0;
+        if (_ownBar is not null) Across(_ownBar);
+        int row = RowCount++;
+        RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(_simColumn, 0, row);
+        if (wide)
+        {
+            Controls.Add(_flatColumn, 1, row);
+            _flatColumn.Controls.Add(_rows, 0, _rowsAt);
+        }
+        else
+        {
+            Across(_flatColumn);
+            Across(_rows);
+        }
+        _simColumn.Margin = new Padding(0, 0, wide ? px(12) : 0, 0);
+        _flatColumn.Margin = new Padding(wide ? px(12) : 0, 0, 0, 0);
+        _flatTitle.Margin = new Padding(0, wide ? 0 : px(12), 0, 0);
+        _rows.Margin = new Padding(0, wide ? px(6) : 0, 0, 0);
+        ResumeLayout(true);
+    }
+
+    void Across(Control c)
+    {
+        int row = RowCount++;
+        RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(c, 0, row);
+        SetColumnSpan(c, ColumnCount);
+    }
+
+    /// <summary>Long lines wrap at this width (the page's); from <see cref="WideFrom"/> on SIM and FLAT go side by side.</summary>
     public void WrapAt(int width)
     {
+        bool wide = width >= this.Px(WideFrom);
+        if (wide != _wide) Arrange(wide, this.Px);
+        if (_ownBar is not null) _ownBar.Message.MaximumSize = new Size(Math.Max(200, width - this.Px(60)), 0);
+        _startRow.Description!.MaximumSize = new Size(Math.Max(200, width - this.Px(160)), 0);
+        if (wide) width = (width - this.Px(24)) / 2;    // each column's
         int half = Math.Max(160, width / 2 - this.Px(3 + 28 + 28 + 4));
         foreach (var o in _options) { o.Card.Description.MaximumSize = new Size(half, 0); o.Card.Title.MaximumSize = new Size(half, 0); }
         int whole = Math.Max(300, width - this.Px(28 + 28 + 4));
@@ -312,9 +375,6 @@ sealed class GearsPanel : TableLayoutPanel
         }
         _flatNote.MaximumSize = new Size(Math.Max(200, width - this.Px(8)), 0);
         _flatStrip.Width = Math.Max(300, width - this.Px(34));
-        foreach (Control c in Controls)
-            if (c is InfoBar bar) bar.Message.MaximumSize = new Size(Math.Max(200, width - this.Px(60)), 0);
-        _startRow.Description!.MaximumSize = new Size(Math.Max(200, width - this.Px(160)), 0);
         _strip.Width = Math.Max(300, width - this.Px(34));
     }
 

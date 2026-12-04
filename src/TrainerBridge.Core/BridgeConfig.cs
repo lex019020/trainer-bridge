@@ -5,8 +5,19 @@ namespace TrainerBridge.Core;
 
 public enum PowerSource { Auto, Trainer, Meter }
 
-/// <summary>How the bridge tries to keep the right Click v2 awake between presses (it switches off after about a minute).</summary>
-public enum ClickKeepAlive { None, Handshake, BatteryRead, Get, Reset }
+/// <summary>
+/// How the bridge keeps a Click v2 puck usable: the right one switches off about a minute after the last press, the left
+/// one stops sending presses about 50 s after connecting unless the Zwift app has enabled it. Reset: a RESET (reboot)
+/// on a timer. Auto (the left puck): the RESET only while the puck is not known to be enabled (by the Zwift app or an unlock helper, see
+/// <see cref="LeftUnlockCheck"/>); on the right puck Auto is the same as Reset.
+/// </summary>
+public enum ClickKeepAlive { None, Handshake, BatteryRead, Get, Reset, Auto }
+
+/// <summary>
+/// How the left Click gets enabled (<see cref="BridgeConfig.ClickUnlockBy"/>): an external unlock helper when there is
+/// one, the Zwift app started before MyWhoosh, or neither (the RESET keep-alive as needed).
+/// </summary>
+public enum ClickUnlockMethod { Helper, Zwift, None }
 
 public enum GearMode
 {
@@ -34,9 +45,17 @@ public sealed class BridgeConfig
     /// </summary>
     public string LeftClickAddress { get; set; } = "";
     /// <summary>
+    /// The left puck's keep-alive. Auto (default): the bridge tells from the puck's frames whether the Zwift app has
+    /// enabled it (pairing it once in the Zwift app does that for about a day); enabled, it gets no RESET (it neither
+    /// locks nor, connected, sleeps), otherwise the RESET of <see cref="LeftClickKeepAliveSeconds"/> as before. Reset:
+    /// always the RESET. None: never (presses stop about 50 s after connecting unless the Zwift app has enabled it).
+    /// </summary>
+    public ClickKeepAlive LeftClickKeepAlive { get; set; } = ClickKeepAlive.Auto;
+    /// <summary>
     /// Without the Zwift app's unlock the left puck stops sending presses about 50 s after it connects (it says nothing:
     /// they just stop). A RESET this many seconds after it (re)connects keeps it going: it is back in about 7 s. While
-    /// buttons are pressed the RESET waits for a pause, at most 5 s more.
+    /// buttons are pressed the RESET waits for a pause, at most 5 s more. With <see cref="LeftClickKeepAlive"/> = Auto
+    /// only while the puck is not known to be enabled (by the Zwift app or an unlock helper).
     /// </summary>
     public int LeftClickKeepAliveSeconds { get; set; } = 40;
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
@@ -222,7 +241,8 @@ public sealed class BridgeConfig
     /// The right puck switches itself off 66 s after the last press; the handshake, GET page requests and battery
     /// reads do not change that (tried live). Reset: after <see cref="ClickKeepAliveSeconds"/> without presses the
     /// bridge sends RESET (0x18); the puck reboots, Windows reconnects it within about 3 s and it stays usable
-    /// without a waking press. Costs a gap of about 5 s per minute of idling.
+    /// without a waking press. Costs a gap of about 5 s per minute of idling. Not while the left puck is connected and
+    /// enabled (with <see cref="LeftClickKeepAlive"/> Auto or None): then the right one does not sleep.
     /// </summary>
     public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.Reset;
     /// <summary>
@@ -235,11 +255,26 @@ public sealed class BridgeConfig
 
     /// <summary>
     /// Optional external responder for the Click's unlock challenge. If set to a program's path (or if a file named
-    /// <c>click-unlock-helper.exe</c>/<c>.cmd</c>/<c>.bat</c> sits next to TrainerBridge.exe), the bridge hands it the
+    /// <c>click-unlock-helper*.exe</c>/<c>.cmd</c>/<c>.bat</c> sits next to TrainerBridge.exe), the bridge hands it the
     /// challenge (<c>&lt;helper&gt; sign &lt;hex&gt;</c>) and writes back the hex it prints. Empty by default; the bridge
     /// ships no such helper.
     /// </summary>
     public string ClickUnlockHelper { get; set; } = "";
+    /// <summary>
+    /// How the left Click gets enabled (without that it stops sending presses about 50 s after connecting, and the
+    /// bridge reboots it with a RESET every 40 s): <c>Helper</c> (default) = the external unlock helper above, when there
+    /// is one (without one, nothing: the RESET as needed); <c>Zwift</c> = start the Zwift app before MyWhoosh (from the
+    /// Click's offer) once the left Click was last paired in Zwift <see cref="ZwiftUnlockHours"/> ago or more, let it
+    /// pair the Click (a press on the left Click), close it, then start MyWhoosh; <c>None</c> = neither.
+    /// </summary>
+    public ClickUnlockMethod ClickUnlockBy { get; set; } = ClickUnlockMethod.Helper;
+    /// <summary>
+    /// <c>ClickUnlockBy</c> Zwift: the Zwift app is started again once its last pairing of the left Click is this many
+    /// hours old (the pairing holds for about a day), or when the bridge saw the left Click not enabled since then.
+    /// </summary>
+    public int ZwiftUnlockHours { get; set; } = 20;
+    /// <summary>The Zwift launcher (empty: <c>Zwift\ZwiftLauncher.exe</c> under Program Files (x86)). Signed in already.</summary>
+    public string ZwiftLauncher { get; set; } = "";
 
     /// <summary>DirCon TCP port (BikeControl found MyWhoosh on Windows unreliable on 36866, it uses 36868 and up).</summary>
     public int DirConPort { get; set; } = 36868;
@@ -317,6 +352,9 @@ public sealed class BridgeConfig
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
         OwnErgStepW = Math.Clamp(OwnErgStepW, 1, 50);
         LeftClickKeepAliveSeconds = Math.Clamp(LeftClickKeepAliveSeconds, 15, 44);
+        if (LeftClickKeepAlive is not (ClickKeepAlive.Auto or ClickKeepAlive.Reset or ClickKeepAlive.None)) LeftClickKeepAlive = ClickKeepAlive.Auto;
+        if (!Enum.IsDefined(ClickUnlockBy)) ClickUnlockBy = ClickUnlockMethod.Helper;
+        ZwiftUnlockHours = Math.Clamp(ZwiftUnlockHours, 1, 23);
         RideSwitchHoldMs = Math.Clamp(RideSwitchHoldMs, 800, 6000);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;

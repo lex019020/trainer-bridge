@@ -1,0 +1,131 @@
+using System.Text.Json;
+using TrainerBridge.Core;
+
+namespace TrainerBridge.Tests;
+
+/// <summary>
+/// The left Click's Zwift unlock from its frames, with the timings logged on the laptop (firmware 1.0.1): not enabled,
+/// the challenge comes at about +3.5 s and again at about +20 s; enabled (after the Zwift app), only the first one.
+/// </summary>
+public class ClickUnlockTests
+{
+    static readonly DateTime T0 = new(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
+    static DateTime At(double s) => T0.AddSeconds(s);
+
+    static LeftUnlockCheck Started()
+    {
+        var c = new LeftUnlockCheck();
+        c.Start(T0);
+        return c;
+    }
+
+    [Fact]
+    public void OneEarlyChallengeAndNoRepeatIsEnabledBeforeTheReset()
+    {
+        var c = Started();
+        c.Challenge(At(4.0));
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(20)));
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(29.9)));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(30)));
+        // decided before the left's RESET (LeftClickKeepAliveSeconds 40, at most 44)
+        Assert.True(LeftUnlockCheck.DecideAt < TimeSpan.FromSeconds(40));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(160)));
+    }
+
+    [Fact]
+    public void ARepeatedChallengeIsNotEnabled()
+    {
+        var c = Started();
+        c.Challenge(At(3.5));
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(10)));
+        c.Challenge(At(20.1));
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(20.2)));
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(60)));
+    }
+
+    [Fact]
+    public void AChallengeInTheRepeatWindowAloneIsNotEnabled()
+    {
+        // 2026-11-29: one session logged only the +17.8 s challenge (the first one was missed while connecting)
+        var c = Started();
+        c.Challenge(At(17.8));
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(18)));
+    }
+
+    [Fact]
+    public void TwoEarlyChallengesAreNotEnabledEither()
+    {
+        var c = Started();
+        c.Challenge(At(3));
+        c.Challenge(At(9));
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(30)));
+    }
+
+    [Fact]
+    public void NoChallengeStaysUnknown()
+    {
+        var c = Started();
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(30)));
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(120)));
+        // before any handshake nothing counts
+        var none = new LeftUnlockCheck();
+        none.Challenge(At(4));
+        Assert.Equal(ClickUnlock.Unknown, none.Verdict(At(60)));
+        Assert.Equal(TimeSpan.Zero, none.Up(At(60)));
+    }
+
+    [Fact]
+    public void ButtonFramesPastTheLockTimeProveItEnabled()
+    {
+        var c = Started();
+        c.ButtonFrame(At(50));     // before the lock time: proves nothing
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(54)));
+        c.ButtonFrame(At(58.8));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(59)));
+    }
+
+    [Fact]
+    public void ALockFrameIsNotEnabled()
+    {
+        var c = Started();
+        c.Challenge(At(4));
+        c.Lock();
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(40)));
+    }
+
+    [Fact]
+    public void EachConnectionIsLookedAtAnew()
+    {
+        var c = Started();
+        c.Challenge(At(3.5));
+        c.Challenge(At(20));
+        Assert.Equal(ClickUnlock.NotEnabled, c.Verdict(At(25)));
+        // a RESET, the handshake again: enabled meanwhile (the Zwift app paired it)
+        c.Start(At(47));
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(48)));
+        Assert.Equal(TimeSpan.FromSeconds(3), c.Up(At(50)));
+        c.Challenge(At(51));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(77)));
+    }
+
+    [Fact]
+    public void TheLeftKeepAliveIsAutoUnlessSetToResetOrNone()
+    {
+        Assert.Equal(ClickKeepAlive.Auto, new BridgeConfig().LeftClickKeepAlive);
+        foreach (var (set, expected) in new[]
+        {
+            (ClickKeepAlive.Reset, ClickKeepAlive.Reset), (ClickKeepAlive.None, ClickKeepAlive.None),
+            (ClickKeepAlive.Auto, ClickKeepAlive.Auto), (ClickKeepAlive.Handshake, ClickKeepAlive.Auto),
+            (ClickKeepAlive.Get, ClickKeepAlive.Auto), (ClickKeepAlive.BatteryRead, ClickKeepAlive.Auto),
+        })
+        {
+            var cfg = new BridgeConfig { LeftClickKeepAlive = set };
+            cfg.Validate();
+            Assert.Equal(expected, cfg.LeftClickKeepAlive);
+        }
+        // written and read as a word in config.json
+        Assert.Contains("\"LeftClickKeepAlive\": \"Auto\"", new BridgeConfig().ToJson());
+        var read = JsonSerializer.Deserialize<BridgeConfig>("{\"LeftClickKeepAlive\": \"Reset\"}", BridgeConfig.Json)!;
+        Assert.Equal(ClickKeepAlive.Reset, read.LeftClickKeepAlive);
+    }
+}

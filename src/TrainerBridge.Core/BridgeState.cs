@@ -4,7 +4,8 @@ namespace TrainerBridge.Core;
 
 /// <summary>
 /// What survives a restart of the bridge (%APPDATA%\TrainerBridge\state.json): the gear, the ERG intensity, and the
-/// riders seen in MyWhoosh (their weight and last gear) with the one riding last.
+/// riders seen in MyWhoosh (their weight and last gear) with the one riding last, and when the left Click was last
+/// enabled through the Zwift app or seen not enabled.
 /// </summary>
 public sealed class BridgeState
 {
@@ -18,6 +19,10 @@ public sealed class BridgeState
     /// <summary>The ride modes chosen last while no rider was known (the riders have their own).</summary>
     public Dictionary<RideContext, RideMode> Modes { get; set; } = [];
     public List<RiderState> Riders { get; set; } = [];
+    /// <summary>When the bridge last had the Zwift app pair the left Click (<see cref="ClickUnlockMethod.Zwift"/>).</summary>
+    public DateTime LeftZwiftUtc { get; set; }
+    /// <summary>When the bridge last saw the left Click not enabled (its unlock challenge repeated).</summary>
+    public DateTime LeftNotEnabledUtc { get; set; }
     public DateTime SavedUtc { get; set; }
 
     public static string DefaultPath => Path.Combine(BridgeConfig.DataDirectory, "state.json");

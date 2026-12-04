@@ -1,5 +1,8 @@
+using System.Diagnostics;
+using TrainerBridge.Ble;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Setup;
+using TrainerBridge.Platform;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge.Setup;
@@ -49,12 +52,17 @@ public sealed class SetupForm : Form
     readonly ComboBox _trainer, _click, _leftClick;
     readonly CheckBox _showAll;
     readonly System.Windows.Forms.Timer _scanTimer = new() { Interval = 500 };
-    bool _trainerTouched, _clickTouched, _leftTouched, _syncing;
+    bool _trainerTouched, _clickTouched, _leftTouched, _syncing, _leftShown;
     int _ticks;
 
     // 3: rider
     readonly NumericUpDown _mass, _bike;
-    readonly ComboBox _corner;
+    readonly ComboBox _corner, _unlock;
+    /// <summary>The left Click has to be enabled: the warning and the choice how, shown while a left Click is set up.</summary>
+    readonly InfoBar _leftWarn;
+    readonly SettingsGroup _unlockGroup;
+    /// <summary>What the chosen way means; the developer's address in it is a link that copies it.</summary>
+    readonly LinkLabel _unlockText;
     readonly ToggleSwitch _readRider, _autoConnect, _launchOffer;
 
     // 4: gears
@@ -131,7 +139,6 @@ public sealed class SetupForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1000, 720);
         MinimumSize = new Size(780, 540);
-        MaximizeBox = settings;
 
         // the side menu
         var side = new Panel { Dock = DockStyle.Left, Width = 248, Padding = new Padding(8, 4, 8, 8), BackColor = Fluent.Window };
@@ -220,12 +227,40 @@ public sealed class SetupForm : Form
             "Optional. To add it, press any button on the left Click.", canSkip: true);
         _searching = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary, new Padding(2, 2, 0, 10));
         p2.Controls.Add(_searching);
-        var hint = new InfoBar("Everything works with the right Click alone. The left one adds menu arrows, steering and an easier gear.")
+        var hint = new InfoBar("Everything works with the right Click alone; on its own it is restarted every 50 s so that it does not " +
+            "fall asleep. The left one adds menu arrows, steering and an easier gear, and once it is enabled both work without restarts.")
         {
             Margin = new Padding(0, 0, 0, 8),
         };
         _wrapped.Add((hint.Message, 60));
         p2.Controls.Add(hint);
+        // the left Click works for about 50 s after each connection unless it was enabled: say so, and how to enable it
+        _leftWarn = new InfoBar(ClickUnlockChoice.Warning, GlyphKind.Warning) { Margin = new Padding(0, 0, 0, 4), Visible = false };
+        _wrapped.Add((_leftWarn.Message, 60));
+        p2.Controls.Add(_leftWarn);
+        _unlock = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Font = Fluent.Body };
+        foreach (var u in ClickUnlockChoice.Order) _unlock.Items.Add(ClickUnlockChoice.Title(u));
+        _unlock.SelectedIndex = Math.Max(0, Array.IndexOf(ClickUnlockChoice.Order, cfg.ClickUnlockBy));
+        _unlockGroup = new SettingsGroup { Margin = new Padding(0, 0, 0, 8), Visible = false };
+        var unlockRow = _unlockGroup.AddRow("Enable the left Click", "", _unlock);
+        var plain = unlockRow.Description!;
+        _unlockText = new LinkLabel
+        {
+            AutoSize = true, BackColor = Color.Transparent, Font = plain.Font, ForeColor = plain.ForeColor, Margin = plain.Margin,
+            UseMnemonic = false, LinkColor = Fluent.Accent, ActiveLinkColor = Fluent.AccentPressed, VisitedLinkColor = Fluent.Accent,
+            LinkBehavior = LinkBehavior.HoverUnderline,
+        };
+        var holder = plain.Parent!;
+        int at = holder.Controls.GetChildIndex(plain);
+        holder.Controls.Remove(plain);
+        plain.Dispose();
+        holder.Controls.Add(_unlockText);
+        holder.Controls.SetChildIndex(_unlockText, at);
+        _unlockText.LinkClicked += (_, e) => { if (e.Link?.LinkData is "folder") OpenBridgeFolder(); else CopyContact(); };
+        _wrapped.Add((_unlockText, 330));
+        p2.Controls.Add(_unlockGroup);
+        _unlock.SelectedIndexChanged += (_, _) => { ExplainUnlock(); Wrap(); };
+        ExplainUnlock();
         p2.Controls.Add(Wrapped(running
             ? "Devices Trainer Bridge is using right now stay asleep or connected and are kept as they are."
             : "If a device does not show up, make sure MyWhoosh or another app is not connected to it.",
@@ -261,8 +296,8 @@ public sealed class SetupForm : Form
             pick.Controls.Add(box, 1, row);
         }
         _advanced.Add(pick);
-        var detailsNote = _advanced.Add(Fluent.Label("Double-click a device in the list to choose it, or type its address. The left Click stops " +
-            "after about 50 s without the Zwift app, so Trainer Bridge restarts it every 40 s (a few seconds without presses each time).",
+        var detailsNote = _advanced.Add(Fluent.Label("Double-click a device in the list to choose it, or type its address. Until the left " +
+            "Click is enabled, Trainer Bridge restarts both Clicks about once a minute (a few seconds without presses each time).",
             Fluent.Caption, Fluent.TextSecondary));
         _wrapped.Add((detailsNote, 30));
         p2.Controls.Add(_advanced);
@@ -375,6 +410,49 @@ public sealed class SetupForm : Form
         Fluent.BlendTitleBar(this);
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        FitScreen();
+    }
+
+    /// <summary>
+    /// The window sized so that no page scrolls: as tall as its tallest page (with the left Click's choice shown); if the
+    /// screen is not that tall, wider (the gears page then puts SIM and FLAT side by side); on a screen where even that
+    /// fills it nearly to the top (1920×1080 at 125 %), maximized, the pages using all of it.
+    /// </summary>
+    void FitScreen()
+    {
+        var area = Screen.FromControl(this).WorkingArea;
+        if (FitsAt(Width, area, area.Height)) return;
+        int wide = Math.Min(area.Width, this.Px(1360));
+        if (wide > Width && FitsAt(wide, area, area.Height * 85 / 100)) return;
+        // what the window comes back to from maximized: as wide, as tall as the screen
+        Bounds = new Rectangle(area.Left + (area.Width - wide) / 2, area.Top, wide, area.Height);
+        if (!_preview) WindowState = FormWindowState.Maximized;
+        Wrap();
+    }
+
+    /// <summary>At this width: the window grown to its tallest page and centred, if that is no taller than <paramref name="most"/>.</summary>
+    bool FitsAt(int width, Rectangle area, int most)
+    {
+        if (Width != width) Width = width;
+        var holder = _holders[_page];
+        PerformLayout();
+        Wrap();
+        _leftWarn.Visible = _unlockGroup.Visible = true;
+        int inner = holder.ClientSize.Width - holder.Padding.Horizontal;
+        int tallest = _pages.Max(p => p.GetPreferredSize(new Size(inner, 0)).Height) + holder.Padding.Vertical;
+        _leftWarn.Visible = _unlockGroup.Visible = _leftShown;
+        int need = Math.Max(0, tallest - holder.ClientSize.Height);
+        if (Height + need > most) return false;
+        Height += need;
+        if (StartPosition == FormStartPosition.CenterScreen)
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+        Wrap();
+        return true;
+    }
+
     // ---- pages
 
     void Pick(int page)
@@ -445,6 +523,7 @@ public sealed class SetupForm : Form
             ["ReadRider"] = _readRider.Checked,
             ["AutoConnect"] = _autoConnect.Checked,
             ["LaunchOffer"] = _launchOffer.Checked,
+            ["ClickUnlockBy"] = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)],
             ["InstallUpdates"] = _installUpdates.Checked,
         };
         foreach (var (key, value) in _gears.Values()) values[key] = value;
@@ -606,8 +685,77 @@ public sealed class SetupForm : Form
             if (r.Status.Text != status) r.Status.Text = status;
             if (r.Use is { } u && u.Checked != use) u.Checked = use;
         }
+        // (a field, not Visible: Visible reads false while the page is not the one shown)
+        _leftShown = Address(_leftClick) is { Length: > 0 };
+        _leftWarn.Visible = _unlockGroup.Visible = _leftShown;
         _syncing = false;
         Wrap();
+    }
+
+    const string OpenFolder = "Open that folder";
+
+    /// <summary>
+    /// What the chosen way to enable the left Click means, and whether its helper or the Zwift app is there; the
+    /// developer's address is a link (a click copies it), and so is the bridge's folder while no helper is in it.
+    /// </summary>
+    void ExplainUnlock(bool copied = false)
+    {
+        var m = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)];
+        string there = m switch
+        {
+            ClickUnlockMethod.Zwift => File.Exists(WinZwift.LauncherPath(_cfg.ZwiftLauncher)) ? "" : " The Zwift app is not installed yet.",
+            ClickUnlockMethod.Helper => ClickClient.FindHelper(_cfg.ClickUnlockHelper) is { } h
+                ? $" Found: {Path.GetFileName(h)}."
+                : $" Not there yet (its name starts with {UnlockHelperFile.Name}). {OpenFolder}.",
+            _ => "",
+        };
+        var text = ClickUnlockChoice.Explain(m) + (copied ? " The address is copied." : there);
+        if (_unlockText.Text == text) return;
+        _unlockText.Text = text;
+        _unlockText.Links.Clear();
+        int at = text.IndexOf(ClickUnlockChoice.HelperContact, StringComparison.Ordinal);
+        if (at >= 0) _unlockText.Links.Add(at, ClickUnlockChoice.HelperContact.Length, "copy");
+        int folder = text.IndexOf(OpenFolder, StringComparison.Ordinal);
+        if (folder >= 0) _unlockText.Links.Add(folder, OpenFolder.Length, "folder");
+        _tips.SetToolTip(_unlockText, at >= 0 ? "Click the address to copy it" : null);
+    }
+
+    /// <summary>The folder TrainerBridge.exe is in, in Explorer (to drop the helper in); back here the line looks again.</summary>
+    void OpenBridgeFolder()
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppContext.BaseDirectory.TrimEnd('\\')}\"") { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Log.Warn($"setup: open the folder: {ex.Message}"); }
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (_copyBack is not null || !_unlockGroup.Visible) return;
+        ExplainUnlock();
+        Wrap();
+    }
+
+    System.Windows.Forms.Timer? _copyBack;
+
+    /// <summary>The developer's address to the clipboard; the line says so for a moment.</summary>
+    void CopyContact()
+    {
+        try { Clipboard.SetText(ClickUnlockChoice.HelperContact); }
+        catch (Exception ex) { Log.Warn($"setup: copy: {ex.Message}"); return; }
+        ExplainUnlock(copied: true);
+        Wrap();
+        _copyBack?.Dispose();
+        var back = _copyBack = new System.Windows.Forms.Timer { Interval = 2500 };
+        back.Tick += (_, _) =>
+        {
+            back.Stop();
+            back.Dispose();
+            if (_copyBack == back) _copyBack = null;
+            if (IsDisposed) return;
+            ExplainUnlock();
+            Wrap();
+        };
+        back.Start();
     }
 
     static string Friendly(SeenDevice d) => d.Kind switch
@@ -780,13 +928,14 @@ public sealed class SetupForm : Form
     }
 
     /// <summary>Draws every page off screen (the preview commands), one bitmap per page; "details" also draws page 2 with them open.</summary>
-    public List<Bitmap> RenderPages(bool withDetails = false, int height = 0)
+    public List<Bitmap> RenderPages(bool withDetails = false, int height = 0, Size? size = null)
     {
         StartPosition = FormStartPosition.Manual;
         Location = new Point(-10000, -10000);
         ShowInTaskbar = false;
         Show();
         if (height > 0) Height = height;   // tall enough to show a long page whole
+        if (size is { } s) Size = s;       // a screen's work area: the window as when maximized there
         Application.DoEvents();
         var shots = new List<Bitmap>();
         for (int i = 0; i < _pages.Length + (withDetails ? 1 : 0); i++)

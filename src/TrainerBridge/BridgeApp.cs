@@ -61,7 +61,7 @@ static class BridgeApp
         }
         Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.FirstGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
 
-        var platform = new WindowsPlatform(parkPointer: cfg.HidePointer, myWhooshLaunch: cfg.MyWhooshLaunch);
+        var platform = new WindowsPlatform(parkPointer: cfg.HidePointer, myWhooshLaunch: cfg.MyWhooshLaunch, zwiftLauncher: cfg.ZwiftLauncher);
         var engine = new BridgeEngine(cfg, platform);
         engine.Start();
 
@@ -170,6 +170,7 @@ sealed class TrayContext : ApplicationContext
         engine.Menus.MyWhooshClosing += () => _ui.Post(_ => StartClosing(), null);
         // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
         if (engine.Launch is { } launch) launch.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
+        if (engine.Zwift is { } zwift) zwift.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
         // a button held for an action: the ring around its badge fills (the ERG / SIM switch in the gear window)
         engine.Hold += h => _ui.Post(_ =>
         {
@@ -347,6 +348,9 @@ sealed class TrayContext : ApplicationContext
         switch (parts.FirstOrDefault()?.ToLowerInvariant())
         {
             case "status": return _engine.Status();
+            case "zwift":
+                // the Zwift app pairs the left Click now (ClickUnlockBy Zwift), as it does before MyWhoosh when that is due
+                return _engine.Zwift?.PairNow() ?? "ClickUnlockBy is not Zwift (or the Zwift app cannot be started here)";
             case "shutdown":
                 _ui.Post(_ => ExitThread(), null);
                 return "shutting down";
@@ -396,7 +400,7 @@ sealed class TrayContext : ApplicationContext
             case "shot":
                 try { return _platform.Screen.SaveJpeg(Path.Combine(BridgeConfig.DataDirectory, "logs", "shots"), "manual"); }
                 catch (Exception ex) { return "screenshot failed: " + ex.Message; }
-            default: return "commands: status | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z|up|down|left|right|minus [ms] | menu";
+            default: return "commands: status | zwift | shutdown | gear up|down|N | app sim G|erg W|idle | obc 0xID [ms] | log [N] | shot | junction [left|straight|right] | click X Y | probe X Y | press +|b|a|y|z|up|down|left|right|minus [ms] | menu";
         }
     }
 
