@@ -63,8 +63,9 @@ public interface ITrainerDevice : IDeviceLink
 
 /// <summary>
 /// A Zwift Click v2 puck: handshake, button edges, battery (0x19 notifications), keep-alive RESET while
-/// <see cref="KeepAwakeWhen"/> says so (see ZwiftClick and docs/macos.md for the protocol and its quirks). The left
-/// puck needs its RESET before it locks, about 50 s after connecting.
+/// <see cref="KeepAwakeWhen"/> says so and <see cref="RestWhen"/> does not (see ZwiftClick and docs/macos.md for the
+/// protocol and its quirks). The left puck needs its RESET before it locks, about 50 s after connecting, unless the
+/// Zwift app has enabled it (<see cref="Unlock"/>, <see cref="ClickKeepAlive.Auto"/>).
 /// </summary>
 public interface IClickDevice : IDeviceLink
 {
@@ -78,6 +79,13 @@ public interface IClickDevice : IDeviceLink
     string BatterySource { get; }
     DateTime BatteryUtc { get; }
     Func<bool> KeepAwakeWhen { get; set; }
+    /// <summary>
+    /// True: no keep-alive RESET is needed now (the right puck while the left one is connected and enabled: it does not
+    /// sleep then); when it turns false, the RESET comes at the next pause in the presses.
+    /// </summary>
+    Func<bool> RestWhen { get; set; }
+    /// <summary>What the left puck's frames say about its Zwift unlock on this connection (Unknown on the right puck).</summary>
+    ClickUnlock Unlock { get; }
     /// <summary>False: the puck is let go so that it can fall asleep; true: it is connected whenever it advertises.</summary>
     Func<bool> ConnectWhen { get; set; }
     /// <summary>

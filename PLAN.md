@@ -425,6 +425,7 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      after MyWhoosh is gone the link is let go (`BleLink.Wanted`, `IClickDevice.ConnectWhen`) so the puck sleeps; with
      MyWhoosh running again it is connected once a press wakes it.
    - Not done: a use for ↑ ↓, the battery cost of a RESET every ~47 s.
+   - 2026-12-04: no RESET once the Zwift app has enabled the puck, see "The left Click without needless RESETs" below.
 
 ### Ride modes (2026-12-01)
 
@@ -596,3 +597,34 @@ without colour). With the left Click the order is as in the hands: trainer, left
 0.4.0 is the release of everything since 0.3.0 (the Windows 11 look, the logo, updates by themselves, FLAT's gears,
 these drawings). 0.3.0 has no updater, so its users get 0.4.0 by hand once. The website's version comes from
 `Directory.Build.props` when the site is built, so a version bump redeploys it.
+
+### The left Click without needless RESETs (2026-12-04)
+
+The RESET every ~40–50 s keeps both pucks usable but drains their coin cells and now and then loses a press. Live
+tests on the laptop (2026-12-03) showed when it is not needed:
+- The Zwift app enables the left puck just by pairing it (no ride; both pucks are one "Zwift Click" there), and the
+  puck keeps that: a fresh connection after Zwift was closed reported presses for the full 160 s with no RESET, and two
+  RESETs did not undo it either. Others report about 24 h.
+- With the left puck co-connected (and enabled) the right one did not sleep: idle 136 s, 70 s past its usual 66 s.
+  Alone it still sleeps; sending the handshake every 3 s does not change that (qdomyos-zwift's way), only a RESET does.
+- Telling enabled from not, on this puck (firmware 1.0.1, which never sends the lock frame): not enabled, it sends the
+  unlock challenge at about +3.5 s and again about 16 s later (all five sessions of 2026-11-29); enabled, the first
+  one only, no repeat within 70–160 s (four sessions of 2026-12-03). The first one can be missed while the link is set
+  up (one session logged only the +17.8 s one), so the verdict goes by timing: a challenge 12 s or more after the
+  handshake (or a second one) = not enabled; an early one and nothing more by 30 s = enabled (before the 40 s RESET);
+  none at all = unknown. Button frames after 55 s prove it enabled; a lock frame (firmware 1.2.0) proves it not.
+
+In the bridge: `LeftUnlockCheck` (Core, tested) gives the verdict per connection; `ClickClient` feeds it the challenges,
+button frames and lock frames and logs it ("click-left: enabled by the Zwift app (30 s after the handshake): no
+keep-alive RESET needed"). `LeftClickKeepAlive` = `Auto` (default; `ClickKeepAlive.Auto`): the left puck's RESET only
+while it is not known to be enabled (an unknown verdict waits until 30 s, then the RESET as before); `Reset` the old
+way, `None` never. The right puck rests (`IClickDevice.RestWhen`) while the left one is connected and enabled, and gets
+its RESET at the next pause once that ends. `status` shows the verdict; `click-test N --left ADDR --keepalive auto`
+tries it. Not tried: whether a left puck that is not enabled keeps the right one awake too (so the right keeps its
+RESET then).
+
+Next, optional: start the Zwift app once a day from the bridge. On the laptop the second launch of Zwift with the
+Click remembered skipped the pairing screen: straight to HOME with "Looking for equipment… 0/2", reconnecting the
+remembered devices by itself once they are awake; `%LOCALAPPDATA%\Zwift\Logs\Log.txt` shows the game states and
+"Comms established with Zwift Click XXXX"; closing the window (WM_CLOSE) quits it in 3–6 s; while the bridge holds the
+trainer, Zwift does not get it. The launcher's LET'S GO is web content (not in UI Automation): found by OCR text.

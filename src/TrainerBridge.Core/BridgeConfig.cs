@@ -5,8 +5,13 @@ namespace TrainerBridge.Core;
 
 public enum PowerSource { Auto, Trainer, Meter }
 
-/// <summary>How the bridge tries to keep the right Click v2 awake between presses (it switches off after about a minute).</summary>
-public enum ClickKeepAlive { None, Handshake, BatteryRead, Get, Reset }
+/// <summary>
+/// How the bridge keeps a Click v2 puck usable: the right one switches off about a minute after the last press, the left
+/// one stops sending presses about 50 s after connecting unless the Zwift app has enabled it. Reset: a RESET (reboot)
+/// on a timer. Auto (the left puck): the RESET only while the puck is not known to be enabled by the Zwift app (see
+/// <see cref="LeftUnlockCheck"/>); on the right puck Auto is the same as Reset.
+/// </summary>
+public enum ClickKeepAlive { None, Handshake, BatteryRead, Get, Reset, Auto }
 
 public enum GearMode
 {
@@ -34,9 +39,17 @@ public sealed class BridgeConfig
     /// </summary>
     public string LeftClickAddress { get; set; } = "";
     /// <summary>
+    /// The left puck's keep-alive. Auto (default): the bridge tells from the puck's frames whether the Zwift app has
+    /// enabled it (pairing it once in the Zwift app does that for about a day); enabled, it gets no RESET (it neither
+    /// locks nor, connected, sleeps), otherwise the RESET of <see cref="LeftClickKeepAliveSeconds"/> as before. Reset:
+    /// always the RESET. None: never (presses stop about 50 s after connecting unless the Zwift app has enabled it).
+    /// </summary>
+    public ClickKeepAlive LeftClickKeepAlive { get; set; } = ClickKeepAlive.Auto;
+    /// <summary>
     /// Without the Zwift app's unlock the left puck stops sending presses about 50 s after it connects (it says nothing:
     /// they just stop). A RESET this many seconds after it (re)connects keeps it going: it is back in about 7 s. While
-    /// buttons are pressed the RESET waits for a pause, at most 5 s more.
+    /// buttons are pressed the RESET waits for a pause, at most 5 s more. With <see cref="LeftClickKeepAlive"/> = Auto
+    /// only while the puck is not known to be enabled by the Zwift app.
     /// </summary>
     public int LeftClickKeepAliveSeconds { get; set; } = 40;
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
@@ -222,7 +235,8 @@ public sealed class BridgeConfig
     /// The right puck switches itself off 66 s after the last press; the handshake, GET page requests and battery
     /// reads do not change that (tried live). Reset: after <see cref="ClickKeepAliveSeconds"/> without presses the
     /// bridge sends RESET (0x18); the puck reboots, Windows reconnects it within about 3 s and it stays usable
-    /// without a waking press. Costs a gap of about 5 s per minute of idling.
+    /// without a waking press. Costs a gap of about 5 s per minute of idling. Not while the left puck is connected and
+    /// enabled by the Zwift app (with <see cref="LeftClickKeepAlive"/> Auto or None): then the right one does not sleep.
     /// </summary>
     public ClickKeepAlive ClickKeepAlive { get; set; } = ClickKeepAlive.Reset;
     /// <summary>
@@ -317,6 +331,7 @@ public sealed class BridgeConfig
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
         OwnErgStepW = Math.Clamp(OwnErgStepW, 1, 50);
         LeftClickKeepAliveSeconds = Math.Clamp(LeftClickKeepAliveSeconds, 15, 44);
+        if (LeftClickKeepAlive is not (ClickKeepAlive.Auto or ClickKeepAlive.Reset or ClickKeepAlive.None)) LeftClickKeepAlive = ClickKeepAlive.Auto;
         RideSwitchHoldMs = Math.Clamp(RideSwitchHoldMs, 800, 6000);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;

@@ -22,7 +22,8 @@ public enum ClickSide { Right, Left }
 /// <summary>
 /// Zwift Click v2 without the Zwift unlock: handshake and button frames. Both pucks speak the same; the left one stops
 /// sending presses about 48 s after it connects unless the Zwift app has unlocked it (a challenge only Zwift's server
-/// can sign), until a RESET.
+/// can sign; pairing the puck in the Zwift app does it for about a day), until a RESET. Whether it has, its challenges
+/// tell (<see cref="LeftUnlockCheck"/>).
 /// </summary>
 public static class ZwiftClick
 {
@@ -94,7 +95,10 @@ public static class ZwiftClick
         return null;
     }
 
-    /// <summary>The left puck stopped sending presses: only a RESET (0x18) brings them back.</summary>
+    /// <summary>
+    /// The left puck stopped sending presses: only a RESET (0x18) brings them back. Firmware 1.2.0 (others' reports);
+    /// 1.0.1 sends no such frame, its presses just stop (see <see cref="LeftUnlockCheck"/>).
+    /// </summary>
     public static bool IsLock(ReadOnlySpan<byte> frame) => Status(frame) is (93, 1);
 
     /// <summary>

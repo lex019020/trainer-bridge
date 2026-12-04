@@ -71,10 +71,11 @@ static class Tests
     }
 
     /// <summary>
-    /// click-test N [--keepalive none|handshake|battery|get|reset] [--every S] [--left ADDRESS] [--reset-on-lock] [--frames]
-    /// [--send HEX,...]: log presses and connection events. --left: the left puck at that address (the bridge may keep
-    /// running: it holds only the right one); --reset-on-lock answers its lock with a RESET at once; --frames logs every
-    /// frame in words with the time since the puck connected.
+    /// click-test N [--keepalive none|handshake|battery|get|reset|auto] [--every S] [--left ADDRESS] [--reset-on-lock]
+    /// [--frames] [--send HEX,...]: log presses and connection events. --left: the left puck at that address (the bridge
+    /// may keep running: it holds only the right one); auto: the left puck's RESET only while it is not known to be
+    /// enabled by the Zwift app (its verdict is logged in every mode); --reset-on-lock answers a lock frame with a RESET
+    /// at once; --frames logs every frame in words with the time since the puck connected.
     /// </summary>
     public static async Task<int> ClickTest(string[] a)
     {
@@ -90,9 +91,10 @@ static class Tests
             "get" => ClickKeepAlive.Get,
             "none" => ClickKeepAlive.None,
             "reset" => ClickKeepAlive.Reset,
-            _ => cfg.ClickKeepAlive,
+            "auto" => ClickKeepAlive.Auto,
+            _ => left is null ? cfg.ClickKeepAlive : cfg.LeftClickKeepAlive,
         };
-        int every = int.TryParse(Option(a, "--every"), out var e) ? e : cfg.ClickKeepAliveSeconds;
+        int every = int.TryParse(Option(a, "--every"), out var e) ? e : left is null ? cfg.ClickKeepAliveSeconds : cfg.LeftClickKeepAliveSeconds;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         Console.CancelKeyPress += (_, ev) => { ev.Cancel = true; cts.Cancel(); };
         AdvertisementHub.Verbose = true;
@@ -111,7 +113,8 @@ static class Tests
         Log.Info($"click-test {seconds} s, {side} puck, keep-alive {ka} every {every} s{(click.ResetOnLock ? ", RESET on a lock" : "")}; " +
             (side == ClickSide.Left ? "press the arrows and − on the left Click" : "press + and B on the right Click"));
         try { await click.RunAsync(cts.Token); } catch (OperationCanceledException) { }
-        Log.Info($"click-test done: locks {click.Locks}, RESETs sent {click.ResetsSent}, came back {click.ResetsRecovered}");
+        Log.Info($"click-test done: locks {click.Locks}, RESETs sent {click.ResetsSent}, came back {click.ResetsRecovered}" +
+            (side == ClickSide.Left ? $", {LeftUnlockCheck.Describe(click.Unlock)}" : ""));
         return 0;
     }
 

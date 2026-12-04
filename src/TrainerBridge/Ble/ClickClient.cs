@@ -8,9 +8,11 @@ using TrainerBridge.Core.Platform;
 namespace TrainerBridge.Ble;
 
 /// <summary>
-/// A Zwift Click v2 puck: handshake, button press events, reconnect when it wakes up again. The left puck locks about
-/// 48 s after it connects (no more presses until a RESET): the keep-alive RESET comes before that, and a lock that
-/// comes anyway can be answered with one at once (<see cref="ResetOnLock"/>).
+/// A Zwift Click v2 puck: handshake, button press events, reconnect when it wakes up again. The left puck stops sending
+/// presses about 50 s after it connects unless the Zwift app has enabled it (until a RESET): the keep-alive RESET comes
+/// before that. With <see cref="ClickKeepAlive.Auto"/> the left puck's frames tell first whether it is enabled
+/// (<see cref="LeftUnlockCheck"/>): then it gets no RESET at all. A lock frame (other firmware) can be answered with a
+/// RESET at once (<see cref="ResetOnLock"/>, and always in Auto).
 /// </summary>
 sealed class ClickClient : BleLink, IClickDevice
 {
@@ -20,6 +22,9 @@ sealed class ClickClient : BleLink, IClickDevice
     readonly TimeSpan _keepAliveEvery;
     readonly bool _verbose;
     readonly ClickEdgeDetector _edges = new();
+    readonly LeftUnlockCheck _unlock = new();
+    ClickUnlock _unlockLogged;
+    bool _resting;
     GattDeviceService? _svc;
     GattDeviceService? _battery;
     Dictionary<Guid, GattCharacteristic> _ch = new();
@@ -56,6 +61,15 @@ sealed class ClickClient : BleLink, IClickDevice
 
     /// <summary>The keep-alive RESET only runs while this says so (the bridge: while MyWhoosh is connected).</summary>
     public Func<bool> KeepAwakeWhen { get; set; } = () => true;
+
+    /// <summary>
+    /// While this says so the keep-alive RESET is not needed (the right puck: while the left one is connected and
+    /// enabled, the right one does not sleep); when it stops, the RESET comes at the next pause in the presses.
+    /// </summary>
+    public Func<bool> RestWhen { get; set; } = () => false;
+
+    /// <summary>What the left puck's frames say about its Zwift unlock on this connection (always Unknown on the right one).</summary>
+    public ClickUnlock Unlock => _side == ClickSide.Left ? _unlock.Verdict(DateTime.UtcNow) : ClickUnlock.Unknown;
 
     /// <summary>
     /// False: the puck is let go so that it can fall asleep (the left one while MyWhoosh is not around: connected, it never
@@ -133,6 +147,10 @@ sealed class ClickClient : BleLink, IClickDevice
         if (!await BleUtil.SubscribeAsync(tx, ct)) return false;
         if (_edges.Reset() is var held && held != ClickButtons.None) Released?.Invoke(held);
         _lastMap = null;
+        // the unlock challenge answers the handshake: its timing tells whether the Zwift app has enabled the left puck
+        _unlock.Start(DateTime.UtcNow);
+        _unlockLogged = ClickUnlock.Unknown;
+        _undecidedLogged = false;
         if (!await WriteAsync(rx, ZwiftClick.Handshake, ct)) return false;
         Log.Info($"{_tag}: handshake sent");
         await ReadBatteryAsync(dev, ct);
@@ -194,7 +212,10 @@ sealed class ClickClient : BleLink, IClickDevice
 
     void StartKeepAlive(BluetoothLEDevice dev)
     {
-        if (_keepAlive == ClickKeepAlive.None) return;
+        // the left puck's unlock verdict is logged in every mode (the test command's --keepalive none too)
+        bool left = _side == ClickSide.Left;
+        bool reset = _keepAlive is ClickKeepAlive.Reset or ClickKeepAlive.Auto;
+        if (_keepAlive == ClickKeepAlive.None && !left) return;
         var cts = _keepAliveCts = new CancellationTokenSource();
         _ = Task.Run(async () =>
         {
@@ -202,7 +223,7 @@ sealed class ClickClient : BleLink, IClickDevice
             {
                 try
                 {
-                    if (_keepAlive == ClickKeepAlive.Reset)
+                    if (reset || _keepAlive == ClickKeepAlive.None)
                     {
                         // After a RESET the puck switches itself off 66 s after it came back, presses or not (seen on
                         // rides), so the next RESET is timed from the (re)connection: after _keepAliveEvery, but not in
@@ -210,6 +231,8 @@ sealed class ClickClient : BleLink, IClickDevice
                         // locks about 48 s after connecting: it waits at most 5 s.
                         await Task.Delay(500, cts.Token);
                         var now = DateTime.UtcNow;
+                        var unlock = left ? NoteUnlock(now) : ClickUnlock.Unknown;
+                        if (!reset) continue;
                         var up = now - _connectedAt;
                         var latest = _keepAliveEvery + TimeSpan.FromSeconds(_side == ClickSide.Left ? 5 : 8);
                         if (up < _keepAliveEvery) continue;
@@ -218,7 +241,29 @@ sealed class ClickClient : BleLink, IClickDevice
                         if (_lastMap is { } held && held != 0xFFFFFFFF && up < latest + TimeSpan.FromSeconds(_side == ClickSide.Left ? 0 : 4)) continue;
                         // let it sleep, saves its battery. The left puck keeps counting from its real connection:
                         // connected a while (locked by now) when MyWhoosh comes, it gets its RESET at once
-                        if (!KeepAwakeWhen()) { if (_side == ClickSide.Right) _connectedAt = now; continue; }
+                        if (!KeepAwakeWhen()) { _resting = false; if (_side == ClickSide.Right) _connectedAt = now; continue; }
+                        // the right puck while the left one is connected and enabled: it does not sleep then; once
+                        // that ends it gets its RESET at the next pause (it may have been idle for long)
+                        if (RestWhen())
+                        {
+                            if (!_resting) Log.Info($"{_tag}: the left Click is connected and enabled: no keep-alive RESET while it stays so");
+                            _resting = true;
+                            continue;
+                        }
+                        if (_resting)
+                        {
+                            _resting = false;
+                            _connectedAt = now - _keepAliveEvery;
+                            Log.Info($"{_tag}: the left Click is gone or not enabled: keep-alive RESET again");
+                            continue;
+                        }
+                        if (left && _keepAlive == ClickKeepAlive.Auto)
+                        {
+                            // enabled by the Zwift app: it does not lock, and connected it does not sleep
+                            if (unlock == ClickUnlock.Enabled) continue;
+                            // the verdict comes within 30 s of the handshake: wait for it (a RESET would start anew)
+                            if (unlock == ClickUnlock.Unknown && _unlock.Up(now) < LeftUnlockCheck.DecideAt) continue;
+                        }
                         if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected || !_ch.TryGetValue(ZwiftClick.SyncRx, out var rr))
                         {
                             _connectedAt = now; // asleep: Windows reconnects it on the next press
@@ -248,6 +293,34 @@ sealed class ClickClient : BleLink, IClickDevice
                 catch (Exception ex) { Log.Warn($"{_tag}: keep-alive: {ex.Message}"); }
             }
         });
+    }
+
+    bool _undecidedLogged;
+
+    /// <summary>Logs the left puck's unlock verdict when it changes (once per connection, mostly) and returns it.</summary>
+    ClickUnlock NoteUnlock(DateTime now)
+    {
+        var u = _unlock.Verdict(now);
+        var up = _unlock.Up(now);
+        if (u != _unlockLogged)
+        {
+            _unlockLogged = u;
+            _undecidedLogged = false;
+            bool auto = _keepAlive == ClickKeepAlive.Auto;
+            string what = u switch
+            {
+                ClickUnlock.Enabled when auto => ": no keep-alive RESET needed",
+                ClickUnlock.NotEnabled when auto => $": RESET {_keepAliveEvery.TotalSeconds:0} s after each connection (pairing it once in the Zwift app stops that for about a day)",
+                _ => "",
+            };
+            Log.Info($"{_tag}: {LeftUnlockCheck.Describe(u)} ({up.TotalSeconds:0} s after the handshake){what}");
+        }
+        else if (u == ClickUnlock.Unknown && up >= LeftUnlockCheck.DecideAt && !_undecidedLogged)
+        {
+            _undecidedLogged = true;
+            Log.Info($"{_tag}: no unlock challenge seen in {up.TotalSeconds:0} s: Zwift unlock not known{(_keepAlive == ClickKeepAlive.Auto ? ", keep-alive RESET as before" : "")}");
+        }
+        return u;
     }
 
     /// <summary>RESET (0x18): the puck reboots and Windows reconnects it within a few seconds (the session stays open).</summary>
@@ -338,6 +411,7 @@ sealed class ClickClient : BleLink, IClickDevice
         if (ZwiftClick.ButtonMap(b) is { } map)
         {
             _lastActivity = DateTime.UtcNow;
+            _unlock.ButtonFrame(LastFrameUtc);
             if (map != 0xFFFFFFFF) _lastPress = DateTime.UtcNow;
             if (_verbose && !LogFrames && map != _lastMap) Log.Info($"{_tag}: buttons 0x{map:X8} pressed [{ZwiftClick.Pressed(map, _side)}] raw [{Log.Hex(b)}]");
             _lastMap = map;
@@ -351,8 +425,10 @@ sealed class ClickClient : BleLink, IClickDevice
         if (ZwiftClick.IsLock(b))
         {
             Locks++;
+            _unlock.Lock();
             Log.Info($"{_tag}: LOCKED {(LastFrameUtc - _connectedAt).TotalSeconds:0.0} s after it connected (lock #{Locks})");
-            if (ResetOnLock && _ch.TryGetValue(ZwiftClick.SyncRx, out var rx))
+            bool answer = ResetOnLock || (_keepAlive == ClickKeepAlive.Auto && KeepAwakeWhen());
+            if (answer && _ch.TryGetValue(ZwiftClick.SyncRx, out var rx))
                 _ = Task.Run(async () =>
                 {
                     try { await ResetAsync(rx, "locked", CancellationToken.None); }
@@ -360,6 +436,8 @@ sealed class ClickClient : BleLink, IClickDevice
                 });
             return;
         }
+        // counted before anything else may return: their timing tells whether the Zwift app has enabled the left puck
+        if (ZwiftClick.IsChallenge(b)) _unlock.Challenge(LastFrameUtc);
         if (LogFrames) return;
         if (b.Length > 0 && b[0] == ZwiftClick.OpDeviceInfo && !_verbose) return;
         if (ZwiftClick.Status(b) is { } st) { if (_verbose) Log.Info($"{_tag}: status field {st.Field} mode {st.Mode}"); return; }

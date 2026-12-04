@@ -16,7 +16,7 @@ the operating system only through the interfaces from [`Platform/IPlatform.cs`](
 |---|---|---|
 | `IPlatform` | creates the devices and mDNS, provides the screen, mouse and keyboard | `src/TrainerBridge/Platform/WindowsPlatform.cs` |
 | `ITrainerDevice` | FTMS trainer: keeps the link, `SetDesired(TrainerCommand)` + command loop, Indoor Bike Data, `ReleaseAsync` | `Ble/TrainerClient.cs` (WinRT) |
-| `IClickDevice` | right Click v2: presses and releases, battery, keep-alive RESET while `KeepAwakeWhen()` | `Ble/ClickClient.cs` (WinRT) |
+| `IClickDevice` | a Click v2 puck: presses and releases, battery, keep-alive RESET while `KeepAwakeWhen()` and not `RestWhen()`; the left puck's Zwift unlock (`Unlock`, from `LeftUnlockCheck`) | `Ble/ClickClient.cs` (WinRT) |
 | `IPowerMeterDevice` | power meter: power and cadence | `Ble/PowerMeterClient.cs` (WinRT) |
 | `IMdnsAdvertiser` | advertises DirCon (`_wahoo-fitness-tnp._tcp` with its own host record) and OpenBikeControl | `Net/MdnsAdvertiser.cs` (`dns-sd.exe`) |
 | `IScreen` | size of the primary screen, capture of a rectangle in BGRA, JPEG of the whole screen | `WinScreen` (GDI) |
@@ -71,6 +71,10 @@ A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avaloni
   whereas a fresh connection to a Click that has just woken up often fails. The CoreBluetooth equivalent is
   not to cancel `connect` to the peripheral: the connection request does not expire and fires when the Click shows up.
   After a reconnect you have to subscribe to the characteristics again and repeat the handshake.
+- **The left Click v2 locks without the Zwift app** about 50 s after connecting (firmware 1.0.1: no lock frame, the
+  presses just stop). Pairing it once in the Zwift app enables it for about a day; whether it is enabled shows in its
+  unlock challenges (`LeftUnlockCheck`: enabled, one at about +4 s; not, a repeat about 16 s later). Enabled, it needs
+  no RESET, and the right Click does not sleep while the left one is connected.
 - **Click battery**: the Battery Level characteristic always reports 100 %; the real charge is in the `0x19` messages
   (protobuf, field 2), in steps of 12.5 %.
 - **The D500 V2 drops the first connection after about 2 s**: that is how the trainer behaves, short drops have to be tolerated.

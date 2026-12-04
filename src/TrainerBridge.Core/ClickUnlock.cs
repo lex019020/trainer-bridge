@@ -1,0 +1,101 @@
+namespace TrainerBridge.Core;
+
+/// <summary>What the left Click's frames say about its Zwift unlock on the current connection.</summary>
+public enum ClickUnlock
+{
+    /// <summary>Not decided yet (or no challenge was seen): the RESET keep-alive stays as before.</summary>
+    Unknown,
+    /// <summary>The Zwift app has enabled it: it does not lock, and connected it does not sleep, so it needs no RESET.</summary>
+    Enabled,
+    /// <summary>Not enabled: it stops sending presses about 50 s after connecting unless a RESET comes first.</summary>
+    NotEnabled,
+}
+
+/// <summary>
+/// Tells from the left Click's own frames whether the Zwift app has enabled it. The Zwift app does that just by pairing
+/// it, and the puck keeps it for about a day, through reconnects and RESETs. Seen on the laptop (firmware 1.0.1): a few
+/// seconds after the handshake the puck sends its unlock challenge (<c>FF 03</c>, about +4 s). Not enabled, it sends it
+/// again about 16 s later (about +20 s) and about 50 s after connecting it simply stops sending presses (no lock frame
+/// at all); enabled, it sends the first one only. So a challenge in the repeat window (or a second one) means not
+/// enabled; an early challenge and nothing else by <see cref="DecideAt"/> means enabled; no challenge at all stays
+/// unknown (the first one can be missed while the link is set up). A button frame after <see cref="LockAfter"/> proves
+/// it enabled, a lock frame (<see cref="ZwiftClick.IsLock"/>, other firmware) proves it not.
+/// </summary>
+public sealed class LeftUnlockCheck
+{
+    /// <summary>A challenge this soon after the handshake is the first one; a later one is the repeat.</summary>
+    public static readonly TimeSpan FirstBefore = TimeSpan.FromSeconds(12);
+    /// <summary>No repeat by then (after an early challenge): enabled. Comes before the left's RESET (40 s).</summary>
+    public static readonly TimeSpan DecideAt = TimeSpan.FromSeconds(30);
+    /// <summary>A not enabled puck stops sending button frames about 48–52 s after connecting: one after this proves it enabled.</summary>
+    public static readonly TimeSpan LockAfter = TimeSpan.FromSeconds(55);
+
+    readonly object _gate = new();
+    DateTime _start = DateTime.MinValue;
+    int _challenges;
+    bool _early, _repeat, _framesAfterLock, _lock;
+
+    /// <summary>The handshake went out on a new connection (after a RESET too): everything is looked at anew.</summary>
+    public void Start(DateTime now)
+    {
+        lock (_gate)
+        {
+            _start = now;
+            _challenges = 0;
+            _early = _repeat = _framesAfterLock = _lock = false;
+        }
+    }
+
+    /// <summary>An unlock challenge (<c>FF 03</c>) arrived.</summary>
+    public void Challenge(DateTime now)
+    {
+        lock (_gate)
+        {
+            if (_start == DateTime.MinValue) return;
+            _challenges++;
+            if (_challenges == 1 && now - _start < FirstBefore) _early = true;
+            else _repeat = true;
+        }
+    }
+
+    /// <summary>A button frame arrived (a press or a release).</summary>
+    public void ButtonFrame(DateTime now)
+    {
+        lock (_gate)
+        {
+            if (_start != DateTime.MinValue && now - _start >= LockAfter) _framesAfterLock = true;
+        }
+    }
+
+    /// <summary>A lock frame arrived (firmware that sends one).</summary>
+    public void Lock()
+    {
+        lock (_gate) _lock = true;
+    }
+
+    /// <summary>Seconds since the handshake (0 before the first one).</summary>
+    public TimeSpan Up(DateTime now)
+    {
+        lock (_gate) return _start == DateTime.MinValue ? TimeSpan.Zero : now - _start;
+    }
+
+    public ClickUnlock Verdict(DateTime now)
+    {
+        lock (_gate)
+        {
+            if (_start == DateTime.MinValue) return ClickUnlock.Unknown;
+            if (_lock || _repeat) return ClickUnlock.NotEnabled;
+            if (_framesAfterLock) return ClickUnlock.Enabled;
+            if (now - _start >= DecideAt && _early) return ClickUnlock.Enabled;
+            return ClickUnlock.Unknown;
+        }
+    }
+
+    /// <summary>The verdict in words, for the log and the status.</summary>
+    public static string Describe(ClickUnlock u) => u switch
+    {
+        ClickUnlock.Enabled => "enabled by the Zwift app",
+        ClickUnlock.NotEnabled => "not enabled by the Zwift app",
+        _ => "Zwift unlock not known yet",
+    };
+}

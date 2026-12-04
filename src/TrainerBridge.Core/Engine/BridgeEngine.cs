@@ -109,9 +109,10 @@ public sealed class BridgeEngine : IAsyncDisposable
         _platform = platform;
         _trainer = platform.CreateTrainer(cfg.TrainerAddress);
         _click = platform.CreateClick(cfg.ClickAddress, cfg.ClickKeepAlive, cfg.ClickKeepAliveSeconds);
-        // the left puck always needs its RESET (it locks about 50 s after connecting without the Zwift app)
+        // the left puck stops sending presses about 50 s after connecting unless the Zwift app has enabled it: by default
+        // (Auto) its frames tell whether it has, and only then does it go without its RESET
         if (!string.IsNullOrWhiteSpace(cfg.LeftClickAddress))
-            _left = platform.CreateClick(cfg.LeftClickAddress, ClickKeepAlive.Reset, cfg.LeftClickKeepAliveSeconds, ClickSide.Left);
+            _left = platform.CreateClick(cfg.LeftClickAddress, cfg.LeftClickKeepAlive, cfg.LeftClickKeepAliveSeconds, ClickSide.Left);
         if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
         _mdns = platform.CreateMdns();
@@ -165,6 +166,10 @@ public sealed class BridgeEngine : IAsyncDisposable
             _left.KeepAwakeWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromSeconds(5));
             _left.ConnectWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2));
             _left.UnlockHelper = cfg.ClickUnlockHelper;
+            // with the left puck connected and enabled (so not rebooted by its own keep-alive) the right one does not
+            // sleep: it needs no RESET then (tried live: idle 136 s, 70 s past its usual sleep)
+            if (cfg.LeftClickKeepAlive != ClickKeepAlive.Reset)
+                _click.RestWhen = () => _left is { IsConnected: true, Unlock: ClickUnlock.Enabled };
             _left.Pressed += OnLeftClick;
             _left.Released += OnLeftClickReleased;
             _left.ReadyChanged += r => Log.Info($"left click {(r ? "connected" : "asleep/disconnected")}");
@@ -1426,6 +1431,20 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>The left Click's Zwift unlock and what the keep-alive does about it, for the status.</summary>
+    string LeftUnlockText()
+    {
+        var u = _left!.Unlock;
+        string what = (_cfg.LeftClickKeepAlive, u) switch
+        {
+            (ClickKeepAlive.Auto, ClickUnlock.Enabled) => " (no RESET needed)",
+            (ClickKeepAlive.Auto, _) => $" (RESET {_cfg.LeftClickKeepAliveSeconds} s after each connection; pairing it once in the Zwift app stops that for about a day)",
+            (ClickKeepAlive.Reset, _) => " (RESET always: LeftClickKeepAlive Reset)",
+            _ => " (no RESET: LeftClickKeepAlive None)",
+        };
+        return LeftUnlockCheck.Describe(u) + what;
+    }
+
     public string Status()
     {
         lock (_gate)
@@ -1435,9 +1454,11 @@ public sealed class BridgeEngine : IAsyncDisposable
             sb.AppendLine($"mode {ModeName}, gear {_gears.Gear}/{_gears.Count} (ratio {_gears.Ratio:0.00}), target {_targetW} W, sim {_sim}{(_flatAfterWorkout ? $" (flat after the workout; MyWhoosh: {_appSim})" : "")}, erg {_ergTarget} W x {_ergIntensity} %, own erg {_switch.OwnW} W, ride mode {RideModeNow} for {RideSwitch.Context(AppNow)}{RideModeWhy()}");
             var d = _trainer.LastData;
             sb.AppendLine($"trainer: ready {_trainer.IsReady}, control {_trainer.HasControl}, desired {_trainer.Desired?.ToString() ?? "none (released)"}, data {d?.PowerW} W {d?.CadenceRpm:0} rpm {d?.SpeedKmh:0.0} km/h, age {(DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds:0.0} s");
-            sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}");
+            sb.AppendLine($"click: set up {_click.IsReady}, connected {_click.IsConnected}, keep-alive resets {_click.ResetsRecovered}/{_click.ResetsSent}, battery {_click.BatteryPercent?.ToString() ?? "?"} %{(_click.BatteryPercent is null ? "" : $" from {_click.BatterySource}, {(DateTime.UtcNow - _click.BatteryUtc).TotalMinutes:0} min ago")}" +
+                (_click.RestWhen() ? ", no RESET while the left Click is connected and enabled" : ""));
             if (_left is not null)
                 sb.AppendLine($"left click: set up {_left.IsReady}, connected {_left.IsConnected}, RESETs {_left.ResetsRecovered}/{_left.ResetsSent}, battery {_left.BatteryPercent?.ToString() ?? "?"} %" +
+                    (_left.IsConnected ? $", {LeftUnlockText()}" : "") +
                     (_left.ConnectWhen() ? "" : ", let go (MyWhoosh is not running): a press wakes it once MyWhoosh runs"));
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");

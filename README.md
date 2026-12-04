@@ -112,8 +112,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    prevent this, the bridge (while MyWhoosh is connected) sends the Click a RESET about every 50 seconds (not in the
    middle of a series of shifts): it reboots and is back online in 3–5 seconds, no need to wake it. A press during
    those few seconds is lost. If the Click falls asleep anyway, the first press wakes it (Windows reconnects it by
-   itself within a second), and the following presses change gear. The Click reports its battery charge in steps of
-   12.5 %; at 25 % and below the window shows a warning.
+   itself within a second), and the following presses change gear. With the left Click connected and enabled by the
+   Zwift app (see 11) the right one does not fall asleep at all, and the bridge sends it no RESET. The Click reports
+   its battery charge in steps of 12.5 %; at 25 % and below the window shows a warning.
 5. In a workout (ERG), "+" and "B" change the intensity by ±5 % (from 50 to 150 %); the window shows
    "105 %  target … W". A new workout starts at 100 %. The gear and the intensity survive a restart of the bridge.
    **The gear window** shows what the buttons do: the big number is what "+" and B change now (the gear "12 / 24"; in
@@ -265,14 +266,18 @@ gears will work, but the load may differ from the calculated one; you can adjust
     changes the ride mode (held 3 s); the gear window shows "+" and "−". ↑ and ↓ are free for now. Once the left Click
     has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
     The gear window has a drawing for each puck (left with "−", right with two buttons; amber while it reconnects); in
-    a menu, where the gear window is hidden, the legend says "Left Click reconnecting…" for those seconds. Without the
-    Zwift app's unlock the left puck
-    stops sending presses about 50 s after it connects (it says nothing, the presses just stop), so while MyWhoosh runs
-    (its menus before it connects to the bridge too) the bridge restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s
-    after each connection, at a pause in the presses: it is back in about 7 s, and presses in those seconds are lost. A
-    puck that has been connected longer when MyWhoosh starts gets its RESET at once. Two minutes after MyWhoosh is gone
-    the bridge lets the left Click go so that it falls asleep (connected, it never does and runs its battery down); once
-    MyWhoosh runs again a press wakes it, like the right one. The Zwift unlock itself is signed by
+    a menu, where the gear window is hidden, the legend says "Left Click reconnecting…" for those seconds.
+    **Pair the Click in the Zwift app once a day** (start Zwift, let it find the Click, close it: no ride needed). The
+    left puck needs the Zwift app's unlock: without it it stops sending presses about 50 s after it connects (it says
+    nothing, the presses just stop). Paired in the Zwift app, it stays enabled for about a day, through reconnects and
+    RESETs. The bridge tells from the puck's first seconds after each connection whether it is enabled (it then asks
+    for the unlock once instead of twice): enabled, it gets no RESET at all, and neither does the right Click while the
+    left one is connected. Not enabled, while MyWhoosh runs (its menus before it connects to the bridge too) the bridge
+    restarts it (RESET) `LeftClickKeepAliveSeconds` = 40 s after each connection, at a pause in the presses: it is back
+    in about 7 s, and presses in those seconds are lost; a puck that has been connected longer when MyWhoosh starts gets
+    its RESET at once. `TrainerBridge.exe status` says which it is ("enabled by the Zwift app"). Two minutes after
+    MyWhoosh is gone the bridge lets the left Click go so that it falls asleep (connected, it never does and runs its
+    battery down); once MyWhoosh runs again a press wakes it, like the right one. The Zwift unlock itself is signed by
     Zwift's server and cannot be done by the bridge.
 
 Do not run BikeControl at the same time as the bridge: the Click and the trainer accept only one connection.
@@ -328,10 +333,13 @@ Then, with the bridge running, in the device connection window:
 - `OverlayCorner`: `BottomLeft` (default), `TopLeft`, `TopRight`, `BottomRight`; `ShowOverlay: false` — no window;
   `OverlayOnlyWithMyWhoosh: false` — always show the window.
 - `ClickKeepAlive`: `Reset` (default, a RESET `ClickKeepAliveSeconds` = 50 s after the Click connects, only while
-  MyWhoosh is connected) or `None` (the Click falls asleep after 66 s). Frequent reboots drain the Click's battery faster.
-- `LeftClickAddress` — the left Click v2 (empty: none); `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after
-  each connection, before it locks at about 50 s. Its ← → steer through `ClickObcButtons` / `ClickJunction` under the
-  names `Left` and `Right` (built in: 0x18 / 0x19 and the tile on that side).
+  MyWhoosh is connected, and not while the left Click is connected and enabled by the Zwift app) or `None` (the Click
+  falls asleep after 66 s). Frequent reboots drain the Click's battery faster.
+- `LeftClickAddress` — the left Click v2 (empty: none); `LeftClickKeepAlive`: `Auto` (default: a RESET only while the
+  puck is not enabled by the Zwift app), `Reset` (always, the old way) or `None` (never);
+  `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after each connection, before it locks at about 50 s. Its
+  ← → steer through `ClickObcButtons` / `ClickJunction` under the names `Left` and `Right` (built in: 0x18 / 0x19 and
+  the tile on that side).
 - `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
   Microsoft Store app by default, or a path to `MyWhoosh.exe`).
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
@@ -363,6 +371,7 @@ TrainerBridge.exe menu                  # which MyWhoosh screen the bridge recog
 TrainerBridge.exe press +|b|a|y|z [ms]  # press a Click button (to test menus and junctions)
 TrainerBridge.exe press up|down|left|right|minus [ms]   # a left Click button
 TrainerBridge.exe click-test 90 --left ADDR --frames    # the left Click's frames, presses and RESETs
+TrainerBridge.exe click-test 160 --left ADDR --keepalive auto   # is it enabled by the Zwift app (RESET only if not)
 TrainerBridge.exe click X Y / probe X Y # click a point in MyWhoosh / pixel color (mapping menus)
 TrainerBridge.exe log 50                # tail of the running bridge's log
 TrainerBridge.exe trainer-test info     # trainer capabilities (no load)
@@ -378,6 +387,12 @@ a single connection).
 **Can I use a Zwift Click with MyWhoosh?** Yes, a Zwift Click v2, through this bridge: the bridge connects to the Click
 over Bluetooth, and its buttons shift the bridge's virtual gears, switch the ride mode, change a workout's intensity
 and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick "Trainer Bridge" as the trainer.
+
+**Do I need the Zwift app?** For the right Click, no. The left Click needs the Zwift app's unlock: pair the Click in the
+Zwift app once a day (start Zwift, let it find the Click, close it; no ride, a free account is enough) and it stays
+usable for the day, through reconnects. Without that the bridge keeps it going by rebooting it every 40 s (a press in
+the ~7 s it takes is lost); once it is enabled the bridge no longer reboots it, nor the right one while both are
+connected, which saves their batteries.
 
 **Which trainers work?** A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is
 calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one
