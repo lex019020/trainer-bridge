@@ -236,7 +236,8 @@ public class MenuTests
         var garage = new FakeScreen(MenuScreens.Garage);
         Array.Copy(garage.Px, screen.Px, screen.Px.Length);
         nav.Recognize();                                 // the garage instead
-        SpinWait.SpinUntil(() => shots.Count > 0, 2000);
+        // the screenshot is taken on the thread pool: on a busy CI runner 2 s were not always enough (2026-12-04)
+        Assert.True(SpinWait.SpinUntil(() => shots.Count > 0, 10_000), "no screenshot within 10 s");
         Assert.Equal(["unexpected"], shots);
         Assert.Null(nav.Expecting);
         Assert.Equal(["home", "garage"], nav.History.Select(v => v.Screen));
