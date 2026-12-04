@@ -82,6 +82,22 @@ public class ClickLeftTests
     }
 
     [Fact]
+    public void TheLeftButtonsMoveTheFrameButOnlyCancelAQuestion()
+    {
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Up, LeftClick.MenuKeyOf(LeftAction.MenuUp));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Down, LeftClick.MenuKeyOf(LeftAction.MenuDown));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Left, LeftClick.MenuKeyOf(LeftAction.MenuLeft));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Right, LeftClick.MenuKeyOf(LeftAction.MenuRight));
+        Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Back, LeftClick.MenuKeyOf(LeftAction.MenuBack));
+        // its → is the same key as the right's A: while "close MyWhoosh?" waits it must not confirm
+        foreach (var a in new[] { LeftAction.MenuUp, LeftAction.MenuDown, LeftAction.MenuLeft, LeftAction.MenuRight, LeftAction.MenuBack })
+            Assert.Equal(TrainerBridge.Core.Menus.MenuKey.Cancel, LeftClick.MenuKeyOf(a, confirming: true));
+        // the ride's actions are no menu keys
+        Assert.Null(LeftClick.MenuKeyOf(LeftAction.SteerRight, confirming: true));
+        Assert.Null(LeftClick.MenuKeyOf(LeftAction.GearDown));
+    }
+
+    [Fact]
     public void InARideLeftAndRightSteerMinusShiftsDownUpAndDownAreFree()
     {
         Assert.Equal(LeftAction.SteerLeft, LeftClick.For(ClickButtons.Left, inMenu: false));

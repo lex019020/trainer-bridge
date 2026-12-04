@@ -101,18 +101,76 @@ public class RideFinisherTests
         Assert.Null(command);
     }
 
+    /// <summary>
+    /// Every hold that asks first, on every screen, with the left Click in use (2026-12-04: A did nothing there): the
+    /// right Click's A confirms; every other button of either puck cancels and does nothing else.
+    /// </summary>
     [Fact]
-    public void ClosingMyWhooshWaitsForItsAnswer()
+    public void EveryQuestionOnEveryScreenTakesOnlyTheRightA()
     {
-        // the bridge asks the navigator on a press: while it waits, the right Click's A answers even with the left in use
+        var asking = MenuScreens.All
+            .SelectMany(s => new[] { MenuKey.Main, MenuKey.HoldZ, MenuKey.HoldA, MenuKey.HoldB }
+                .Where(k => s.Hold(k) is { ConfirmWith: not null }).Select(k => (Screen: s, Key: k)))
+            .ToList();
+        // closing MyWhoosh from both settings screens, save and exit from the pause menu and the workout summary
+        Assert.Equal(["paused HoldB", "settings HoldZ", "settings: equipment HoldZ", "workout summary HoldB"],
+            asking.Select(a => $"{a.Screen.Name} {a.Key}").Order().ToArray());
+
+        // what each button sends while the question waits (the bridge asks AwaitsConfirm on the press)
+        var answers = new List<(string Button, MenuKey Key)>();
+        foreach (var letter in new[] { ClickButtons.Y, ClickButtons.Z, ClickButtons.A, ClickButtons.B })
+            answers.Add(($"right {letter}", LeftClick.RightLetterMove(letter, leftInUse: true, confirming: true)!.Value));
+        answers.Add(("right +", MenuKey.Activate));
+        answers.Add(("right + held", MenuKey.Back));
+        foreach (var b in LeftClick.Buttons)
+            answers.Add(($"left {b}", LeftClick.MenuKeyOf(LeftClick.For(b, inMenu: true), confirming: true)!.Value));
+
+        foreach (var (s, hold) in asking)
+        {
+            Assert.Null(s.Obc);   // a question needs the bridge's own frame: MyWhoosh's focus (OpenBikeControl) has none
+            foreach (var (button, key) in answers)
+            {
+                var screen = new Screen();
+                screen.Show(s);
+                int clicks = 0;
+                string? command = null;
+                bool closing = false;
+                var menus = new MenuNavigator(screen, new Pointer(_ => clicks++), new Front());
+                menus.CommandRequested += c => command = c;
+                menus.MyWhooshClosing += () => closing = true;
+                Assert.Equal(s.Name, menus.Recognize()?.Screen.Name);
+                Assert.Contains("press A to confirm", menus.Handle(hold));
+                Assert.True(menus.AwaitsConfirm, $"{s.Name}: {hold} asks");
+                string result = menus.Handle(key);
+                Assert.False(menus.AwaitsConfirm, $"{s.Name}: {button} answers");
+                if (button == "right A")
+                {
+                    var target = s.Hold(hold)!;
+                    if (target.Command is { } cmd) Assert.Equal(cmd, command);
+                    else Assert.True(clicks > 0, $"{s.Name}: {button} clicks {target.Name}: {result}");
+                    Assert.Equal(target.Name == "close MyWhoosh", closing);
+                }
+                else
+                {
+                    Assert.Contains("cancelled", result);
+                    Assert.Equal(0, clicks);
+                    Assert.Null(command);
+                    Assert.False(closing, $"{s.Name}: {button} must not close MyWhoosh");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void WithNoQuestionCancelDoesNothing()
+    {
         var screen = new Screen();
         screen.Show(MenuScreens.Settings);
-        var menus = new MenuNavigator(screen, new Pointer(_ => { }), new Front());
+        int clicks = 0;
+        var menus = new MenuNavigator(screen, new Pointer(_ => clicks++), new Front());
         menus.Recognize();
         Assert.False(menus.AwaitsConfirm);
-        Assert.Contains("press A to confirm", menus.Handle(MenuKey.HoldZ));
-        Assert.True(menus.AwaitsConfirm);
-        Assert.Contains("cancelled", menus.Handle(MenuKey.Left));
-        Assert.False(menus.AwaitsConfirm);
+        Assert.Equal("nothing asked here", menus.Handle(MenuKey.Cancel));
+        Assert.Equal(0, clicks);
     }
 }

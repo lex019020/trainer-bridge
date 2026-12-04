@@ -721,11 +721,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 case LeftAction.MenuUp or LeftAction.MenuDown or LeftAction.MenuLeft or LeftAction.MenuRight or LeftAction.MenuBack:
                     lock (_letterLock) _leftInMenu |= b;
-                    RunMenu(b, action switch
-                    {
-                        LeftAction.MenuUp => MenuKey.Up, LeftAction.MenuDown => MenuKey.Down,
-                        LeftAction.MenuLeft => MenuKey.Left, LeftAction.MenuRight => MenuKey.Right, _ => MenuKey.Back,
-                    }, who: "left click");
+                    // a held letter asks first (close MyWhoosh?): the left's buttons cancel, only the right's A confirms
+                    RunMenu(b, LeftClick.MenuKeyOf(action, Menus.AwaitsConfirm)!.Value, who: "left click");
                     break;
                 case LeftAction.SteerLeft or LeftAction.SteerRight:
                     LetterDown(LeftClick.SteerName(action)!);
