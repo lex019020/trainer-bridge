@@ -26,6 +26,8 @@ public interface IPlatform
     IAppLauncher MyWhoosh { get; }
     /// <summary>Text on the screen (OCR: the rider's name and weight in MyWhoosh); null where the platform has none.</summary>
     ITextReader? Text => null;
+    /// <summary>The Zwift app, started to enable the left Click (<see cref="ClickUnlockMethod.Zwift"/>); null where the platform has none.</summary>
+    IZwiftApp? Zwift => null;
 }
 
 /// <summary>Reads text on the screen (Windows: the built-in OCR, Windows.Media.Ocr).</summary>
@@ -33,6 +35,28 @@ public interface ITextReader
 {
     /// <summary>The text in a region of the screen (<see cref="IScreen"/> pixels), one line per row; "" when none was read.</summary>
     string Read(int x, int y, int width, int height);
+    /// <summary>The same with where each word is (screen pixels), to find a button by its words; none where not supported.</summary>
+    IReadOnlyList<TextLine> Lines(int x, int y, int width, int height) => [];
+}
+
+/// <summary>
+/// The Zwift app, which enables the left Click just by pairing it (for about a day). The bridge only starts it through
+/// its own launcher (signed in already), presses its start button (found by its words), waits until the app has talked
+/// to the puck, and closes it again.
+/// </summary>
+public interface IZwiftApp
+{
+    /// <summary>The launcher is there.</summary>
+    bool IsInstalled { get; }
+    /// <summary>The game itself runs (started by the user or by the bridge).</summary>
+    bool IsRunning { get; }
+    /// <summary>When the Zwift app last connected the puck at <paramref name="address"/> (from its logs), or null.</summary>
+    DateTime? LastPairedUtc(string address);
+    /// <summary>
+    /// Starts the Zwift app, waits until it has connected the puck at <paramref name="address"/> (the user wakes it with a
+    /// press), closes the app; true when the app connected the puck. Gives up (and closes the app) after a few minutes.
+    /// </summary>
+    Task<bool> PairAsync(string address, CancellationToken ct);
 }
 
 /// <summary>A Bluetooth LE peripheral that the platform keeps connected (reconnects by itself) while <see cref="RunAsync"/> runs.</summary>
@@ -91,7 +115,8 @@ public interface IClickDevice : IDeviceLink
     /// <summary>
     /// Optional path to an external program the bridge runs to answer the puck's unlock challenge: it is given the
     /// challenge frame as a hex argument (<c>&lt;helper&gt; sign &lt;hex&gt;</c>) and prints the hex of the bytes to
-    /// write back. Empty/off by default; the bridge works without it and ships no such program.
+    /// write back. Empty: a <c>click-unlock-helper</c> next to the bridge, if any; null: never (another
+    /// <see cref="ClickUnlockMethod"/> was chosen). The bridge works without it and ships no such program.
     /// </summary>
     string? UnlockHelper { get; set; }
     /// <summary>Buttons that went down (rising edges only).</summary>

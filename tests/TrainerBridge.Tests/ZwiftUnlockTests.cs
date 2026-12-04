@@ -1,0 +1,217 @@
+using System.Text.Json;
+using TrainerBridge.Core;
+using TrainerBridge.Core.Platform;
+
+namespace TrainerBridge.Tests;
+
+/// <summary>
+/// ClickUnlockBy Zwift: the Zwift app pairs the left Click before MyWhoosh when its last pairing is old, found from the
+/// app's log; the launcher's start button found by its words.
+/// </summary>
+public class ZwiftUnlockTests
+{
+    sealed class FakeApp : IAppLauncher
+    {
+        public bool Running;
+        public int Launches;
+        public bool IsRunning => Running;
+        public bool Launch() { Launches++; return true; }
+    }
+
+    sealed class FakeZwift : IZwiftApp
+    {
+        public bool Installed = true, Running;
+        public DateTime? Logged;
+        public int Pairs;
+        public TaskCompletionSource<bool> Result = new();
+        public bool IsInstalled => Installed;
+        public bool IsRunning => Running;
+        public DateTime? LastPairedUtc(string address) => Logged;
+        public Task<bool> PairAsync(string address, CancellationToken ct) { Pairs++; return Result.Task; }
+    }
+
+    static readonly TimeSpan Every = TimeSpan.FromHours(20);
+
+    sealed class Setup
+    {
+        public readonly FakeApp MyWhoosh = new();
+        public readonly FakeZwift Zwift = new();
+        public DateTime Own, NotEnabled;
+        public readonly List<LaunchStage> Stages = [];
+        public readonly ZwiftFirst First;
+
+        public Setup()
+        {
+            First = new ZwiftFirst(MyWhoosh, Zwift, "AA:BB:CC:DD:12:34", Every, () => Own, () => NotEnabled, t => Own = t);
+            First.Changed += Stages.Add;
+        }
+    }
+
+    [Fact]
+    public void PairedRecentlyMyWhooshStartsStraightAway()
+    {
+        var s = new Setup();
+        s.Zwift.Logged = DateTime.UtcNow.AddHours(-2);   // the user ran the Zwift app this morning
+        Assert.False(s.First.Due(DateTime.UtcNow));
+        Assert.True(s.First.Launch());
+        Assert.Equal(1, s.MyWhoosh.Launches);
+        Assert.Equal(0, s.Zwift.Pairs);
+        Assert.Empty(s.Stages);
+    }
+
+    [Fact]
+    public async Task NeverPairedTheZwiftAppComesFirstThenMyWhoosh()
+    {
+        var s = new Setup();
+        Assert.True(s.First.Due(DateTime.UtcNow));
+        Assert.True(s.First.Launch());
+        Assert.True(s.First.Busy);
+        Assert.True(s.First.IsRunning);                 // the offer to start MyWhoosh does not come back meanwhile
+        Assert.Equal(0, s.MyWhoosh.Launches);
+        Assert.True(s.First.Launch());                  // a second start while busy does nothing
+        s.Zwift.Result.SetResult(true);
+        await s.First.Running!;
+        Assert.Equal(1, s.Zwift.Pairs);
+        Assert.False(s.First.Busy);
+        Assert.Equal(1, s.MyWhoosh.Launches);
+        Assert.True(DateTime.UtcNow - s.Own < TimeSpan.FromSeconds(5));
+        Assert.Equal([LaunchStage.Zwift, LaunchStage.None], s.Stages);
+        Assert.False(s.First.Due(DateTime.UtcNow));     // and not again today
+        Assert.True(s.First.Due(DateTime.UtcNow + Every));
+    }
+
+    [Fact]
+    public async Task MyWhooshStartsEvenWhenTheZwiftAppDidNotPair()
+    {
+        var s = new Setup();
+        s.First.Launch();
+        s.Zwift.Result.SetResult(false);
+        await s.First.Running!;
+        Assert.Equal(1, s.MyWhoosh.Launches);
+        Assert.Equal(default, s.Own);
+        Assert.True(s.First.Due(DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void SeenNotEnabledSinceTheLastPairingMakesItDue()
+    {
+        var s = new Setup();
+        s.Own = DateTime.UtcNow.AddHours(-3);
+        Assert.False(s.First.Due(DateTime.UtcNow));
+        s.NotEnabled = DateTime.UtcNow.AddHours(-1);
+        Assert.True(s.First.Due(DateTime.UtcNow));
+        s.Zwift.Logged = DateTime.UtcNow.AddMinutes(-30); // paired in the Zwift app after that
+        Assert.False(s.First.Due(DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void NoZwiftAppOrOneRunningAlreadyMyWhooshStartsStraightAway()
+    {
+        var s = new Setup();
+        s.Zwift.Installed = false;
+        s.First.Launch();
+        Assert.Equal(1, s.MyWhoosh.Launches);
+        s.Zwift.Installed = true;
+        s.Zwift.Running = true;
+        s.First.Launch();
+        Assert.Equal(2, s.MyWhoosh.Launches);
+        Assert.Equal(0, s.Zwift.Pairs);
+    }
+
+    [Fact]
+    public async Task PairNowLeavesMyWhooshAlone()
+    {
+        var s = new Setup();
+        s.MyWhoosh.Running = true;
+        Assert.StartsWith("not now", s.First.PairNow());
+        s.MyWhoosh.Running = false;
+        Assert.StartsWith("the Zwift app is starting", s.First.PairNow());
+        s.Zwift.Result.SetResult(true);
+        await s.First.Running!;
+        Assert.Equal(0, s.MyWhoosh.Launches);
+        Assert.Contains("paired in the Zwift app", s.First.Describe(DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void TheClickIsNamedByTheEndOfItsAddress()
+    {
+        Assert.Equal("1234", ZwiftLog.Suffix("AA:BB:CC:DD:12:34"));
+        Assert.Equal("567F", ZwiftLog.Suffix("ab-cd-ef-01-56-7f"));
+        Assert.Equal("", ZwiftLog.Suffix(""));
+    }
+
+    static readonly string[] Log1 =
+    [
+        "[15:15:15] Log Time: 15:15:15 2026-12-03",
+        "[15:16:31] INFO LEVEL: [GameState] ZSF_POST_LOGIN_INIT -> ZSF_PAIRING_SCREEN",
+        "[15:17:39] INFO LEVEL: [ZwiftProtocol] Comms established with D500V2-0000.",
+        "[15:18:25] INFO LEVEL: [BLE] Device selected for role (device: Zwift Click 1234, role: ZP User Input)",
+        "[15:18:29] INFO LEVEL: [ZwiftProtocol] Comms established with Zwift Click 1234.",
+        "              a line without a time",
+        "[15:20:02] INFO LEVEL: [GameState] ZSF_PAIRING_SCREEN -> ZSF_DROPIN_SCREEN",
+    ];
+
+    [Fact]
+    public void TheLogSaysWhenTheAppConnectedTheClick()
+    {
+        var utc = TimeZoneInfo.Utc;
+        Assert.Equal(new DateTime(2026, 12, 3, 15, 18, 29, DateTimeKind.Utc), ZwiftLog.LastConnected(Log1, "1234", utc));
+        Assert.Null(ZwiftLog.LastConnected(Log1, "567F", utc));
+        Assert.Equal("ZSF_DROPIN_SCREEN", ZwiftLog.LastState(Log1));
+        // without the "Log Time" line there is no date: nothing is guessed
+        Assert.Null(ZwiftLog.LastConnected(Log1.Skip(1), "1234", utc));
+    }
+
+    [Fact]
+    public void PastMidnightTheDateMovesOn()
+    {
+        string[] log =
+        [
+            "[23:58:00] Log Time: 23:58:00 2026-12-03",
+            "[23:59:30] INFO LEVEL: [ZwiftProtocol] Comms established with Zwift Click 1234.",
+            "[00:01:10] INFO LEVEL: [ZwiftProtocol] Comms established with Zwift Click 1234.",
+        ];
+        Assert.Equal(new DateTime(2026, 12, 4, 0, 1, 10, DateTimeKind.Utc), ZwiftLog.LastConnected(log, "1234", TimeZoneInfo.Utc));
+    }
+
+    static TextLine Line(params (string Text, int X)[] words) =>
+        new(string.Join(' ', words.Select(w => w.Text)), words.Select(w => new TextWord(w.Text, w.X, 500, w.Text.Length * 12, 24)).ToList());
+
+    [Fact]
+    public void TheStartButtonIsFoundByItsWords()
+    {
+        var lines = new[] { Line(("CHANGE", 700), ("USER", 790)), Line(("Let's", 1000), ("Go", 1070), ("now", 1200)) };
+        var go = TextFind.Phrase(lines, "LET'S GO");
+        Assert.NotNull(go);
+        Assert.Equal((1000, 500, 1070 + 24 - 1000, 24), (go!.Value.X, go.Value.Y, go.Value.Width, go.Value.Height));
+        Assert.Null(TextFind.Phrase(lines, "UPDATE LATER"));
+        // read as one word, or without the apostrophe
+        Assert.NotNull(TextFind.Phrase([Line(("LETSGO", 1000))], "LET'S GO"));
+        Assert.NotNull(TextFind.Phrase([Line(("LETS", 1000), ("GO", 1060))], "LET'S GO"));
+        // not two words far apart in a line of other words
+        Assert.Null(TextFind.Phrase([Line(("LET'S", 100), ("RIDE", 160), ("GO", 220))], "LET'S GO"));
+    }
+
+    [Fact]
+    public void EachWayToEnableTheLeftClickIsExplained()
+    {
+        Assert.Equal(Enum.GetValues<ClickUnlockMethod>().Order(), ClickUnlockChoice.Order.Order());
+        Assert.Contains("free", ClickUnlockChoice.Explain(ClickUnlockMethod.Zwift));
+        Assert.Contains(ClickUnlockChoice.HelperContact, ClickUnlockChoice.Explain(ClickUnlockMethod.Helper));
+        Assert.Contains("@", ClickUnlockChoice.HelperContact);
+        Assert.Equal(3, ClickUnlockChoice.Order.Select(ClickUnlockChoice.Title).Distinct().Count());
+    }
+
+    [Fact]
+    public void TheUnlockMethodIsAHelperUnlessSetOtherwise()
+    {
+        Assert.Equal(ClickUnlockMethod.Helper, new BridgeConfig().ClickUnlockBy);
+        var cfg = new BridgeConfig { ClickUnlockBy = (ClickUnlockMethod)7, ZwiftUnlockHours = 40 };
+        cfg.Validate();
+        Assert.Equal(ClickUnlockMethod.Helper, cfg.ClickUnlockBy);
+        Assert.Equal(23, cfg.ZwiftUnlockHours);
+        Assert.Contains("\"ClickUnlockBy\": \"Helper\"", new BridgeConfig().ToJson());
+        var read = JsonSerializer.Deserialize<BridgeConfig>("{\"ClickUnlockBy\": \"Zwift\"}", BridgeConfig.Json)!;
+        Assert.Equal(ClickUnlockMethod.Zwift, read.ClickUnlockBy);
+    }
+}

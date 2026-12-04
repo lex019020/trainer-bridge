@@ -623,8 +623,33 @@ its RESET at the next pause once that ends. `status` shows the verdict; `click-t
 tries it. Not tried: whether a left puck that is not enabled keeps the right one awake too (so the right keeps its
 RESET then).
 
-Next, optional: start the Zwift app once a day from the bridge. On the laptop the second launch of Zwift with the
-Click remembered skipped the pairing screen: straight to HOME with "Looking for equipment… 0/2", reconnecting the
-remembered devices by itself once they are awake; `%LOCALAPPDATA%\Zwift\Logs\Log.txt` shows the game states and
-"Comms established with Zwift Click XXXX"; closing the window (WM_CLOSE) quits it in 3–6 s; while the bridge holds the
-trainer, Zwift does not get it. The launcher's LET'S GO is web content (not in UI Automation): found by OCR text.
+The Zwift app on the laptop: the second launch of Zwift with the Click remembered skipped the pairing screen: straight
+to HOME with "Looking for equipment… 0/2", reconnecting the remembered devices by itself once they are awake;
+`%LOCALAPPDATA%\Zwift\Logs\Log.txt` (a new file each run, the one before kept as `Log (old 1).txt`) shows the game
+states and "Comms established with Zwift Click XXXX" (XXXX = the end of the puck's address); closing the window
+(WM_CLOSE) quits it in 3–6 s; while the bridge holds the trainer, Zwift does not get it. The launcher's LET'S GO is web
+content (not in UI Automation): found by OCR text. The launcher hands the game the sign-in on its command line, so the
+bridge never starts the game itself and never reads that.
+
+#### Choosing how the left Click gets enabled (`ClickUnlockBy`)
+
+`Helper` (default) = the external unlock helper (`ClickUnlockHelper` or a `click-unlock-helper` next to the bridge;
+the bridge ships none), `Zwift` = the Zwift app before MyWhoosh, `None` = neither (the RESET keep-alive as needed). The
+pucks get `UnlockHelper = null` unless it is `Helper`.
+
+`Zwift`: `ZwiftFirst` (Core) stands in for the MyWhoosh launcher behind the Click's offer. It is due when the last
+pairing (the bridge's own, `BridgeState.LeftZwiftUtc`, or the user's, from the Zwift logs: `ZwiftLog.LastConnected`,
+the date from the "Log Time" line) is `ZwiftUnlockHours` (20) old, or when the bridge has seen the left Click not
+enabled since (`BridgeState.LeftNotEnabledUtc`, noted from `IClickDevice.Unlock`). Then, in the background, with the
+legend near the top of the screen ("press the left Click once Zwift runs") and the left puck let go
+(`ConnectWhen` false while `Busy`): `IZwiftApp.PairAsync` (Windows `WinZwift`) starts the launcher, presses LET'S GO
+(UPDATE LATER first if it offers one) found by `ITextReader.Lines` + `TextFind.Phrase` until `ZwiftApp` runs (2 min),
+waits for "Comms established with Zwift Click XXXX" in `Log.txt` (3 min), 8 s more, then WM_CLOSE (ended after 30 s);
+MyWhoosh starts either way. Not due, no launcher or Zwift running already: MyWhoosh at once. The control command
+`zwift` (`TrainerBridge.exe zwift`) runs the step now without MyWhoosh; `status` says when Zwift last paired the Click.
+Whether it worked shows on the next connection (`LeftUnlockCheck`). Not tried live yet.
+
+The settings window (and the setup) shows, while a left Click is set up, a warning under the Clicks ("has to be
+enabled once a day…") and the choice "Enable the left Click", with what each way needs (`ClickUnlockChoice`): the Zwift
+app signed in to a Zwift account (a free one is enough), or an unlock helper, which does not come with Trainer Bridge
+(ask the developer for it, lex019020@proton.me), and whether the launcher or a helper is there.

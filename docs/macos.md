@@ -23,7 +23,8 @@ the operating system only through the interfaces from [`Platform/IPlatform.cs`](
 | `IPointer` | click, wheel and drag at a point, then move the cursor back (or park it out of sight) | `WinPointer` (SetCursorPos + SendInput) |
 | `IKeyboard`, `IForegroundApp` | keys; name of the foreground process | `WinKeyboard`, `WinForeground` |
 | `IAppLauncher` (`MyWhoosh`) | is MyWhoosh running; start it (the offer on a woken Click) | `WinApp` (process name, `shell:AppsFolder`) |
-| `ITextReader` (`Text`, optional) | text in a region of the screen: the rider's name and weight in MyWhoosh (null = not read, `RiderMassKg` is used) | `WinOcr` (Windows.Media.Ocr); on macOS the Vision framework (`VNRecognizeTextRequest`) |
+| `ITextReader` (`Text`, optional) | text in a region of the screen: the rider's name and weight in MyWhoosh (null = not read, `RiderMassKg` is used); `Lines` with each word's box, to find a button by its words | `WinOcr` (Windows.Media.Ocr); on macOS the Vision framework (`VNRecognizeTextRequest`) |
+| `IZwiftApp` (`Zwift`, optional) | `ClickUnlockBy: Zwift`: start the Zwift app, wait until it has connected the left Click, close it; when it last did (its log) | `WinZwift` (launcher, LET'S GO by OCR, `%LOCALAPPDATA%\Zwift\Logs\Log.txt`, WM_CLOSE); on macOS the same with `open -a Zwift` and its log under `~/Library` (not looked at) |
 
 | Core file | What is inside |
 |---|---|

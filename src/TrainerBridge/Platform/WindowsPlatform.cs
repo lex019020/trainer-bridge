@@ -10,7 +10,7 @@ using TrainerBridge.Ui;
 namespace TrainerBridge.Platform;
 
 /// <summary>Windows implementation: WinRT Bluetooth LE, Bonjour dns-sd.exe, GDI screen capture, SendInput.</summary>
-sealed class WindowsPlatform(bool parkPointer = false, string myWhooshLaunch = "") : IPlatform
+sealed class WindowsPlatform(bool parkPointer = false, string myWhooshLaunch = "", string zwiftLauncher = "") : IPlatform
 {
     public ITrainerDevice CreateTrainer(string address) => new TrainerClient(address);
     public IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, ClickSide side = ClickSide.Right) =>
@@ -25,6 +25,8 @@ sealed class WindowsPlatform(bool parkPointer = false, string myWhooshLaunch = "
     public IAppLauncher MyWhoosh { get; } = new WinApp("MyWhoosh", myWhooshLaunch);
     ITextReader? _text;
     public ITextReader? Text => _text ??= new WinOcr(Screen);
+    IZwiftApp? _zwift;
+    public IZwiftApp? Zwift => _zwift ??= new WinZwift(Screen, Pointer, Text, zwiftLauncher);
 }
 
 /// <summary>

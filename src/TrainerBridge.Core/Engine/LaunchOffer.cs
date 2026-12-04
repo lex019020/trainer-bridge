@@ -2,8 +2,11 @@ using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Core;
 
-/// <summary>What the offer to start MyWhoosh shows: nothing, the offer (hold Y), or the question (A confirms).</summary>
-public enum LaunchStage { None, Offer, Confirm }
+/// <summary>
+/// What the offer to start MyWhoosh shows: nothing, the offer (hold Y), the question (A confirms), or that the Zwift app
+/// runs first to enable the left Click (<see cref="ZwiftFirst"/>).
+/// </summary>
+public enum LaunchStage { None, Offer, Confirm, Zwift }
 
 /// <summary>
 /// While MyWhoosh is not running, the Click is left to sleep (no keep-alive). When it wakes up and connects (a press),

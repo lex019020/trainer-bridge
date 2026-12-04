@@ -1,5 +1,7 @@
+using TrainerBridge.Ble;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Setup;
+using TrainerBridge.Platform;
 using TrainerBridge.Ui;
 
 namespace TrainerBridge.Setup;
@@ -54,7 +56,11 @@ public sealed class SetupForm : Form
 
     // 3: rider
     readonly NumericUpDown _mass, _bike;
-    readonly ComboBox _corner;
+    readonly ComboBox _corner, _unlock;
+    /// <summary>The left Click has to be enabled: the warning and the choice how, shown while a left Click is set up.</summary>
+    readonly InfoBar _leftWarn;
+    readonly SettingsGroup _unlockGroup;
+    readonly Label _unlockText;
     readonly ToggleSwitch _readRider, _autoConnect, _launchOffer;
 
     // 4: gears
@@ -226,6 +232,20 @@ public sealed class SetupForm : Form
         };
         _wrapped.Add((hint.Message, 60));
         p2.Controls.Add(hint);
+        // the left Click works for about 50 s after each connection unless it was enabled: say so, and how to enable it
+        _leftWarn = new InfoBar(ClickUnlockChoice.Warning, GlyphKind.Warning) { Margin = new Padding(0, 0, 0, 4), Visible = false };
+        _wrapped.Add((_leftWarn.Message, 60));
+        p2.Controls.Add(_leftWarn);
+        _unlock = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Font = Fluent.Body };
+        foreach (var u in ClickUnlockChoice.Order) _unlock.Items.Add(ClickUnlockChoice.Title(u));
+        _unlock.SelectedIndex = Math.Max(0, Array.IndexOf(ClickUnlockChoice.Order, cfg.ClickUnlockBy));
+        _unlockGroup = new SettingsGroup { Margin = new Padding(0, 0, 0, 8), Visible = false };
+        var unlockRow = _unlockGroup.AddRow("Enable the left Click", "", _unlock);
+        _unlockText = unlockRow.Description!;
+        _wrapped.Add((_unlockText, 330));
+        p2.Controls.Add(_unlockGroup);
+        _unlock.SelectedIndexChanged += (_, _) => { ExplainUnlock(); Wrap(); };
+        ExplainUnlock();
         p2.Controls.Add(Wrapped(running
             ? "Devices Trainer Bridge is using right now stay asleep or connected and are kept as they are."
             : "If a device does not show up, make sure MyWhoosh or another app is not connected to it.",
@@ -445,6 +465,7 @@ public sealed class SetupForm : Form
             ["ReadRider"] = _readRider.Checked,
             ["AutoConnect"] = _autoConnect.Checked,
             ["LaunchOffer"] = _launchOffer.Checked,
+            ["ClickUnlockBy"] = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)],
             ["InstallUpdates"] = _installUpdates.Checked,
         };
         foreach (var (key, value) in _gears.Values()) values[key] = value;
@@ -606,8 +627,23 @@ public sealed class SetupForm : Form
             if (r.Status.Text != status) r.Status.Text = status;
             if (r.Use is { } u && u.Checked != use) u.Checked = use;
         }
+        bool left = Address(_leftClick) is { Length: > 0 };
+        if (_leftWarn.Visible != left) _leftWarn.Visible = _unlockGroup.Visible = left;
         _syncing = false;
         Wrap();
+    }
+
+    /// <summary>What the chosen way to enable the left Click means, and whether its helper or the Zwift app is there.</summary>
+    void ExplainUnlock()
+    {
+        var m = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)];
+        string there = m switch
+        {
+            ClickUnlockMethod.Zwift => File.Exists(WinZwift.LauncherPath(_cfg.ZwiftLauncher)) ? "" : " The Zwift app is not installed yet.",
+            ClickUnlockMethod.Helper => ClickClient.FindHelper(_cfg.ClickUnlockHelper) is { } h ? $" Found: {Path.GetFileName(h)}." : " None found yet.",
+            _ => "",
+        };
+        _unlockText.Text = ClickUnlockChoice.Explain(m) + there;
     }
 
     static string Friendly(SeenDevice d) => d.Kind switch

@@ -53,6 +53,7 @@ static class Program
                 "menu" => ControlClient.Send("menu"),
                 "probe" => ControlClient.Send("probe " + string.Join(' ', rest)),
                 "--status" or "status" => ControlClient.Send("status"),
+                "zwift" => ControlClient.Send("zwift"),
                 "--shutdown" or "shutdown" => ControlClient.Send("shutdown"),
                 "gear" => ControlClient.Send("gear " + string.Join(' ', rest)),
                 _ => Print(Usage, 2),
@@ -81,6 +82,7 @@ static class Program
         TrainerBridge meter-test N          print power meter data for N seconds
         TrainerBridge overlay-test N        show the overlay with sample data
         TrainerBridge status | shutdown | gear up|down|N   talk to the running bridge
+        TrainerBridge zwift                 the Zwift app pairs the left Click now (ClickUnlockBy Zwift)
         """;
 
     static int Print(string s, int code = 0) { Console.WriteLine(s); return code; }
@@ -200,7 +202,7 @@ static class Program
         string dir = a.FirstOrDefault() ?? ".";
         Directory.CreateDirectory(dir);
         ApplicationConfiguration.Initialize();
-        var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01", ClickAddress = "CC:0A:DF:00:00:01" };
+        var cfg = new BridgeConfig { TrainerAddress = "F8:E4:E9:00:00:01", ClickAddress = "CC:0A:DF:00:00:01", LeftClickAddress = "CC:0A:DF:00:00:02" };
         if (a.Length > 1 && Enum.TryParse<GearPreset>(a[1], ignoreCase: true, out var preset)) { cfg.Gears = preset; cfg.ApplyGears(); }
         using var form = new SetupForm(cfg, running: true, preview: true, settings: true);
         var pages = form.RenderPages(height: a.Contains("tall", StringComparer.OrdinalIgnoreCase) ? 1500 : 0);

@@ -1,0 +1,193 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using TrainerBridge.Core;
+using TrainerBridge.Core.Platform;
+
+namespace TrainerBridge.Platform;
+
+/// <summary>
+/// The Zwift app on Windows, driven through its launcher, its log and its window only (no fixed pixels: its look changes
+/// between versions). The launcher (signed in already) shows LET'S GO, found by its words (OCR) and clicked; the game
+/// logs to <c>%LOCALAPPDATA%\Zwift\Logs\Log.txt</c> (<see cref="ZwiftLog"/>), so the bridge sees when it has connected
+/// the left Click; a WM_CLOSE closes it (on its home and pairing screens it asks nothing). The launcher hands the game
+/// the user's sign-in on its command line: the bridge never starts the game itself and never reads that.
+/// </summary>
+sealed class WinZwift(IScreen screen, IPointer pointer, ITextReader? text, string launcher) : IZwiftApp
+{
+    const string Game = "ZwiftApp";
+    static readonly TimeSpan StartFor = TimeSpan.FromMinutes(2), PairFor = TimeSpan.FromMinutes(3),
+        Settle = TimeSpan.FromSeconds(8), CloseFor = TimeSpan.FromSeconds(30);
+    /// <summary>The largest picture the OCR is given at once (Windows.Media.Ocr has a limit; larger screens go in tiles).</summary>
+    const int OcrTile = 2600;
+
+    readonly Dictionary<string, (DateTime Written, long Length, DateTime? Paired)> _logs = [];
+
+    string Launcher => LauncherPath(launcher);
+
+    /// <summary>The Zwift launcher: the configured path, or where Zwift installs it.</summary>
+    public static string LauncherPath(string? configured) => string.IsNullOrWhiteSpace(configured)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Zwift", "ZwiftLauncher.exe")
+        : configured;
+    static string LogDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Zwift", "Logs");
+
+    public bool IsInstalled => File.Exists(Launcher);
+
+    public bool IsRunning
+    {
+        get
+        {
+            var found = Process.GetProcessesByName(Game);
+            foreach (var p in found) p.Dispose();
+            return found.Length > 0;
+        }
+    }
+
+    public DateTime? LastPairedUtc(string address)
+    {
+        if (!Directory.Exists(LogDir)) return null;
+        var suffix = ZwiftLog.Suffix(address);
+        DateTime? last = null;
+        lock (_logs)
+            foreach (var f in Directory.GetFiles(LogDir, "Log*.txt"))
+            {
+                var info = new FileInfo(f);
+                // read again only when the file changed (the game's log can be a few MB after a ride)
+                if (!_logs.TryGetValue(f, out var seen) || seen.Written != info.LastWriteTimeUtc || seen.Length != info.Length)
+                    _logs[f] = seen = (info.LastWriteTimeUtc, info.Length, ZwiftLog.LastConnected(ReadShared(f), suffix));
+                if (seen.Paired is { } t && (last is null || t > last)) last = t;
+            }
+        return last;
+    }
+
+    public async Task<bool> PairAsync(string address, CancellationToken ct)
+    {
+        var suffix = ZwiftLog.Suffix(address);
+        var since = DateTime.UtcNow;
+        bool started = false;
+        try
+        {
+            started = await StartAsync(ct);
+            if (!started) { Log.Warn($"zwift: the game did not start in {StartFor.TotalMinutes:0} min"); return false; }
+            if (!await WaitConnectedAsync(suffix, since, ct)) return false;
+            await Task.Delay(Settle, ct);     // the puck and the game finish their exchange
+            return true;
+        }
+        finally { await CloseAsync(started); }
+    }
+
+    /// <summary>Starts the launcher and presses LET'S GO (UPDATE LATER first if it offers an update) until the game runs.</summary>
+    async Task<bool> StartAsync(CancellationToken ct)
+    {
+        if (text is null) { Log.Warn("zwift: no OCR on this computer: LET'S GO cannot be found"); return false; }
+        Log.Info("zwift: starting the launcher");
+        using (Process.Start(new ProcessStartInfo(Launcher) { UseShellExecute = true })) { }
+        var until = DateTime.UtcNow + StartFor;
+        var clicked = DateTime.MinValue;
+        while (DateTime.UtcNow < until)
+        {
+            await Task.Delay(2000, ct);
+            if (IsRunning) { Log.Info("zwift: the game runs"); return true; }
+            if (DateTime.UtcNow - clicked < TimeSpan.FromSeconds(15)) continue;  // after a click the game takes a while to show
+            if (Find("LET'S GO") is { } go) { Click(go); clicked = DateTime.UtcNow; }
+            else if (Find("UPDATE LATER") is { } later) { Click(later); clicked = DateTime.UtcNow - TimeSpan.FromSeconds(12); }
+        }
+        return false;
+    }
+
+    /// <summary>Waits until the game's log says it connected the puck (after <paramref name="sinceUtc"/>).</summary>
+    async Task<bool> WaitConnectedAsync(string suffix, DateTime sinceUtc, CancellationToken ct)
+    {
+        var path = Path.Combine(LogDir, "Log.txt");
+        var until = DateTime.UtcNow + PairFor;
+        string? state = null;
+        while (DateTime.UtcNow < until)
+        {
+            await Task.Delay(2000, ct);
+            if (!IsRunning) { Log.Warn("zwift: the game closed by itself"); return false; }
+            var lines = ReadShared(path);
+            if (ZwiftLog.LastState(lines) is { } now && now != state) Log.Info($"zwift: game screen {state = now}");
+            if (ZwiftLog.LastConnected(lines, suffix) is { } t && t >= sinceUtc - TimeSpan.FromSeconds(2))
+            {
+                Log.Info($"zwift: the game connected Zwift Click {suffix}");
+                return true;
+            }
+        }
+        Log.Warn($"zwift: the game did not connect Zwift Click {suffix} in {PairFor.TotalMinutes:0} min (was it woken with a press?)");
+        return false;
+    }
+
+    /// <summary>Closes the game (WM_CLOSE; ended after 30 s), or the launcher's window when the game never ran.</summary>
+    async Task CloseAsync(bool started)
+    {
+        if (!IsRunning)
+        {
+            if (!started) PostClose("ZwiftLauncher");     // its window stays in the tray; nothing in front of MyWhoosh
+            return;
+        }
+        Log.Info("zwift: closing the game");
+        PostClose(Game);
+        var until = DateTime.UtcNow + CloseFor;
+        while (DateTime.UtcNow < until && IsRunning) await Task.Delay(1000);
+        if (!IsRunning) { Log.Info("zwift: the game closed"); return; }
+        Log.Warn($"zwift: the game did not close in {CloseFor.TotalSeconds:0} s: ended");
+        foreach (var p in Process.GetProcessesByName(Game))
+        {
+            try { p.Kill(); } catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
+            p.Dispose();
+        }
+    }
+
+    TextWord? Find(string phrase)
+    {
+        var (w, h) = screen.Size;
+        for (int y = 0; y < h; y += OcrTile - 200)
+            for (int x = 0; x < w; x += OcrTile - 200)
+            {
+                int tw = Math.Min(OcrTile, w - x), th = Math.Min(OcrTile, h - y);
+                if (TextFind.Phrase(text!.Lines(x, y, tw, th), phrase) is { } found) return found;
+                if (x + tw >= w) break;
+            }
+        return null;
+    }
+
+    void Click(TextWord at)
+    {
+        int cx = at.X + at.Width / 2, cy = at.Y + at.Height / 2;
+        pointer.Click(cx, cy);
+        Log.Info($"zwift: pressed {at.Text} at {cx},{cy}");
+    }
+
+    static List<string> ReadShared(string path)
+    {
+        var lines = new List<string>();
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var r = new StreamReader(fs);
+            while (r.ReadLine() is { } line) lines.Add(line);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return lines;
+    }
+
+    /// <summary>WM_CLOSE to the visible top-level windows of a process (what the window's X does).</summary>
+    static void PostClose(string processName)
+    {
+        var ids = new HashSet<uint>();
+        foreach (var p in Process.GetProcessesByName(processName)) { ids.Add((uint)p.Id); p.Dispose(); }
+        if (ids.Count == 0) return;
+        EnumWindows((hwnd, _) =>
+        {
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (ids.Contains(pid) && IsWindowVisible(hwnd)) PostMessage(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    const uint WmClose = 0x0010;
+    delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+}

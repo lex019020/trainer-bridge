@@ -99,3 +99,33 @@ public sealed class LeftUnlockCheck
         _ => "Zwift unlock not known yet",
     };
 }
+
+/// <summary>The ways to enable the left Click (<see cref="BridgeConfig.ClickUnlockBy"/>) in words, for the settings window.</summary>
+public static class ClickUnlockChoice
+{
+    /// <summary>Where to ask for an unlock helper (the bridge ships none).</summary>
+    public const string HelperContact = "lex019020@proton.me";
+
+    /// <summary>Shown above the choice while a left Click is set up.</summary>
+    public const string Warning = "The left Click has to be enabled once a day. Until then it stops sending presses about 50 s " +
+        "after it connects, so Trainer Bridge restarts it every 40 s (a press in those few seconds is lost).";
+
+    /// <summary>The choices in the order shown.</summary>
+    public static readonly ClickUnlockMethod[] Order = [ClickUnlockMethod.Zwift, ClickUnlockMethod.Helper, ClickUnlockMethod.None];
+
+    public static string Title(ClickUnlockMethod m) => m switch
+    {
+        ClickUnlockMethod.Zwift => "Zwift app (free account)",
+        ClickUnlockMethod.Helper => "Unlock helper",
+        _ => "Neither",
+    };
+
+    public static string Explain(ClickUnlockMethod m) => m switch
+    {
+        ClickUnlockMethod.Zwift => "Once a day, before MyWhoosh, Trainer Bridge starts the Zwift app, lets it pair the Click (press the " +
+            "left Click when asked) and closes it. You need the Zwift app, signed in to a Zwift account: a free one is enough.",
+        ClickUnlockMethod.Helper => "A small program that enables the Click without the Zwift app. It does not come with Trainer Bridge: " +
+            $"ask the developer for it, {HelperContact}.",
+        _ => "Trainer Bridge restarts the left Click every 40 s while MyWhoosh runs.",
+    };
+}

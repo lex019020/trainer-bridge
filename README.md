@@ -267,7 +267,12 @@ gears will work, but the load may differ from the calculated one; you can adjust
     has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
     The gear window has a drawing for each puck (left with "−", right with two buttons; amber while it reconnects); in
     a menu, where the gear window is hidden, the legend says "Left Click reconnecting…" for those seconds.
-    **Pair the Click in the Zwift app once a day** (start Zwift, let it find the Click, close it: no ride needed). The
+    **Pair the Click in the Zwift app once a day** (start Zwift, let it find the Click, close it: no ride needed), or let
+    the bridge do it with `ClickUnlockBy: Zwift`: when MyWhoosh is started from the Click's offer and the Click was last
+    paired in the Zwift app 20 h ago or more (or the bridge has seen it not enabled since), it starts the Zwift app first
+    (through its launcher, signed in already; LET'S GO is found by its words), waits until Zwift has connected the left
+    Click (press it once Zwift runs: the screen says so), closes Zwift and starts MyWhoosh, all in a minute or two.
+    `TrainerBridge.exe zwift` does the same at once, without MyWhoosh. The
     left puck needs the Zwift app's unlock: without it it stops sending presses about 50 s after it connects (it says
     nothing, the presses just stop). Paired in the Zwift app, it stays enabled for about a day, through reconnects and
     RESETs. The bridge tells from the puck's first seconds after each connection whether it is enabled (it then asks
@@ -340,6 +345,12 @@ Then, with the bridge running, in the device connection window:
   `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after each connection, before it locks at about 50 s. Its
   ← → steer through `ClickObcButtons` / `ClickJunction` under the names `Left` and `Right` (built in: 0x18 / 0x19 and
   the tile on that side).
+- `ClickUnlockBy` — how the left Click gets enabled: `Helper` (default: an unlock helper, `ClickUnlockHelper` or a
+  `click-unlock-helper.exe` next to TrainerBridge.exe; it does not come with Trainer Bridge, ask the developer for it:
+  lex019020@proton.me), `Zwift` (the Zwift app before MyWhoosh, see How to ride, 11; it needs the Zwift app signed in
+  to a Zwift account, a free one is enough; `ZwiftUnlockHours` (20) — how old its last pairing of the Click may be,
+  `ZwiftLauncher` — the launcher, empty: the usual place) or `None`. Without either the bridge reboots the left Click
+  as needed. In the settings window: Trainer and Clicks → Enable the left Click (shown with a left Click).
 - `LaunchOffer: false` — no offer to start MyWhoosh from a woken Click; `MyWhooshLaunch` — how to start it (the
   Microsoft Store app by default, or a path to `MyWhoosh.exe`).
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
@@ -372,6 +383,7 @@ TrainerBridge.exe press +|b|a|y|z [ms]  # press a Click button (to test menus an
 TrainerBridge.exe press up|down|left|right|minus [ms]   # a left Click button
 TrainerBridge.exe click-test 90 --left ADDR --frames    # the left Click's frames, presses and RESETs
 TrainerBridge.exe click-test 160 --left ADDR --keepalive auto   # is it enabled by the Zwift app (RESET only if not)
+TrainerBridge.exe zwift                 # the Zwift app pairs the left Click now (ClickUnlockBy Zwift)
 TrainerBridge.exe click X Y / probe X Y # click a point in MyWhoosh / pixel color (mapping menus)
 TrainerBridge.exe log 50                # tail of the running bridge's log
 TrainerBridge.exe trainer-test info     # trainer capabilities (no load)
@@ -392,7 +404,9 @@ and work MyWhoosh's menus. In MyWhoosh set Virtual Shifting off and pick "Traine
 Zwift app once a day (start Zwift, let it find the Click, close it; no ride, a free account is enough) and it stays
 usable for the day, through reconnects. Without that the bridge keeps it going by rebooting it every 40 s (a press in
 the ~7 s it takes is lost); once it is enabled the bridge no longer reboots it, nor the right one while both are
-connected, which saves their batteries.
+connected, which saves their batteries. With `ClickUnlockBy: Zwift` the bridge starts the Zwift app for that itself,
+before MyWhoosh, once a day. An unlock helper enables it without the Zwift app; it does not come with Trainer Bridge:
+ask the developer for it, lex019020@proton.me.
 
 **Which trainers work?** A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is
 calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one

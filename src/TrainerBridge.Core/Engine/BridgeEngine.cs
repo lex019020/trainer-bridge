@@ -91,6 +91,10 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>When MyWhoosh was last seen running (looked at every 2 s while there is a left Click).</summary>
     DateTime _myWhooshSeenUtc = DateTime.MinValue, _myWhooshCheckedUtc;
     bool MyWhooshSeenWithin(TimeSpan t) => DateTime.UtcNow - _myWhooshSeenUtc < t;
+    /// <summary>When the bridge last had the Zwift app pair the left Click, and last saw the left Click not enabled.</summary>
+    DateTime _leftZwiftUtc, _leftNotEnabledUtc;
+    /// <summary>The left Click's unlock verdict last looked at (the tick notes when it turns NotEnabled).</summary>
+    ClickUnlock _leftVerdict;
 
     /// <summary>A Click button is being held for an action, fired it, or was let go (for the hints' progress ring).</summary>
     public event Action<HoldProgress>? Hold;
@@ -128,6 +132,8 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             _riders.AddRange(saved.Riders ?? []);
             _lastRider = saved.Rider;
+            _leftZwiftUtc = saved.LeftZwiftUtc;
+            _leftNotEnabledUtc = saved.LeftNotEnabledUtc;
             foreach (var (context, mode) in saved.Modes ?? []) _modesNoRider[context] = mode;
             _switch.SetOwn(saved.OwnErgW);
             if (saved.IsFresh(TimeSpan.FromHours(2)) && saved.Gear > 0)
@@ -152,8 +158,18 @@ public sealed class BridgeEngine : IAsyncDisposable
             Watcher.Changed += riders.OnScreen;
         }
         _click.KeepAwakeWhen = () => AppConnected;
-        _click.UnlockHelper = cfg.ClickUnlockHelper;
-        if (cfg.LaunchOffer) Launch = new LaunchOffer(platform.MyWhoosh, cfg.MenuHoldMs);
+        // how the left Click gets enabled: the external helper (when there is one), or the Zwift app before MyWhoosh
+        string? helper = cfg.ClickUnlockBy == ClickUnlockMethod.Helper ? cfg.ClickUnlockHelper : null;
+        _click.UnlockHelper = helper;
+        IAppLauncher myWhoosh = platform.MyWhoosh;
+        if (cfg.ClickUnlockBy == ClickUnlockMethod.Zwift && _left is not null)
+        {
+            if (platform.Zwift is { } zwift)
+                myWhoosh = Zwift = new ZwiftFirst(platform.MyWhoosh, zwift, cfg.LeftClickAddress, TimeSpan.FromHours(cfg.ZwiftUnlockHours),
+                    () => _leftZwiftUtc, () => _leftNotEnabledUtc, t => { _leftZwiftUtc = t; SaveState(); });
+            else Log.Warn("ClickUnlockBy Zwift: the Zwift app cannot be started on this computer");
+        }
+        if (cfg.LaunchOffer) Launch = new LaunchOffer(myWhoosh, cfg.MenuHoldMs);
         _click.Pressed += OnClick;
         _click.Released += OnClickReleased;
         _trainer.ReadyChanged += r => Log.Info($"trainer {(r ? "connected" : "disconnected")}");
@@ -164,8 +180,9 @@ public sealed class BridgeEngine : IAsyncDisposable
             // included; let go 2 min after MyWhoosh is gone so that it can sleep (connected, it never does: two days of
             // that took its battery from about 80 % to 43 %)
             _left.KeepAwakeWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromSeconds(5));
-            _left.ConnectWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2));
-            _left.UnlockHelper = cfg.ClickUnlockHelper;
+            // and left to the Zwift app while that pairs it (one app at a time)
+            _left.ConnectWhen = () => Zwift is not { Busy: true } && (AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2)));
+            _left.UnlockHelper = helper;
             // with the left puck connected and enabled (so not rebooted by its own keep-alive) the right one does not
             // sleep: it needs no RESET then (tried live: idle 136 s, 70 s past its usual sleep)
             if (cfg.LeftClickKeepAlive != ClickKeepAlive.Reset)
@@ -196,6 +213,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     public MenuNavigator Menus { get; }
     /// <summary>The offer to start MyWhoosh from a woken Click (null when turned off).</summary>
     public LaunchOffer? Launch { get; }
+    /// <summary>The Zwift app started before MyWhoosh to enable the left Click (null unless ClickUnlockBy is Zwift).</summary>
+    public ZwiftFirst? Zwift { get; }
     AutoConnect? _autoConnect;
     /// <summary>Looks at the screen while MyWhoosh is in front: menu screen, junction tiles (for the hints and the buttons).</summary>
     public ScreenWatcher Watcher { get; }
@@ -1006,6 +1025,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     _myWhooshCheckedUtc = DateTime.UtcNow;
                     if (_platform.MyWhoosh.IsRunning) _myWhooshSeenUtc = DateTime.UtcNow;
                 }
+                NoteLeftUnlock();
                 Tick(dt);
                 rideAcc += dt;
                 if (rideAcc >= 1) { rideAcc = 0; WriteRideLine(); }
@@ -1227,7 +1247,24 @@ public sealed class BridgeEngine : IAsyncDisposable
     void SaveState()
     {
         if (_rider is not null) KeepGear(_rider);
-        new BridgeState { Gear = _gears.Gear, GearRatio = _gears.Ratio, ErgIntensity = _ergIntensity, OwnErgW = _switch.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider }.Save();
+        new BridgeState { Gear = _gears.Gear, GearRatio = _gears.Ratio, ErgIntensity = _ergIntensity, OwnErgW = _switch.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider,
+            LeftZwiftUtc = _leftZwiftUtc, LeftNotEnabledUtc = _leftNotEnabledUtc }.Save();
+    }
+
+    /// <summary>
+    /// The left Click turned out not enabled on this connection: kept (saved at most every 10 min), so that with
+    /// ClickUnlockBy Zwift the Zwift app pairs it before MyWhoosh next time.
+    /// </summary>
+    void NoteLeftUnlock()
+    {
+        if (_left is null) return;
+        var v = _left.IsConnected ? _left.Unlock : ClickUnlock.Unknown;
+        if (v == _leftVerdict) return;
+        _leftVerdict = v;
+        if (v != ClickUnlock.NotEnabled) return;
+        bool save = DateTime.UtcNow - _leftNotEnabledUtc > TimeSpan.FromMinutes(10);
+        _leftNotEnabledUtc = DateTime.UtcNow;
+        if (save) SaveState();
     }
 
     /// <summary>
@@ -1459,7 +1496,14 @@ public sealed class BridgeEngine : IAsyncDisposable
             if (_left is not null)
                 sb.AppendLine($"left click: set up {_left.IsReady}, connected {_left.IsConnected}, RESETs {_left.ResetsRecovered}/{_left.ResetsSent}, battery {_left.BatteryPercent?.ToString() ?? "?"} %" +
                     (_left.IsConnected ? $", {LeftUnlockText()}" : "") +
-                    (_left.ConnectWhen() ? "" : ", let go (MyWhoosh is not running): a press wakes it once MyWhoosh runs"));
+                    (_left.ConnectWhen() ? "" : Zwift is { Busy: true } ? ", left to the Zwift app" : ", let go (MyWhoosh is not running): a press wakes it once MyWhoosh runs"));
+            if (_left is not null)
+                sb.AppendLine("left click unlock: " + _cfg.ClickUnlockBy switch
+                {
+                    ClickUnlockMethod.Zwift => Zwift?.Describe(DateTime.UtcNow) ?? "Zwift (not possible on this computer)",
+                    ClickUnlockMethod.Helper => "the external helper, when there is one",
+                    _ => "none",
+                });
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
