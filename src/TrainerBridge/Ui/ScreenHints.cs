@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Menus;
 using TrainerBridge.Core.Platform;
@@ -461,17 +460,16 @@ sealed class ScreenHints : IDisposable
 }
 
 /// <summary>Borderless, click-through, never-focused window shaped as the badges and the frame; left out of screen captures.</summary>
-sealed class HintForm : Form
+sealed class HintForm : ClickThroughForm
 {
     IReadOnlyList<HintBadge> _badges = [];
     Rectangle? _frame, _panel;
     const int FrameWidth = 7;
-    readonly bool _excludeFromCapture;
     readonly Color FrameColor;
 
-    public HintForm(bool excludeFromCapture, Color frameColor)
+    // (left out of captures: the bridge reads the screen to recognise MyWhoosh, its own hints must not be in them)
+    public HintForm(bool excludeFromCapture, Color frameColor) : base(excludeFromCapture)
     {
-        _excludeFromCapture = excludeFromCapture;
         FrameColor = frameColor;
         _holdTimer.Tick += (_, _) =>
         {
@@ -479,17 +477,12 @@ sealed class HintForm : Form
             Invalidate();
         };
         _alertTimer.Tick += (_, _) => Invalidate();
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
         TopMost = true;
-        StartPosition = FormStartPosition.Manual;
         BackColor = Color.FromArgb(22, 22, 28);
         Opacity = 0.95; // also makes the layered window visible
         DoubleBuffered = true;
         Text = "Trainer Bridge hints";
     }
-
-    protected override bool ShowWithoutActivation => true;
 
     // ---- an alert: the legend's panel pulses between two oranges inside a bright edge (the Zwift step's "press the left
     // Click now", which the dark panel of the other hints did not make stand out: 2026-12-04 the press came 6 s late)
@@ -587,24 +580,6 @@ sealed class HintForm : Form
         }
     }
 
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
-            var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            return cp;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        // the bridge reads the screen to recognise MyWhoosh: its own hints must not be in those captures
-        if (_excludeFromCapture) SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE);
-    }
-
     /// <summary>The legend panel's corners.</summary>
     const int PanelRadius = 16;
 
@@ -628,10 +603,8 @@ sealed class HintForm : Form
     /// <summary>Above the other top-most windows (the frame), without taking the focus.</summary>
     public void Raise()
     {
-        if (Visible) SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST, NOSIZE | NOMOVE | NOACTIVATE
+        if (Visible) ReassertTopMost();
     }
-
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     public static Font LabelFont(int d) => new("Segoe UI Semibold", d * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
 
@@ -761,7 +734,4 @@ sealed class HintForm : Form
             PaintHold(g, b);
         }
     }
-
-    const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
 }

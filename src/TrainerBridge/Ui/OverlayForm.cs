@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using TrainerBridge.Core;
 
 namespace TrainerBridge.Ui;
@@ -9,7 +8,7 @@ namespace TrainerBridge.Ui;
 /// and the B badge whose ring fills while B is held (the switch fires when it is full). Never takes focus, clicks
 /// pass through.
 /// </summary>
-sealed class OverlayForm : Form
+sealed class OverlayForm : ClickThroughForm
 {
     readonly Func<OverlayState> _state;
     readonly string _corner;
@@ -35,16 +34,14 @@ sealed class OverlayForm : Form
 
     /// <param name="minusColor">The left Click's "−" (the step down while it is in use); the colour of "+" when null.</param>
     public OverlayForm(Func<OverlayState> state, string corner, Color switchColor, Color upColor, Color? minusColor = null)
+        : base(excludeFromCapture: false)
     {
         _state = state;
         _corner = corner;
         _switchColor = switchColor;
         _upColor = upColor;
         _minusColor = minusColor ?? upColor;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
         TopMost = true;
-        StartPosition = FormStartPosition.Manual;
         BackColor = Dark;
         Opacity = 0.82;
         DoubleBuffered = true;
@@ -70,19 +67,6 @@ sealed class OverlayForm : Form
         _holdEndUtc = DateTime.UtcNow;
         _anim.Start();
         Invalidate();
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
-            var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            return cp;
-        }
     }
 
     protected override void OnLoad(EventArgs e)
@@ -123,10 +107,9 @@ sealed class OverlayForm : Form
             _last = st;
             Invalidate();
         }
-        // Full-screen apps can push the window down; re-assert top-most every few seconds without activating.
-        // (no SWP_SHOWWINDOW: the tray hides the overlay while MyWhoosh is not running)
-        if (Visible && ++_topMostTick % 15 == 0)
-            SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        // full-screen apps can push the window down: top-most again every few seconds (the tray hides the overlay while
+        // MyWhoosh is not running: it stays hidden)
+        if (Visible && ++_topMostTick % 15 == 0) ReassertTopMost();
     }
 
     static bool IsSwitchMode(string mode) => mode is "SIM" or "FLAT" or "ERG";
@@ -348,7 +331,4 @@ sealed class OverlayForm : Form
         if (disposing) { _timer.Dispose(); _anim.Dispose(); }
         base.Dispose(disposing);
     }
-
-    [DllImport("user32.dll")]
-    static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }

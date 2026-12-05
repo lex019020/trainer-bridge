@@ -12,14 +12,13 @@ namespace TrainerBridge.Ui;
 /// glides to the next button on the same screen like a focus ring, fades in on a new screen and fades out when the
 /// screen changes.
 /// </summary>
-sealed class FrameForm : Form
+sealed class FrameForm : ClickThroughForm
 {
     /// <summary>The ring's gap to the button and its width (at 96 dpi; scaled by the screen's dpi).</summary>
     const float Gap = 3f, Ring = 4.5f;
     const double GlideMs = 140, FadeMs = 90;
 
     readonly Color _color;
-    readonly bool _excludeFromCapture;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
 
     // the outline shown now (it moves towards _to), from where it glides, and the fade
@@ -29,34 +28,11 @@ sealed class FrameForm : Form
     DateTime _fadeStart;
     bool _visible;
 
-    public FrameForm(Color color, bool excludeFromCapture)
+    public FrameForm(Color color, bool excludeFromCapture) : base(excludeFromCapture)
     {
         _color = color;
-        _excludeFromCapture = excludeFromCapture;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
         Text = "Trainer Bridge frame";
         _timer.Tick += (_, _) => Animate();
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
-            var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            return cp;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        if (_excludeFromCapture) SetWindowDisplayAffinity(Handle, 0x11); // WDA_EXCLUDEFROMCAPTURE
     }
 
     /// <summary>How far out from the button the middle of the ring runs (screen pixels).</summary>
@@ -228,5 +204,4 @@ sealed class FrameForm : Form
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
 }
