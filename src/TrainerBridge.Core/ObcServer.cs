@@ -81,8 +81,14 @@ public sealed class ObcServer : TcpServer
                 return used;
             }
             default:
-                Log.Info($"obc: app #{clientId} sent unknown [{Log.Hex(b)}]");
-                return b.Length;
+            {
+                // no length to go by: up to the next byte that can begin a message read here, so a ping or an App
+                // Info that came in the same read is still parsed
+                int n = 1;
+                while (n < b.Length && b[n] is not (MsgPing or MsgHaptic or MsgAppInfo)) n++;
+                Log.Info($"obc: app #{clientId} sent unknown [{Log.Hex(b[..n])}]");
+                return n;
+            }
         }
     }
 
