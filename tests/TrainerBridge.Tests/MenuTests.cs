@@ -662,6 +662,26 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A quick second press at the edge of a list: it waits until the first scroll had time to show before it tells
+    /// whether the list moved (it took a list still on its way for one at its end and went on past the scroll strip).
+    /// </summary>
+    [Fact]
+    public void AQuickSecondScrollWaitsForTheFirstToShow()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.WorkoutList);
+        foreach (int x in new[] { 69, 605, 1137 }) screen.Fill(x, 305, 500, 310, 0xFFFFFF);
+        var (nav, _, obc) = Make(screen, clock: clock);
+        nav.Handle(MenuKey.Right);
+        nav.Handle(MenuKey.Right);
+        Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));  // the last card: A scrolls
+        // MyWhoosh moves the list a moment after the scroll
+        clock.After(TimeSpan.FromMilliseconds(300), () => screen.Fill(1137, 400, 500, 100, 0xF0A000));
+        Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));  // pressed at once: the list moved, scroll on
+        Assert.Equal(6, obc.Count);
+    }
+
     /// <summary>An arrow that scrolled the list pressed into MyWhoosh: the next press looks at the screen again.</summary>
     [Fact]
     public void AnArrowThatScrolledLooksAgainBeforeTheNextPress()

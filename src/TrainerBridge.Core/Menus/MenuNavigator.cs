@@ -651,7 +651,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 {
                     _pending = null;
                     // the last press scrolled the same way and the list did not move: it is at its end, go on past the
-                    // scroll strip (the tabs above the event list and the garage)
+                    // scroll strip (the tabs above the event list and the garage). Looked at no sooner than
+                    // MenuTiming.PressSettle after that scroll (AwaitSettled): a quick second press saw a list that
+                    // had not started to move yet
                     string look = ListLook(s, scroll);
                     if (_lastScroll is { } ls && ls.Screen == name && ls.Item == scroll.Name && Now - ls.Utc < MenuTiming.ScrollWindow
                         && SameLook(ls.Look, look))
