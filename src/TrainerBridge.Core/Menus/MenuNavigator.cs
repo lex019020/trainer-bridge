@@ -299,7 +299,11 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         public void Dispose() => nav._busyWho = null;
     }
 
-    public string Handle(MenuKey key)
+    /// <param name="heldOn">
+    /// The screen a held button was offered on: the engine fires a hold a while after the press, and when another screen
+    /// shows by then the hold is not done there (a held B on the worlds opened a route).
+    /// </param>
+    public string Handle(MenuKey key, MenuScreen? heldOn = null)
     {
         string result;
         bool clicked;
@@ -313,6 +317,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             if (s is null || !s.Screen.IsMenu) return "not in a menu";
             if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
             if (_busyWho is { } busy) return $"not done: the {busy} is pressing";
+            if (heldOn is not null && heldOn.Name != s.Screen.Name) return $"not done: held on {heldOn.Name}, now {s.Screen.Name}";
             _clicks = 0;
             _command = null;
             _via = null;
@@ -459,6 +464,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             case MenuKey.Activate: _via = "select"; return Tap(obc.Select, "select");
             case MenuKey.Back: return s.Screen.Back is { } back ? Click(s, back) : "no back here";
             case MenuKey.Cancel: return "nothing asked here";
+            // the screen's own holds only (none of them asks first: a question needs the bridge's frame)
+            case MenuKey.HoldZ or MenuKey.HoldA or MenuKey.HoldB: return Held(s, key);
             default: return s.Screen.Main is { } main ? Click(s, main) : Tap(obc.Select, "select");
         }
 
@@ -544,17 +551,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 _pending = null;
                 return s.Screen.Back is { } back ? Click(s, back) : "no back here";
             case MenuKey.HoldZ or MenuKey.HoldA or MenuKey.HoldB:
-                _pending = null;
-                if (s.Screen.Hold(key) is not { } shortcut) return "nothing on that hold here";
-                // a held button that asks first (closing MyWhoosh, save and exit): its other button confirms
-                if (shortcut.ConfirmWith is { } other)
-                {
-                    _pendingScreen = name; _pendingUtc = Now; _pending = shortcut;   // the time first: AwaitsConfirm reads them without the lock
-                    string letter = other switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
-                    return $"{shortcut.Name}: press {letter} to confirm";
-                }
-                if (shortcut.Command is { } cmd) { _command = cmd; _via = cmd; return $"command {cmd}"; }
-                return Click(s, shortcut);
+                return Held(s, key);
             case MenuKey.Cancel:
                 return "nothing asked here";   // (a question was answered above)
             default:
@@ -565,6 +562,22 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     return Click(s, framed);
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
         }
+    }
+
+    /// <summary>Holding Z, A or B: the screen's shortcut for it, a bridge command, or a question first; nothing where it has none.</summary>
+    string Held(MenuState s, MenuKey key)
+    {
+        _pending = null;
+        if (s.Screen.Hold(key) is not { } shortcut) return "nothing on that hold here";
+        // a held button that asks first (closing MyWhoosh, save and exit): its other button confirms
+        if (shortcut.ConfirmWith is { } other)
+        {
+            _pendingScreen = s.Screen.Name; _pendingUtc = Now; _pending = shortcut;   // the time first: AwaitsConfirm reads them without the lock
+            string letter = other switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
+            return $"{shortcut.Name}: press {letter} to confirm";
+        }
+        if (shortcut.Command is { } cmd) { _command = cmd; _via = cmd; return $"command {cmd}"; }
+        return Click(s, shortcut);
     }
 
     /// <summary>Does what pressing <paramref name="t"/> means: an OpenBikeControl press, a slider drag, the wheel or a click.</summary>

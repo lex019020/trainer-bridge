@@ -337,6 +337,37 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal((60, 60), pointer.Clicks.Single());
     }
 
+    /// <summary>A held Z, A or B on the worlds or routes does only that screen's hold: neither "select" nor Ride.</summary>
+    [Fact]
+    public void HeldButtonsOnMyWhooshFocusScreensDoNotSelect()
+    {
+        foreach (var s in new[] { MenuScreens.Worlds, MenuScreens.Routes })
+            foreach (var key in new[] { MenuKey.HoldZ, MenuKey.HoldA, MenuKey.HoldB })
+            {
+                var (nav, pointer, obc) = Make(new FakeScreen(s));
+                Assert.Equal("nothing on that hold here", nav.Handle(key));
+                Assert.Empty(obc);
+                Assert.Empty(pointer.Clicks);
+            }
+    }
+
+    /// <summary>
+    /// The engine fires a hold a while after the press: when another screen shows by then (Free Ride pressed just
+    /// before), the hold offered on the home screen is not done on the worlds.
+    /// </summary>
+    [Fact]
+    public void AHoldIsDoneOnlyOnTheScreenItWasOfferedOn()
+    {
+        var screen = new FakeScreen(MenuScreens.Worlds);
+        var (nav, pointer, obc) = Make(screen);
+        Assert.StartsWith("not done: held on home", nav.Handle(MenuKey.HoldB, heldOn: MenuScreens.Home));
+        Assert.Empty(obc);
+        Assert.Empty(pointer.Clicks);
+        screen.Show(MenuScreens.Home);
+        (nav, pointer, _) = Make(screen);
+        Assert.Contains("clicked settings", nav.Handle(MenuKey.HoldB, heldOn: MenuScreens.Home));
+    }
+
     /// <summary>"select" through OpenBikeControl is a press like a click: the watcher looks often, the next press looks again.</summary>
     [Fact]
     public void SelectWithMyWhooshFocusIsAPress()

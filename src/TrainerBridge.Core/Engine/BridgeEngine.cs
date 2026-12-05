@@ -435,7 +435,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>Menu actions run one after another, in the order of the presses.</summary>
     readonly SemaphoreSlim _menuQueue = new(1, 1);
 
-    void RunMenu(ClickButtons b, MenuKey key, string how = "", string who = "click")
+    /// <param name="heldOn">For a hold: the screen it was offered on (not done if another one shows when it fires).</param>
+    void RunMenu(ClickButtons b, MenuKey key, string how = "", string who = "click", MenuScreen? heldOn = null)
     {
         _ = Task.Run(async () =>
         {
@@ -443,7 +444,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             try
             {
                 var sw = Stopwatch.StartNew();
-                string result = Menus.Handle(key);
+                string result = Menus.Handle(key, heldOn);
                 Log.Info($"{who} {b}{how}: menu {Watcher.State.Menu?.Screen.Name}: {result} ({sw.ElapsedMilliseconds} ms)");
             }
             catch (Exception ex) { Log.Warn($"click {b}: menu: {ex.Message}"); }
@@ -492,7 +493,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     hold.HoldFired = true;
                 }
                 RaiseHold(Letter(b), HoldStage.Fired, hold.DownUtc, _cfg.MenuHoldMs, hold.Hold.ToString());
-                RunMenu(b, hold.Hold, " held");
+                RunMenu(b, hold.Hold, " held", heldOn: screen);
             });
         }
         return any;
