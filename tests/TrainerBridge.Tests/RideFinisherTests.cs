@@ -18,9 +18,11 @@ public class RideFinisherTests
         ];
         int at = 0;
         var pressed = new List<string>();
-        var pointer = new FakePointer(_ =>
+        var where = new Dictionary<string, (int X, int Y)>();
+        var pointer = new FakePointer(p =>
         {
             pressed.Add(flow[at]!.Name);
+            where[flow[at]!.Name] = p;
             at++;
             screen.Show(flow[at]);
         });
@@ -45,6 +47,7 @@ public class RideFinisherTests
         Assert.Equal(MenuScreens.Home, flow[at]);
         Assert.Equal(["workout summary", "ride", "paused", "ride summary (secondary power)", "ride reward", "milestone",
             "streak intro", "my streak"], pressed);
+        Assert.Equal((MenuScreens.PausedEndRide.Area.Cx, MenuScreens.PausedEndRide.Area.Cy), where["paused"]);   // End Ride, not Resume
     }
 
     [Fact]

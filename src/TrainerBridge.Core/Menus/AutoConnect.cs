@@ -264,8 +264,8 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     {
         using var busy = menus.Busy("auto setup");   // a press now would answer the question before the bridge
         if (!menus.ClickAt(MenuScreens.ObcIcon(screen), "OpenBikeControl icon")) return "not clicked";
-        if (WaitFor(MenuScreens.Discard, QuestionWait, ct) is not { } dialog) return "no question appeared";
-        menus.ClickAt(dialog.Screen.Targets[1].Area, "Yes");
+        if (WaitFor(MenuScreens.Discard, QuestionWait, ct) is null) return "no question appeared";
+        menus.ClickAt(MenuScreens.DiscardYes.Area, MenuScreens.DiscardYes.Name);
         return "Yes";
     }
 

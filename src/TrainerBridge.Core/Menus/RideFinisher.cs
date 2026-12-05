@@ -55,7 +55,7 @@ public sealed class RideFinisher(MenuNavigator menus, ScreenWatcher watcher, Tim
     string? Press(MenuScreen s)
     {
         if (s == MenuScreens.Ride) return menus.OpenRideMenu() ? "Menu" : null;
-        var target = s == MenuScreens.Paused ? s.Targets.First(t => t.Name == "End Ride")
+        var target = s == MenuScreens.Paused ? MenuScreens.PausedEndRide
             : s == MenuScreens.WorkoutSummary || s == MenuScreens.Summary || s == MenuScreens.SummarySecondary || s == MenuScreens.UnsavedRide
               || s == MenuScreens.RideReward || s == MenuScreens.LevelUp || s == MenuScreens.Milestone || s == MenuScreens.StreakIntro ? s.Main
             : s == MenuScreens.MyStreak ? s.Back

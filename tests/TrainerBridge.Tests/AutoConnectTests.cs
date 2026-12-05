@@ -75,6 +75,22 @@ public class AutoConnectTests
         Assert.Equal(2, rig.Clicks);                       // nothing else: the other tiles are green, secondary power is not listed
     }
 
+    /// <summary>The OpenBikeControl icon asks "OpenBikeControl instance found…": the setup answers Yes.</summary>
+    [Fact]
+    public void TheOpenBikeControlQuestionIsAnsweredYes()
+    {
+        var icon = MenuScreens.ObcIcon(MenuScreens.Devices);
+        var rig = new Rig(DevicesScreen(), (rig, p) =>
+        {
+            if (At(icon, p)) rig.Clock.After(TimeSpan.FromMilliseconds(500), () => rig.Screen.Show(MenuScreens.Discard));
+        });
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => false, ["heart rate"], settle: TimeSpan.Zero, clock: rig.Clock);
+
+        rig.Run(auto, HalfAMinute, until: () => rig.Clicks > 1);
+        Assert.Equal(2, rig.Clicks);
+        Assert.True(At(MenuScreens.DiscardYes.Area, rig.Pointer.Clicks[1]), $"Yes expected, got {rig.Pointer.Clicks[1]}");
+    }
+
     [Fact]
     public void HoldingAOnTheDeviceScreenRunsTheSetupThatDoesNotRunByItself()
     {

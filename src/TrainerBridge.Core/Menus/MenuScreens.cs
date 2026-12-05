@@ -130,12 +130,16 @@ public static class MenuScreens
     static readonly MenuTarget CloseNow = new("close MyWhoosh", new Area(1584, 19, 63, 64), ConfirmWith: MenuKey.Right);
     /// <summary>Settings: along the bottom bar, over Reset H/W Save Data (the bridge does not press it).</summary>
     static readonly LegendPlace SettingsLegend = new(650, 1005);
+    /// <summary>The question's No / Yes (the auto setup answers Yes to "OpenBikeControl instance found…").</summary>
+    public static readonly MenuTarget DiscardNo = T("No", 1237, 777, 286, 80), DiscardYes = T("Yes", 1573, 777, 287, 80);
+    /// <summary>The pause menu's End Ride (save and exit presses it).</summary>
+    public static readonly MenuTarget PausedEndRide = T("End Ride", 920, 850, 424, 80);
 
     /// <summary>A question with No / Yes ("Discard Ride?", "OpenBikeControl instance found…"): Z = No, Y is left free.</summary>
     public static readonly MenuScreen Discard = new("yes / no",
         [P(1716, 817, 0xB1B3B6), P(1300, 817, 0xFFFFFF), P(215, 405, 0xEEDA8D), P(40, 300, 0xFFFFFF)],
-        [T("No", 1237, 777, 286, 80), T("Yes", 1573, 777, 287, 80)],
-        Back: T("No", 1237, 777, 286, 80),
+        [DiscardNo, DiscardYes],
+        Back: DiscardNo,
         Legend: new(830, 817));            // left of No / Yes, past "Are you sure?"
 
     /// <summary>
@@ -273,7 +277,7 @@ public static class MenuScreens
     // one on the distance value failed once the ride had covered some distance)
     public static readonly MenuScreen Paused = new("paused",
         [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(1100, 700, 0x3C5CD7)],
-        [T("Resume Ride", 1395, 850, 423, 80), T("End Ride", 920, 850, 424, 80), PausedDevices, PausedSettings],
+        [T("Resume Ride", 1395, 850, 423, 80), PausedEndRide, PausedDevices, PausedSettings],
         Back: T("Resume Ride", 1395, 850, 423, 80),
         Main: T("Resume Ride", 1395, 850, 423, 80),
         // hold A: open the device screen, connect what is unconnected (OpenBikeControl first) and come back here
