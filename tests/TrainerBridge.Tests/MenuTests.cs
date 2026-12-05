@@ -7,7 +7,7 @@ using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Tests;
 
-public class MenuTests
+public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     /// <summary>A 1920×1080 BGRA screen: grey, with the probe colours of a screen painted in (or a real screenshot).</summary>
     sealed class FakeScreen : IScreen
@@ -595,11 +595,11 @@ public class MenuTests
     }
 
     /// <summary>The probes against the real screenshots of the menu walk (only on the developer's PC: not in git).</summary>
-    [Fact]
+    [ScreenshotsFact]
     public void RealScreenshotsAreRecognised()
     {
-        var dir = FindScreenshots();
-        if (dir is null) return;
+        var dir = FindScreenshots()!;
+        int checkedFiles = 0;
         var expected = new Dictionary<string, string?>
         {
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
@@ -609,7 +609,8 @@ public class MenuTests
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
             ["50-select-profile"] = "select profile", ["50b-select-profile-two"] = "select profile", ["51-login"] = "login",
-            ["25b-settings-ride"] = "settings", ["26b-settings-equipment-ride"] = "settings: equipment",   // opened from the pause menu ["86-no-device-found"] = "no device found",
+            ["25b-settings-ride"] = "settings", ["26b-settings-equipment-ride"] = "settings: equipment",   // opened from the pause menu
+            ["86-no-device-found"] = "no device found",
             // dark night frames where the old milestone probes matched three of four (the white stats bar)
             ["ride-night-1"] = "ride", ["ride-night-2"] = "ride", ["ride-night-3"] = "ride", ["ride-night-4"] = "ride",
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
@@ -621,6 +622,7 @@ public class MenuTests
         {
             var file = Directory.GetFiles(dir, name + ".*").FirstOrDefault();
             if (file is null) continue;
+            checkedFiles++;
             if (name is "01-freeride" or "01b-worlds-workout" or "07-routes-select")
             {
                 // without OpenBikeControl: the cards are found (the bridge's window covers part of the old screenshots)
@@ -653,18 +655,19 @@ public class MenuTests
             if (name == "93-events") Assert.Equal(4, s!.Targets.Count(t => t.Name.StartsWith("event ")));
             if (name == "98-garage") Assert.True(s!.Targets.Count(t => t.Name.StartsWith("item ")) >= 4, "garage items");
         }
+        output.WriteLine($"{checkedFiles} of {expected.Count} screenshots checked in {dir}");
+        Assert.True(checkedFiles > 0, $"none of the screenshots is in {dir}");
     }
 
     /// <summary>
     /// Developer tool: every target's outline in every reference screenshot, to a TSV (TB_SHAPES_DUMP=path), to be
     /// drawn over the screenshots and looked at.
     /// </summary>
-    [Fact]
+    [ScreenshotsFact("TB_SHAPES_DUMP")]
     public void DumpShapes()
     {
-        var output = Environment.GetEnvironmentVariable("TB_SHAPES_DUMP");
-        var dir = FindScreenshots();
-        if (output is null || dir is null) return;
+        var dump = Environment.GetEnvironmentVariable("TB_SHAPES_DUMP")!;
+        var dir = FindScreenshots()!;
         var lines = new List<string>();
         foreach (var file in Directory.GetFiles(dir).Order())
         {
@@ -680,16 +683,30 @@ public class MenuTests
                           (shape is { } sh ? $"{sh.X},{sh.Y},{sh.W},{sh.H},{sh.TopLeft},{sh.TopRight},{sh.BottomRight},{sh.BottomLeft}" : "-"));
             }
         }
-        File.WriteAllLines(output, lines);
+        File.WriteAllLines(dump, lines);
     }
 
-    static string? FindScreenshots()
+    /// <summary>
+    /// screenshots\menus next to a TrainerBridge.sln up from the test's folder (not in git). The first checkout up that has
+    /// it wins: a git worktree nested in the main checkout (.claude\worktrees\…) uses the main checkout's screenshots.
+    /// </summary>
+    internal static string? FindScreenshots()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
         {
             var candidate = Path.Combine(d.FullName, "screenshots", "menus");
-            if (File.Exists(Path.Combine(d.FullName, "TrainerBridge.sln"))) return Directory.Exists(candidate) ? candidate : null;
+            if (File.Exists(Path.Combine(d.FullName, "TrainerBridge.sln")) && Directory.Exists(candidate)) return candidate;
         }
         return null;
+    }
+}
+
+/// <summary>A test on the real menu screenshots: skipped (not green) where there are none (CI, a fresh clone).</summary>
+public sealed class ScreenshotsFactAttribute : FactAttribute
+{
+    public ScreenshotsFactAttribute(string? env = null)
+    {
+        if (MenuTests.FindScreenshots() is null) Skip = "no screenshots\\menus folder next to TrainerBridge.sln";
+        else if (env is not null && Environment.GetEnvironmentVariable(env) is null) Skip = $"{env} is not set";
     }
 }
