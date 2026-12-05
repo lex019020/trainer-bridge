@@ -51,6 +51,8 @@ sealed class RideController
     int _ergTarget;
     int _ergIntensity = 100;
     int? _restoredIntensity;
+    /// <summary>MyWhoosh sent ERG targets since its last RequestControl (a reconnect then is within a workout).</summary>
+    bool _workoutTargets;
     SimParams _sim = SimParams.Flat;
     double _resistance;
     bool _lowCadence = true;
@@ -172,9 +174,15 @@ sealed class RideController
                 SetMode(AppMode.Idle);
                 _sim = SimParams.Flat;
                 _flatAfterWorkout = false;
-                // MyWhoosh reconnects after a restart of the bridge too: the first time, keep the saved intensity.
-                _ergIntensity = _restoredIntensity ?? 100;
-                _restoredIntensity = null;
+                if (ResumesWorkout())
+                    Log.Info($"MyWhoosh reconnected after its workout's targets: ERG intensity stays {_ergIntensity} %");
+                else
+                {
+                    // MyWhoosh reconnects after a restart of the bridge too: the first time, keep the saved intensity.
+                    _ergIntensity = _restoredIntensity ?? 100;
+                    _restoredIntensity = null;
+                }
+                _workoutTargets = false;
                 _save();
                 break;
             case FtmsOp.StartOrResume:
@@ -189,6 +197,7 @@ sealed class RideController
                 break;
             case FtmsOp.SetTargetPower when data.Length >= 3:
                 _ergTarget = BitConverter.ToInt16(data, 1);
+                _workoutTargets = true;
                 _ergSilence.Target();
                 SetMode(AppMode.Erg);
                 status = Ftms.StatusTargetPower(_ergTarget);
@@ -220,6 +229,22 @@ sealed class RideController
                 break;
         }
         return (result, status);
+    }
+
+    /// <summary>MyWhoosh gone this long and back is a new session (the engine's rule for its connections).</summary>
+    static readonly TimeSpan SessionGap = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// MyWhoosh's RequestControl is a reconnect within a workout (a Wi-Fi blip): its ERG targets came on the connection
+    /// before, and it was not gone for <see cref="SessionGap"/>. That is not a new workout: the rider's intensity stays
+    /// (it went back to 100 %, review 2026-12-04). A new workout starts after a connection without targets: MyWhoosh
+    /// reconnects as a ride ends and again as the next one starts.
+    /// </summary>
+    bool ResumesWorkout()
+    {
+        var app = _app();
+        bool newSession = app.Clients == 1 && app.ChangedUtc - app.NoClientsSince > SessionGap;
+        return _workoutTargets && !newSession;
     }
 
     void SetMode(AppMode mode)

@@ -308,6 +308,51 @@ public class RideControllerTests
     }
 
     [Fact]
+    public void AReconnectWithinAWorkoutKeepsTheRidersIntensity()
+    {
+        // review 2026-12-04: every RequestControl was taken as a new workout: a Wi-Fi blip took a rider at 85 % to 100 %
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Erg(200);
+        for (int i = 0; i < 3; i++) ride.Press(ClickButtons.B);
+        Assert.Equal(new TrainerCommand.Power(170), ride.Pedal(5));
+        // the connection drops for 12 s (the trainer is let go meanwhile), then MyWhoosh is back as it always comes:
+        // RequestControl, Reset, a zero grade, the target
+        var drop = ride.Now;
+        ride.Link = new AppLink(0, drop, drop);
+        Assert.Null(ride.Pedal(12));
+        ride.Link = new AppLink(1, drop, ride.Now);
+        ride.RequestControl();
+        ride.R.Command(Ftms.Reset());
+        ride.Sim(0);
+        ride.Erg(200);
+        Assert.Equal(85, ride.R.ErgIntensity);
+        Assert.Equal(new TrainerCommand.Power(170), ride.Pedal(0.25));
+
+        // the workout over, MyWhoosh reconnects as the ride ends (the intensity still stays) and as the next one
+        // starts: that one starts at 100 %
+        ride.Sim(3);
+        ride.Pedal(5);
+        ride.Link = new AppLink(1, ride.Now, ride.Now.AddSeconds(2));
+        ride.Now += TimeSpan.FromSeconds(2);
+        ride.RequestControl();
+        Assert.Equal(85, ride.R.ErgIntensity);
+        ride.Link = new AppLink(1, ride.Now.AddSeconds(20), ride.Now.AddSeconds(25));
+        ride.Now += TimeSpan.FromSeconds(25);
+        ride.RequestControl();
+        Assert.Equal(100, ride.R.ErgIntensity);
+
+        // MyWhoosh gone for a minute is a new session, even within a workout
+        ride.Erg(200);
+        ride.Press(ClickButtons.B);
+        Assert.Equal(95, ride.R.ErgIntensity);
+        ride.Link = new AppLink(1, ride.Now, ride.Now.AddMinutes(1));
+        ride.Now += TimeSpan.FromMinutes(1);
+        ride.RequestControl();
+        Assert.Equal(100, ride.R.ErgIntensity);
+    }
+
+    [Fact]
     public void WithMyWhooshGoneTheTrainerIsLetGo()
     {
         var ride = new Ride();
