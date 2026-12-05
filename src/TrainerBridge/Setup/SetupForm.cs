@@ -580,8 +580,10 @@ public sealed class SetupForm : Form
         }
         var problems = new List<string>();
         Try("start with Windows", () => { if (Autostart.AtSignIn != _signIn.Checked) Autostart.AtSignIn = _signIn.Checked; });
-        Try("desktop shortcut", () => Autostart.SetShortcut(Autostart.DesktopShortcut, _desktop.Checked));
-        Try("Start menu shortcut", () => Autostart.SetShortcut(Autostart.StartMenuShortcut, _startMenu.Checked));
+        // (like the sign-in: only a change, so that a save does not rewrite the shortcuts each time)
+        foreach (var (what, path, on) in new[] { ("desktop shortcut", Autostart.DesktopShortcut, _desktop.Checked),
+            ("Start menu shortcut", Autostart.StartMenuShortcut, _startMenu.Checked) })
+            Try(what, () => { if (Autostart.HasShortcut(path) != on) Autostart.SetShortcut(path, on); });
         if (problems.Count > 0)
             MessageBox.Show(this, "Saved, but this did not work:\n" + string.Join("\n", problems), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return true;
