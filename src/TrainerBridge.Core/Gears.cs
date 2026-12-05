@@ -202,6 +202,8 @@ public sealed class GearBox
     public GearBox(double[] ratios, int start) { _ratios = ratios; Gear = Math.Clamp(start, 1, ratios.Length); _chosen = Ratio; }
 
     public int Gear { get; private set; }
+    /// <summary>The ratio of the gear the rider last chose (in another table than today's, maybe).</summary>
+    public double Chosen => _chosen;
     public int Count => _ratios.Length;
     public double Ratio => _ratios[Gear - 1];
     public IReadOnlyList<double> Ratios => _ratios;
@@ -220,6 +222,17 @@ public sealed class GearBox
     public bool Up() { if (Gear >= _ratios.Length) return false; Gear++; _chosen = Ratio; return true; }
     public bool Down() { if (Gear <= 1) return false; Gear--; _chosen = Ratio; return true; }
     public void Set(int gear) { Gear = Math.Clamp(gear, 1, _ratios.Length); _chosen = Ratio; }
+    /// <summary>
+    /// The gear nearest this ratio, which stays the one chosen: a FLAT gear restored while the SIM table is in use (at
+    /// start, or a rider read in the pause menu) is FLAT's again once that table comes back. Before, it was snapped to
+    /// the SIM table for good: FLAT 27 (4.44) came back as about FLAT 21 (review 2026-12-04).
+    /// </summary>
+    public void SetRatio(double ratio)
+    {
+        if (ratio <= 0) return;
+        _chosen = ratio;
+        Gear = GearTable.Nearest(_ratios, ratio);
+    }
 }
 
 /// <summary>

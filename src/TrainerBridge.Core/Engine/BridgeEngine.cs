@@ -72,9 +72,11 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>The power ridden over the last few seconds (where the own ERG starts).</summary>
     double _powerAvg;
     /// <summary>B pressed in a ride: held long enough it is the switch (its gear or power step is taken back then).</summary>
-    sealed class SwitchPress(int gear, int intensity, int ownW, long seq)
+    sealed class SwitchPress(double ratio, int intensity, int ownW, long seq)
     {
-        public readonly int Gear = gear, Intensity = intensity, OwnW = ownW;
+        /// <summary>The gear chosen before the press, by its ratio: the table may change within the hold.</summary>
+        public readonly double Ratio = ratio;
+        public readonly int Intensity = intensity, OwnW = ownW;
         public readonly long Seq = seq;
         public readonly DateTime DownUtc = DateTime.UtcNow;
         /// <summary>Held past a press: its step was taken back, letting go now does nothing.</summary>
@@ -138,7 +140,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             _switch.SetOwn(saved.OwnErgW);
             if (saved.IsFresh(TimeSpan.FromHours(2)) && saved.Gear > 0)
             {
-                _gears.Set(SavedGear(saved.Gear, saved.GearRatio));
+                _gears.SetRatio(SavedRatio(saved.Gear, saved.GearRatio));
                 Log.Info($"gear {_gears.Gear} restored");
             }
             if (saved.IsFresh(TimeSpan.FromMinutes(30)) && saved.ErgIntensity != 100)
@@ -166,7 +168,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             if (platform.Zwift is { } zwift)
                 myWhoosh = Zwift = new ZwiftFirst(platform.MyWhoosh, zwift, cfg.LeftClickAddress, TimeSpan.FromHours(cfg.ZwiftUnlockHours),
-                    () => _leftZwiftUtc, () => _leftNotEnabledUtc, t => { _leftZwiftUtc = t; SaveState(); });
+                    () => _leftZwiftUtc, () => _leftNotEnabledUtc, t => { lock (_gate) { _leftZwiftUtc = t; SaveState(); } });
             else Log.Warn("ClickUnlockBy Zwift: the Zwift app cannot be started on this computer");
             // the right one too, until the Zwift app has connected the left (it took 13 s instead of 1 with the bridge
             // connecting the right one in the same second)
@@ -796,7 +798,11 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <param name="bSteps">B is a step down: the left Click's "−" and the control port; null: unless the left Click is in use.</param>
     void OnClick(ClickButtons pressed, bool canHold, bool? bSteps = null)
     {
-        if (Launch?.Pressed(pressed) == true) return; // MyWhoosh is not running: the offer to start it takes the buttons
+        // MyWhoosh is not running: the offer to start it takes the right Click's buttons. Not presses that are never let
+        // go of here (the tray's and the control port's shifts, the left Click's "−", whose release goes elsewhere):
+        // the offer kept them as its own, and ate the next real release of that button, so a B tapped later in a ride
+        // became a hold that switched SIM to FLAT (review 2026-12-04)
+        if (canHold && Launch?.Pressed(pressed) == true) return;
         if (MenuButtons(pressed)) return;
         LetterButtonsChanged(pressed, down: true);
         pressed &= ClickButtons.Plus | ClickButtons.B;
@@ -806,7 +812,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             _ridePresses++;
             if (canHold && _cfg.RideSwitch && pressed.HasFlag(ClickButtons.B))
             {
-                var press = new SwitchPress(_gears.Gear, _ergIntensity, _switch.OwnW, _ridePresses);
+                var press = new SwitchPress(_gears.Chosen, _ergIntensity, _switch.OwnW, _ridePresses);
                 _switchPress = press;
                 int holdMs = _cfg.RideSwitchHoldMs;
                 RaiseHold("B", HoldStage.Started, press.DownUtc, holdMs, "ERG / SIM");
@@ -942,13 +948,12 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>The switch's B was a hold, not a step: its gear / intensity / power step is taken back (under the lock).</summary>
     void TakeBack(SwitchPress press)
     {
-        if (_gears.Gear != press.Gear)
-        {
-            _gears.Set(press.Gear);
-            _model.OnGearChanged();
-        }
+        int was = _gears.Gear;
+        _gears.SetRatio(press.Ratio);
+        if (_gears.Gear != was) _model.OnGearChanged();
         _ergIntensity = press.Intensity;
         _switch.SetOwn(press.OwnW);
+        SaveState();   // the step was saved: so is its taking back
     }
 
     /// <summary>Control port: "up" / "down" act like the Click buttons (gear, or ERG intensity), a number sets the gear.</summary>
@@ -1032,7 +1037,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             last = now;
             try
             {
-                Launch?.Tick(_click.IsConnected);
+                Launch?.Tick(_click.IsConnected, AppConnected);
                 if (_left is not null && DateTime.UtcNow - _myWhooshCheckedUtc > TimeSpan.FromSeconds(2))
                 {
                     _myWhooshCheckedUtc = DateTime.UtcNow;
@@ -1198,21 +1203,20 @@ public sealed class BridgeEngine : IAsyncDisposable
         catch (IOException) { }
     }
 
-    /// <summary>Remembers the gear, the intensity and the riders for the next start (called under the lock, tiny file).</summary>
-    /// <summary>A saved gear in today's table: by its ratio (an older state.json kept only the number, of the Zwift table).</summary>
-    int SavedGear(int gear, double ratio)
+    /// <summary>A saved gear's ratio (an older state.json kept only the number, of the Zwift table).</summary>
+    double SavedRatio(int gear, double ratio)
     {
         if (ratio <= 0 && gear >= 1 && gear <= GearTable.Default.Length) ratio = GearTable.Default[gear - 1];
-        return ratio > 0 ? GearTable.Nearest(_gears.Ratios, ratio) : Math.Clamp(gear, 1, _gears.Count);
+        return ratio > 0 ? ratio : FirstRatio;
     }
 
-    /// <summary>The start gear (a gear of the table, <see cref="BridgeConfig.FirstGear"/>) in the table in use now, by its ratio.</summary>
-    int FirstGearNow => GearTable.Nearest(_gears.Ratios, _cfg.GearRatios[_cfg.FirstGear - 1]);
+    /// <summary>The start gear's ratio (a gear of the SIM table, <see cref="BridgeConfig.FirstGear"/>).</summary>
+    double FirstRatio => _cfg.GearRatios[_cfg.FirstGear - 1];
 
     void KeepGear(RiderState rider)
     {
         rider.Gear = _gears.Gear;
-        rider.GearRatio = _gears.Ratio;
+        rider.GearRatio = _gears.Chosen;   // the gear chosen, in whichever table it was
     }
 
     /// <summary>The table of the ride mode now: FLAT's own gears (<see cref="BridgeConfig.FlatGears"/>), else the table.</summary>
@@ -1257,10 +1261,11 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>Remembers the gear, the intensity and the riders for the next start (called under the lock, tiny file).</summary>
     void SaveState()
     {
         if (_rider is not null) KeepGear(_rider);
-        new BridgeState { Gear = _gears.Gear, GearRatio = _gears.Ratio, ErgIntensity = _ergIntensity, OwnErgW = _switch.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider,
+        new BridgeState { Gear = _gears.Gear, GearRatio = _gears.Chosen, ErgIntensity = _ergIntensity, OwnErgW = _switch.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider,
             LeftZwiftUtc = _leftZwiftUtc, LeftNotEnabledUtc = _leftNotEnabledUtc }.Save();
     }
 
@@ -1275,9 +1280,12 @@ public sealed class BridgeEngine : IAsyncDisposable
         if (v == _leftVerdict) return;
         _leftVerdict = v;
         if (v != ClickUnlock.NotEnabled) return;
-        bool save = DateTime.UtcNow - _leftNotEnabledUtc > TimeSpan.FromMinutes(10);
-        _leftNotEnabledUtc = DateTime.UtcNow;
-        if (save) SaveState();
+        lock (_gate)
+        {
+            bool save = DateTime.UtcNow - _leftNotEnabledUtc > TimeSpan.FromMinutes(10);
+            _leftNotEnabledUtc = DateTime.UtcNow;
+            if (save) SaveState();   // under the lock: it walks the riders, which a rider read in the menus changes
+        }
     }
 
     /// <summary>
@@ -1308,10 +1316,10 @@ public sealed class BridgeEngine : IAsyncDisposable
             {
                 // another rider than the one before: their own gear
                 if (_rider is not null) KeepGear(_rider);
-                int gear = rider is { Gear: > 0 } ? SavedGear(rider.Gear, rider.GearRatio) : FirstGearNow;
-                if (gear != _gears.Gear)
+                int was = _gears.Gear;
+                _gears.SetRatio(rider is { Gear: > 0 } ? SavedRatio(rider.Gear, rider.GearRatio) : FirstRatio);
+                if (_gears.Gear != was)
                 {
-                    _gears.Set(gear);
                     _model.OnGearChanged();
                     _sentW = -1;
                     ApplyNow();

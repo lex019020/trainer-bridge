@@ -4,6 +4,20 @@ namespace TrainerBridge.Tests;
 
 public class GearsTests
 {
+    [Fact]
+    public void ARestoredGearOfAnotherTableKeepsItsRatio()
+    {
+        // SIM: Climbing (up to 3.50); the rider was in FLAT gear 27 of FlatRoad, about 4.44, when the bridge restarted
+        var climbing = GearTable.For(GearPreset.Climbing, 0, 0, 0);
+        double flat27 = GearTable.FlatRoad[26];
+        var box = new GearBox(climbing, 1);
+        box.SetRatio(flat27);
+        Assert.Equal(climbing.Length, box.Gear);               // the nearest SIM gear for now...
+        box.Replace(GearTable.FlatRoad);
+        Assert.Equal(27, box.Gear);                            // ...and FLAT 27 again, not about 21
+        Assert.Equal(flat27, box.Chosen);
+    }
+
     static readonly BridgeConfig Cfg = new() { RiderMassKg = 75 };
 
     [Fact]

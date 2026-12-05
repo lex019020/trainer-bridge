@@ -35,29 +35,48 @@ public readonly record struct CyclingPowerMeasurement(int PowerW, ushort? CrankR
     }
 }
 
-/// <summary>Cadence from successive crank revolution counters (1/1024 s event times, both wrap at 16 bits).</summary>
+/// <summary>
+/// Cadence from successive crank revolution counters (1/1024 s event times, both wrap at 16 bits). Two samples far
+/// apart say nothing: the event time wraps every 64 s, and a meter that rebooted counts from 0 again. Before, a meter
+/// back after 70 s gave about 1000 rpm, and one that rebooted about 100 000 (review 2026-12-04).
+/// </summary>
 public sealed class CrankCadence
 {
+    /// <summary>Above this a sample is a counter that jumped, not a rider.</summary>
+    public const double MaxRpm = 250;
+    /// <summary>Samples further apart than this are not compared.</summary>
+    static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(5);
+
     ushort? _revs, _time;
-    DateTime _lastChange = DateTime.MinValue;
+    DateTime _lastFeed = DateTime.MinValue, _lastChange = DateTime.MinValue;
 
     public double? Rpm { get; private set; }
 
     public void Feed(ushort revs, ushort time, DateTime now)
     {
-        if (_revs is { } r0 && _time is { } t0)
+        if (_revs is { } r0 && _time is { } t0 && now - _lastFeed <= MaxGap)
         {
             int dr = (ushort)(revs - r0);
             int dt = (ushort)(time - t0);
-            if (dr > 0 && dt > 0)
+            double rpm = dt > 0 ? dr * 60.0 * 1024 / dt : 0;
+            if (dr > 0 && dt > 0 && rpm <= MaxRpm)
             {
-                Rpm = dr * 60.0 * 1024 / dt;
+                Rpm = rpm;
                 _lastChange = now;
             }
             else if ((now - _lastChange).TotalSeconds > 3) Rpm = 0;
         }
+        else if ((now - _lastChange).TotalSeconds > 3) Rpm = 0;
         _revs = revs;
         _time = time;
+        _lastFeed = now;
+    }
+
+    /// <summary>The meter went away: its next counters are not compared with the old ones.</summary>
+    public void Reset()
+    {
+        _revs = _time = null;
+        Rpm = null;
     }
 }
 

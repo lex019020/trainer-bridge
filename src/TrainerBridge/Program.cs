@@ -14,6 +14,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        LogStrayExceptions();
         var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "run";
         var rest = args.Skip(1).ToArray();
         if (cmd is "run") return BridgeApp.Run(rest);
@@ -252,8 +253,30 @@ static class Program
         if (release is null) return Print($"TrainerBridge {Version} is the latest");
         if (!TrainerBridge.Update.Updater.CanInstall) return Print($"{release.Version.ToString(3)} is out: {release.Page} (this build is not the single-file one: get the zip there)", 1);
         if (BridgeApp.IsRunning()) return Print($"{release.Version.ToString(3)} is out: close Trainer Bridge first (it installs by itself while no ride is on)", 1);
-        string? error = updater.InstallAsync(release, CancellationToken.None, start: !a.Contains("--no-start")).GetAwaiter().GetResult();
-        return error is null ? Print($"updated to {release.Version.ToString(3)}") : Print($"not updated: {error}", 1);
+        var result = updater.InstallAsync(release, mayRestart: () => !BridgeApp.IsRunning(), CancellationToken.None, start: !a.Contains("--no-start")).GetAwaiter().GetResult();
+        return result.Outcome switch
+        {
+            TrainerBridge.Update.InstallOutcome.Restarting => Print($"updated to {release.Version.ToString(3)}"),
+            TrainerBridge.Update.InstallOutcome.Later => Print("not updated: Trainer Bridge was started meanwhile", 1),
+            _ => Print($"not updated: {result.Error}", 1),
+        };
+    }
+
+    /// <summary>
+    /// An exception nobody caught (a tray menu item, an async void handler, a timer) is logged with its stack. On the UI
+    /// thread the app goes on: before, WinForms showed its own error dialog over the game, or the process ended, and the
+    /// log said nothing (review 2026-12-04).
+    /// </summary>
+    static void LogStrayExceptions()
+    {
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Error($"unhandled on the UI thread: {e.Exception}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error($"unhandled{(e.IsTerminating ? ", the app ends" : "")}: {e.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Log.Error($"a task failed unobserved: {e.Exception.Flatten().InnerException ?? e.Exception}");
+            e.SetObserved();
+        };
     }
 
     /// <summary>A WinExe has no console; attach to the parent's when started from a terminal without redirection.</summary>

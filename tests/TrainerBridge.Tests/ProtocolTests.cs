@@ -91,6 +91,40 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void ACadenceAfterAGapOrACounterThatJumpedIsNoSpike()
+    {
+        var c = new CrankCadence();
+        var t0 = DateTime.UtcNow;
+        c.Feed(100, 0, t0);
+        c.Feed(101, 683, t0.AddSeconds(0.67));
+        // the meter was away 70 s while the rider pedalled at 90 rpm: 105 turns in what the 16-bit time calls 6 s
+        c.Feed(206, unchecked((ushort)(683 + 70 * 1024)), t0.AddSeconds(70.67));
+        Assert.Equal(0, c.Rpm);                                // not about 1000 rpm
+        c.Feed(207, unchecked((ushort)(683 + 70 * 1024 + 683)), t0.AddSeconds(71.34));
+        Assert.InRange(c.Rpm!.Value, 89, 91);
+        // the meter rebooted: its counters start again near 0
+        c.Feed(3, 500, t0.AddSeconds(72));
+        Assert.InRange(c.Rpm!.Value, 0, CrankCadence.MaxRpm);
+        c.Reset();
+        Assert.Null(c.Rpm);
+    }
+
+    [Fact]
+    public async Task AGarbledClickFrameIsDroppedNotLoopedOn()
+    {
+        // field 2, length-delimited, with a length of 2^32 - 6: once moved the reader 6 bytes back, for ever
+        byte[] back = [0x12, 0xFA, 0xFF, 0xFF, 0xFF, 0x0F];
+        Assert.Null(await Task.Run(() => Protobuf.Varint(back, 1)).WaitAsync(TimeSpan.FromSeconds(10)));   // times out if it loops
+        // a ten-byte length: negative as a long, which once passed the bounds check
+        byte[] huge = [0x12, 0xF6, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01];
+        Assert.Null(Protobuf.Bytes(huge, 2));
+        Assert.Null(Protobuf.Varint(huge, 1));
+        Assert.Null(ZwiftClick.ButtonMap([ZwiftClick.OpControllerNotification, 0x12, 0xF0, 0xFF, 0xFF, 0xFF, 0x0F]));
+        Assert.Null(Protobuf.Varint([0x09, 0x01], 2));         // a 64-bit field cut short
+        Assert.Null(Protobuf.Varint([0x0D, 0x01, 0x02], 2));   // a 32-bit field cut short
+    }
+
+    [Fact]
     public void CrankSynthCountsRevolutions()
     {
         var s = new CrankSynth();

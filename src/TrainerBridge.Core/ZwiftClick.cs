@@ -175,13 +175,13 @@ public static class Protobuf
             switch (wire)
             {
                 case 0: if (!ReadVarint(msg, ref p, out _)) return null; break;
-                case 1: p += 8; break;
+                case 1: if (!Skip(msg, ref p, 8)) return null; break;
                 case 2:
-                    if (!ReadVarint(msg, ref p, out var len) || p + (long)len > msg.Length) return null;
+                    if (!ReadVarint(msg, ref p, out var len) || len > (ulong)(msg.Length - p)) return null;
                     if (f == field) return msg.Slice(p, (int)len).ToArray();
                     p += (int)len;
                     break;
-                case 5: p += 4; break;
+                case 5: if (!Skip(msg, ref p, 4)) return null; break;
                 default: return null;
             }
         }
@@ -201,16 +201,28 @@ public static class Protobuf
                     if (!ReadVarint(msg, ref p, out var v)) return null;
                     if (f == field) return v;
                     break;
-                case 1: p += 8; break;
+                case 1: if (!Skip(msg, ref p, 8)) return null; break;
                 case 2:
-                    if (!ReadVarint(msg, ref p, out var len)) return null;
+                    if (!ReadVarint(msg, ref p, out var len) || len > (ulong)(msg.Length - p)) return null;
                     p += (int)len;
                     break;
-                case 5: p += 4; break;
+                case 5: if (!Skip(msg, ref p, 4)) return null; break;
                 default: return null;
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Steps over a field of <paramref name="n"/> bytes; false when the message ends first. Every length is checked
+    /// against what is left: a garbled frame with a length of 2^31 or more once moved the position backwards (review
+    /// 2026-12-04: an endless loop on the Bluetooth thread, or an exception out of the frame handler).
+    /// </summary>
+    static bool Skip(ReadOnlySpan<byte> b, ref int p, int n)
+    {
+        if (b.Length - p < n) return false;
+        p += n;
+        return true;
     }
 
     static bool ReadVarint(ReadOnlySpan<byte> b, ref int p, out ulong value)

@@ -405,6 +405,13 @@ sealed class ClickClient : BleLink, IClickDevice
 
     void OnFrame(GattCharacteristic sender, GattValueChangedEventArgs e)
     {
+        // an exception here would go back to the Bluetooth stack, which drops it without a word (and the press with it)
+        try { OnFrameCore(sender, e); }
+        catch (Exception ex) { Log.Warn($"{Label}: frame: {ex.Message}"); }
+    }
+
+    void OnFrameCore(GattCharacteristic sender, GattValueChangedEventArgs e)
+    {
         var b = e.CharacteristicValue.ToArray();
         LastFrameUtc = DateTime.UtcNow;
         if (LogFrames)

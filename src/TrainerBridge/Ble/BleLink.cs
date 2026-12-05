@@ -21,6 +21,8 @@ abstract class BleLink : IAsyncDisposable
     int _ready;
     int _generation;
     bool _droppedWhileReady;
+    /// <summary>The disconnect grace running now: every change of the connection ends it, so it fires only after a drop that lasted.</summary>
+    CancellationTokenSource? _grace;
 
     protected BleLink(string label, string address, bool waitForAdvertisement)
     {
@@ -94,6 +96,11 @@ abstract class BleLink : IAsyncDisposable
         var status = sender.ConnectionStatus;
         Log.Info($"{Label}: connection {status}");
         int gen = Volatile.Read(ref _generation);
+        // Before, each drop started a timer of its own that looked only at the state when it fired: a drop, a reconnect
+        // and a drop 7 s later rebuilt the link after 1 s, and a Click (24 h of grace) piled up a timer per nap
+        // (review 2026-12-04).
+        var grace = status == BluetoothConnectionStatus.Connected ? null : new CancellationTokenSource();
+        if (Interlocked.Exchange(ref _grace, grace) is { } before) { before.Cancel(); before.Dispose(); }
         if (status == BluetoothConnectionStatus.Connected)
         {
             // Windows restored the link by itself, but an unbonded device forgets its subscriptions: set up again.
@@ -101,8 +108,9 @@ abstract class BleLink : IAsyncDisposable
             return;
         }
         if (IsReady) _droppedWhileReady = true;
-        _ = Task.Delay(DisconnectGrace).ContinueWith(_ =>
+        _ = Task.Delay(DisconnectGrace, grace!.Token).ContinueWith(t =>
         {
+            if (t.IsCanceled) return;
             if (gen == Volatile.Read(ref _generation) && _dev?.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
                 SignalLost($"disconnected for {DisconnectGrace.TotalSeconds:0} s");
         }, TaskScheduler.Default);
@@ -113,7 +121,8 @@ abstract class BleLink : IAsyncDisposable
         await _setupLock.WaitAsync();
         try
         {
-            if (gen != Volatile.Read(ref _generation) || !IsReady) return;
+            // two quick reconnects queue two of these: the second has nothing left to do
+            if (gen != Volatile.Read(ref _generation) || !IsReady || !_droppedWhileReady) return;
             _droppedWhileReady = false;
             Log.Info($"{Label}: link restored, subscribing again");
             await TeardownAsync(final: false);

@@ -214,6 +214,13 @@ sealed class TrainerClient : BleLink, ITrainerDevice
 
     void OnBikeData(GattCharacteristic sender, GattValueChangedEventArgs e)
     {
+        // an exception here would go back to the Bluetooth stack, which drops it without a word (and the press with it)
+        try { OnBikeDataCore(sender, e); }
+        catch (Exception ex) { Log.Warn($"{Label}: bike data: {ex.Message}"); }
+    }
+
+    void OnBikeDataCore(GattCharacteristic sender, GattValueChangedEventArgs e)
+    {
         var d = IndoorBikeData.Parse(e.CharacteristicValue.ToArray());
         if (d is null) return;
         LastData = d;
@@ -223,6 +230,13 @@ sealed class TrainerClient : BleLink, ITrainerDevice
 
     void OnControlPoint(GattCharacteristic sender, GattValueChangedEventArgs e)
     {
+        // an exception here would go back to the Bluetooth stack, which drops it without a word (and the press with it)
+        try { OnControlPointCore(sender, e); }
+        catch (Exception ex) { Log.Warn($"{Label}: control point: {ex.Message}"); }
+    }
+
+    void OnControlPointCore(GattCharacteristic sender, GattValueChangedEventArgs e)
+    {
         var b = e.CharacteristicValue.ToArray();
         if (b.Length >= 3 && b[0] == (byte)FtmsOp.ResponseCode && _pending is { } p && b[1] == _pendingOp)
             p.TrySetResult((FtmsResult)b[2]);
@@ -231,6 +245,13 @@ sealed class TrainerClient : BleLink, ITrainerDevice
     }
 
     void OnStatus(GattCharacteristic sender, GattValueChangedEventArgs e)
+    {
+        // an exception here would go back to the Bluetooth stack, which drops it without a word (and the press with it)
+        try { OnStatusCore(sender, e); }
+        catch (Exception ex) { Log.Warn($"{Label}: status: {ex.Message}"); }
+    }
+
+    void OnStatusCore(GattCharacteristic sender, GattValueChangedEventArgs e)
     {
         var b = e.CharacteristicValue.ToArray();
         if (b.Length > 0 && b[0] is 0x08 or 0x12 or 0x07) return; // echoes of our own targets

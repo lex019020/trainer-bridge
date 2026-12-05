@@ -20,7 +20,7 @@ public sealed class LaunchOffer(IAppLauncher app, int holdMs, TimeSpan? showFor 
     // looking for the process takes a few ms: done in the tick every 2 s, never on a press (shifting must stay instant)
     readonly TimeSpan _checkEvery = checkEvery ?? TimeSpan.FromSeconds(2);
     DateTime _checked = DateTime.MinValue;
-    bool _running;
+    bool _running, _runsHere;
     readonly object _gate = new();
     readonly TimeSpan _showFor = showFor ?? TimeSpan.FromSeconds(30);
     readonly TimeSpan _confirmFor = confirmFor ?? TimeSpan.FromSeconds(5);
@@ -94,12 +94,17 @@ public sealed class LaunchOffer(IAppLauncher app, int holdMs, TimeSpan? showFor 
     }
 
     /// <summary>A few times a second: the Click woke up (offer), the offer ran out, or MyWhoosh started.</summary>
-    public void Tick(bool clickConnected)
+    /// <param name="appConnected">
+    /// MyWhoosh is connected to the bridge: it runs, maybe on a tablet or another PC. Looking only at this PC's
+    /// processes, the offer came at every reconnect of the Click and took its presses for 30 s (review 2026-12-04).
+    /// </param>
+    public void Tick(bool clickConnected, bool appConnected = false)
     {
         LaunchStage? changed = null;
         lock (_gate)
         {
-            if (DateTime.UtcNow - _checked >= _checkEvery) { _running = app.IsRunning; _checked = DateTime.UtcNow; }
+            if (DateTime.UtcNow - _checked >= _checkEvery) { _runsHere = app.IsRunning; _checked = DateTime.UtcNow; }
+            _running = _runsHere || appConnected;
             bool woke = clickConnected && !_wasConnected;
             _wasConnected = clickConnected;
             if (Stage != LaunchStage.None && (DateTime.UtcNow > _until || _running))
