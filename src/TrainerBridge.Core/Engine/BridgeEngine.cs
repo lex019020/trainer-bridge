@@ -203,7 +203,9 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
     }
 
-    public string? StartError { get; private set; }
+    string? _portError;
+    /// <summary>Why MyWhoosh cannot find the bridge: its port is taken, or mDNS is not registered (yet: that clears by itself).</summary>
+    public string? StartError => _portError ?? _mdns.Problem;
 
     /// <summary>
     /// The left Click is set up (it connected at least once; it stays so through its RESETs and naps): its "−" steps
@@ -267,11 +269,11 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
         catch (System.Net.Sockets.SocketException ex)
         {
-            StartError = $"Port {_cfg.DirConPort} is busy (BikeControl?)";
+            _portError = $"Port {_cfg.DirConPort} is busy (BikeControl?)";
             Log.Error($"dircon: cannot listen on {_cfg.DirConPort}", ex);
             return false;
         }
-        if (!_mdns.Start(_cfg.DeviceName, _dircon.Port, _cfg.SerialNumber)) StartError = "No Bonjour (dns-sd)";
+        _mdns.Start(_cfg.DeviceName, _dircon.Port, _cfg.SerialNumber);   // not yet: it keeps trying, StartError says why
         if (_cfg.ObcEnabled)
         {
             try
@@ -1534,7 +1536,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     _ => "none",
                 });
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
-            sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : "not running")}");
+            sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : $"not registered: {_mdns.Problem ?? "?"}")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
             sb.AppendLine($"rider: {_rider?.Name ?? "not read yet"}, mass {_cfg.MassKg:0.#} kg " +

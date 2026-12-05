@@ -5,7 +5,10 @@ namespace TrainerBridge.Core.Setup;
 /// <summary>What a Bluetooth advertisement says the device is.</summary>
 public enum DeviceKind { Other, Trainer, PowerMeter, ClickRight, ClickLeft, Click, Play, Ride, Zwift }
 
-/// <summary>A device seen during a scan (the strongest signal and the name it gave last).</summary>
+/// <summary>
+/// A device seen during a scan: its signal averaged over the recent advertisements (see <see cref="DeviceScan.Seen"/>)
+/// and the name it gave last.
+/// </summary>
 public sealed record SeenDevice(ulong Address, string Name, DeviceKind Kind, short Rssi, int Count, DateTime LastUtc)
 {
     public string AddressText => DeviceScan.Format(Address);
@@ -15,7 +18,7 @@ public sealed record SeenDevice(ulong Address, string Name, DeviceKind Kind, sho
 
 /// <summary>
 /// The devices that advertised during a scan (setup wizard, the scan command): what each one is, and the one to
-/// suggest for each role (the strongest signal).
+/// suggest for each role (the strongest averaged signal).
 /// </summary>
 public sealed class DeviceScan
 {
@@ -34,6 +37,8 @@ public sealed class DeviceScan
 
     readonly object _gate = new();
     readonly Dictionary<ulong, SeenDevice> _seen = new();
+
+    const double RssiWeight = 0.25;
 
     /// <summary>Zwift's Bluetooth company id: the first byte of its manufacturer data tells the controller.</summary>
     public const ushort ZwiftCompany = 0x094A;
@@ -62,7 +67,11 @@ public sealed class DeviceScan
         return DeviceKind.Other;
     }
 
-    /// <summary>One advertisement. A kind once known stays (scan responses carry no services); the name likewise.</summary>
+    /// <summary>
+    /// One advertisement. A kind once known stays (scan responses carry no services); the name likewise. The signal is
+    /// a running average (each advertisement moves it a quarter of the way): one packet that happened to come through
+    /// strong or weak does not decide which device is the nearest.
+    /// </summary>
     public void Seen(ulong address, string? name, DeviceKind kind, short rssi, DateTime utc)
     {
         lock (_gate)
@@ -72,7 +81,7 @@ public sealed class DeviceScan
                 {
                     Name = string.IsNullOrEmpty(name) ? old.Name : name,
                     Kind = old.Kind != DeviceKind.Other ? old.Kind : kind,
-                    Rssi = rssi,
+                    Rssi = (short)Math.Round(old.Rssi + (rssi - old.Rssi) * RssiWeight),
                     Count = old.Count + 1,
                     LastUtc = utc,
                 };
@@ -93,7 +102,7 @@ public sealed class DeviceScan
 
     public IReadOnlyList<SeenDevice> OfKind(DeviceKind kind) => Devices.Where(d => d.Kind == kind).ToList();
 
-    /// <summary>The one to suggest: the strongest signal of that kind.</summary>
+    /// <summary>The one to suggest: the strongest averaged signal of that kind.</summary>
     public SeenDevice? Best(DeviceKind kind) => OfKind(kind).OrderByDescending(d => d.Rssi).FirstOrDefault();
 
     public static string Format(ulong address) =>

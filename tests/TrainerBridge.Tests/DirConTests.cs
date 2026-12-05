@@ -107,13 +107,222 @@ public class DirConTests
         Assert.Equal(new byte[] { 0x44, 0x00, 1, 2 }, data.Payload[16..]);
     }
 
+    static VirtualService[] Simple(Func<byte[]?>? onSubscribed = null) =>
+    [
+        new VirtualService(Uuids.FtmsService,
+            new VirtualCharacteristic(Uuids.FtmsFeature, DirConProps.Read) { OnRead = () => [1, 2, 3, 4] },
+            new VirtualCharacteristic(Uuids.IndoorBikeData, DirConProps.Notify) { OnSubscribed = onSubscribed, Quiet = true },
+            new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate)
+                { OnWrite = d => new WriteResult(DirConRc.Success, Ftms.Response(d[0], FtmsResult.Success)), NotifyAlways = true, Quiet = true }),
+    ];
+
+    static async Task<(TcpClient Tcp, FrameReader Reader)> ConnectAsync(TcpServer server, int receiveBuffer = 0)
+    {
+        var tcp = new TcpClient();
+        if (receiveBuffer > 0) tcp.ReceiveBufferSize = receiveBuffer;
+        await tcp.ConnectAsync(IPAddress.Loopback, server.Port);
+        return (tcp, new FrameReader(tcp.GetStream()));
+    }
+
+    static async Task<DirConPacket> AskAsync(TcpClient tcp, FrameReader reader, DirConMsg id, byte seq, byte[] payload)
+    {
+        await tcp.GetStream().WriteAsync(new DirConPacket(id, seq, DirConRc.Success, payload).Encode());
+        return await reader.NextAsync();
+    }
+
+    [Fact]
+    public async Task ClientsAreCountedInTheOrderTheyComeAndGo()
+    {
+        await using var server = new DirConServer(Simple(), 0, IPAddress.Loopback);
+        var counts = new List<int>();
+        server.ClientsChanged += n => { lock (counts) counts.Add(n); };
+        server.Start();
+        bool Saw(params int[] expected) { lock (counts) return counts.SequenceEqual(expected); }
+
+        var (a, ra) = await ConnectAsync(server);
+        Assert.True(SpinWait.SpinUntil(() => Saw(1), 10_000));
+        var (b, rb) = await ConnectAsync(server);
+        Assert.True(SpinWait.SpinUntil(() => Saw(1, 2), 10_000));
+        Assert.Equal(2, server.ClientCount);
+        Assert.Equal(new byte[] { 7 }, (await AskAsync(a, ra, DirConMsg.Echo, 1, [7])).Payload);
+        Assert.Equal(new byte[] { 8 }, (await AskAsync(b, rb, DirConMsg.Echo, 1, [8])).Payload);
+        a.Dispose();
+        Assert.True(SpinWait.SpinUntil(() => Saw(1, 2, 1), 10_000));
+        b.Dispose();
+        Assert.True(SpinWait.SpinUntil(() => Saw(1, 2, 1, 0), 10_000));
+        Assert.Equal(0, server.ClientCount);
+
+        // many coming and going at once: the last count raised is the real one
+        lock (counts) counts.Clear();
+        var many = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => ConnectAsync(server)));
+        Assert.True(SpinWait.SpinUntil(() => { lock (counts) return counts.Count == 20; }, 10_000));
+        Parallel.ForEach(many, c => c.Tcp.Dispose());
+        Assert.True(SpinWait.SpinUntil(() => { lock (counts) return counts.Count == 40; }, 10_000));
+        lock (counts) Assert.Equal(0, counts[^1]);
+        Assert.Equal(0, server.ClientCount);
+    }
+
+    [Fact]
+    public async Task AClientGoneMidFrameEndsOnlyItsOwnSession()
+    {
+        await using var server = new DirConServer(Simple(), 0, IPAddress.Loopback);
+        server.Start();
+        var (stays, reader) = await ConnectAsync(server);
+        using (var gone = new TcpClient())
+        {
+            await gone.ConnectAsync(IPAddress.Loopback, server.Port);
+            var frame = new DirConPacket(DirConMsg.Read, 1, DirConRc.Success, DirConPacket.Uuid(Uuids.FtmsFeature)).Encode();
+            await gone.GetStream().WriteAsync(frame.AsMemory(0, 9));   // the header and 3 of the 16 payload bytes
+            Assert.True(SpinWait.SpinUntil(() => server.ClientCount == 2, 10_000));
+        }
+        Assert.True(SpinWait.SpinUntil(() => server.ClientCount == 1, 10_000));
+        var read = await AskAsync(stays, reader, DirConMsg.Read, 2, DirConPacket.Uuid(Uuids.FtmsFeature));
+        Assert.Equal(DirConRc.Success, read.Rc);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, read.Payload[16..]);
+        stays.Dispose();
+    }
+
+    [Fact]
+    public async Task DisposingTheServerClosesItsClients()
+    {
+        var server = new DirConServer(Simple(), 0, IPAddress.Loopback);
+        var counts = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        server.ClientsChanged += counts.Enqueue;
+        server.Start();
+        var (tcp, reader) = await ConnectAsync(server);
+        Assert.Equal(DirConRc.Success, (await AskAsync(tcp, reader, DirConMsg.Echo, 1, [1])).Rc);
+
+        await server.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(0, server.ClientCount);
+        Assert.Equal(0, counts.Last());
+        await Assert.ThrowsAsync<IOException>(reader.NextAsync);   // closed from the server's side
+        tcp.Dispose();
+    }
+
+    [Fact]
+    public async Task AClientThatStopsReadingIsClosedAndHoldsUpNobodyElse()
+    {
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new DirConServer(Simple(() => { subscribed.TrySetResult(); return null; }), 0, IPAddress.Loopback)
+        {
+            WriteTimeout = TimeSpan.FromMilliseconds(500),
+        };
+        server.Start();
+        // it enables the bike data, then never reads again (MyWhoosh hung with its socket open)
+        var (stuck, _) = await ConnectAsync(server, receiveBuffer: 1024);
+        await stuck.GetStream().WriteAsync(new DirConPacket(DirConMsg.EnableNotifications, 1, DirConRc.Success,
+            DirConPacket.Concat(DirConPacket.Uuid(Uuids.IndoorBikeData), [1])).Encode());
+        await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var (other, reader) = await ConnectAsync(server);
+        Assert.Equal(DirConRc.Success, (await AskAsync(other, reader, DirConMsg.Echo, 1, [1])).Rc);
+
+        // big frames fill its socket buffers until a write waits; the senders never do
+        var big = new byte[60_000];
+        var slowest = TimeSpan.Zero;
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (server.ClientCount == 2 && DateTime.UtcNow < until)
+        {
+            long t = System.Diagnostics.Stopwatch.GetTimestamp();
+            server.Notify(Uuids.IndoorBikeData, big);
+            server.Notify(Uuids.FtmsControlPoint, [0x80, 0x00, 0x01]);
+            var took = System.Diagnostics.Stopwatch.GetElapsedTime(t);
+            if (took > slowest) slowest = took;
+            await Task.Delay(5);
+        }
+        Assert.Equal(1, server.ClientCount);
+        Assert.True(slowest < TimeSpan.FromSeconds(1), $"a Notify took {slowest}");
+
+        // the other client was served all along: its control point frames wait for it, then the answer
+        await other.GetStream().WriteAsync(new DirConPacket(DirConMsg.Echo, 2, DirConRc.Success, [2]).Encode());
+        int notes = 0;
+        DirConPacket got;
+        while ((got = await reader.NextAsync()).Id == DirConMsg.Notification)
+        {
+            Assert.Equal(Uuids.FtmsControlPoint, DirConPacket.Uuid(got.Payload));
+            notes++;
+        }
+        Assert.True(notes > 0);
+        Assert.Equal(DirConMsg.Echo, got.Id);
+        Assert.Equal(new byte[] { 2 }, got.Payload);
+        stuck.Dispose();
+        other.Dispose();
+    }
+
+    [Fact]
+    public async Task AFrameOfAnotherVersionIsAnsweredAndTheSessionGoesOn()
+    {
+        await using var server = new DirConServer(Simple(), 0, IPAddress.Loopback);
+        server.Start();
+        var (tcp, reader) = await ConnectAsync(server);
+        var frame = new DirConPacket(DirConMsg.Read, 5, DirConRc.Success, DirConPacket.Uuid(Uuids.FtmsFeature)).Encode();
+        frame[0] = 2;
+        await tcp.GetStream().WriteAsync(frame);
+        var answer = await reader.NextAsync();
+        Assert.Equal(DirConMsg.Read, answer.Id);
+        Assert.Equal(5, answer.Seq);
+        Assert.Equal(DirConRc.UnknownProtocol, answer.Rc);
+        Assert.Empty(answer.Payload);
+        Assert.Equal(DirConRc.Success, (await AskAsync(tcp, reader, DirConMsg.Read, 6, DirConPacket.Uuid(Uuids.FtmsFeature))).Rc);
+        tcp.Dispose();
+    }
+
+    [Fact]
+    public async Task AHandlerThatThrowsCostsOnlyItsRequestAnErrorAnswer()
+    {
+        var services = new[]
+        {
+            new VirtualService(Uuids.FtmsService,
+                new VirtualCharacteristic(Uuids.FtmsFeature, DirConProps.Read) { OnRead = () => throw new InvalidOperationException("read") },
+                new VirtualCharacteristic(Uuids.TrainingStatus, DirConProps.Read) { OnRead = () => [0x00, 0x01] },
+                new VirtualCharacteristic(Uuids.IndoorBikeData, DirConProps.Notify) { OnSubscribed = () => throw new InvalidOperationException("subscribe") },
+                new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate) { OnWrite = _ => throw new InvalidOperationException("write") }),
+        };
+        await using var server = new DirConServer(services, 0, IPAddress.Loopback);
+        server.Start();
+        var (tcp, reader) = await ConnectAsync(server);
+
+        var read = await AskAsync(tcp, reader, DirConMsg.Read, 1, DirConPacket.Uuid(Uuids.FtmsFeature));
+        Assert.Equal((DirConMsg.Read, (byte)1, DirConRc.UnexpectedError), (read.Id, read.Seq, read.Rc));
+        var enable = await AskAsync(tcp, reader, DirConMsg.EnableNotifications, 2, DirConPacket.Concat(DirConPacket.Uuid(Uuids.IndoorBikeData), [1]));
+        Assert.Equal((DirConMsg.EnableNotifications, (byte)2, DirConRc.UnexpectedError), (enable.Id, enable.Seq, enable.Rc));
+        var write = await AskAsync(tcp, reader, DirConMsg.Write, 3, DirConPacket.Concat(DirConPacket.Uuid(Uuids.FtmsControlPoint), Ftms.RequestControl()));
+        Assert.Equal((DirConMsg.Write, (byte)3, DirConRc.UnexpectedError), (write.Id, write.Seq, write.Rc));
+
+        // the session is still up and answers the next request
+        var ok = await AskAsync(tcp, reader, DirConMsg.Read, 4, DirConPacket.Uuid(Uuids.TrainingStatus));
+        Assert.Equal(DirConRc.Success, ok.Rc);
+        Assert.Equal(new byte[] { 0x00, 0x01 }, ok.Payload[16..]);
+        Assert.Equal(1, server.ClientCount);
+        // a failed enable enabled nothing
+        server.Notify(Uuids.IndoorBikeData, [0x44, 0x00]);
+        var next = await AskAsync(tcp, reader, DirConMsg.Echo, 5, [5]);
+        Assert.Equal(DirConMsg.Echo, next.Id);
+        tcp.Dispose();
+    }
+
+    [Fact]
+    public async Task AClientSendingNoDirConIsClosed()
+    {
+        await using var server = new DirConServer(Simple(), 0, IPAddress.Loopback);
+        server.Start();
+        var (stays, reader) = await ConnectAsync(server);
+        var (http, httpReader) = await ConnectAsync(server);
+        Assert.True(SpinWait.SpinUntil(() => server.ClientCount == 2, 10_000));
+        await http.GetStream().WriteAsync("GET / HTTP/1.1\r\nHost: x\r\n\r\n"u8.ToArray());   // reads as a frame of 12064 bytes
+        await Assert.ThrowsAsync<IOException>(httpReader.NextAsync);
+        Assert.True(SpinWait.SpinUntil(() => server.ClientCount == 1, 10_000));
+        Assert.Equal(DirConRc.Success, (await AskAsync(stays, reader, DirConMsg.Echo, 1, [1])).Rc);
+        http.Dispose();
+        stays.Dispose();
+    }
+
     sealed class FrameReader(NetworkStream s)
     {
         readonly List<byte> _buf = new();
 
         public async Task<DirConPacket> NextAsync()
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var tmp = new byte[1024];
             while (true)
             {

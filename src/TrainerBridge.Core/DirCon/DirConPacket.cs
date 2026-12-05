@@ -45,14 +45,15 @@ public sealed record DirConPacket(DirConMsg Id, byte Seq, DirConRc Rc, byte[] Pa
     public static bool TryParse(ReadOnlySpan<byte> buf, out DirConPacket? packet, out int consumed, out byte version)
     {
         packet = null; consumed = 0; version = 0;
-        if (buf.Length < HeaderSize) return false;
-        int len = BinaryPrimitives.ReadUInt16BigEndian(buf[4..]);
-        if (buf.Length < HeaderSize + len) return false;
+        if (PayloadLength(buf) is not { } len || buf.Length < HeaderSize + len) return false;
         version = buf[0];
         packet = new DirConPacket((DirConMsg)buf[1], buf[2], (DirConRc)buf[3], buf.Slice(HeaderSize, len).ToArray());
         consumed = HeaderSize + len;
         return true;
     }
+
+    /// <summary>The payload length announced by the header at the start of <paramref name="buf"/>; null while the header is incomplete.</summary>
+    public static int? PayloadLength(ReadOnlySpan<byte> buf) => buf.Length < HeaderSize ? null : BinaryPrimitives.ReadUInt16BigEndian(buf[4..]);
 
     public byte[] Encode()
     {

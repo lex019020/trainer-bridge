@@ -86,6 +86,24 @@ public class SetupTests
         Assert.Null(scan.Best(DeviceKind.PowerMeter));
     }
 
+    [Fact]
+    public void OneStrongAdvertisementDoesNotMakeAFarDeviceTheSuggestion()
+    {
+        var scan = new DeviceScan();
+        var t0 = DateTime.UtcNow;
+        for (int i = 0; i < 5; i++)
+        {
+            scan.Seen(0xF8E4E9000001, "near", DeviceKind.Trainer, -70, t0.AddSeconds(i));
+            scan.Seen(0xF8E4E9000002, "far", DeviceKind.Trainer, -85, t0.AddSeconds(i));
+        }
+        scan.Seen(0xF8E4E9000002, null, DeviceKind.Trainer, -50, t0.AddSeconds(5));   // one lucky packet
+        Assert.Equal("near", scan.Best(DeviceKind.Trainer)!.Name);
+        Assert.InRange(scan.OfKind(DeviceKind.Trainer).Single(d => d.Name == "far").Rssi, -80, -70);
+        // ...while one that stays strong takes over after a few
+        for (int i = 0; i < 5; i++) scan.Seen(0xF8E4E9000002, null, DeviceKind.Trainer, -50, t0.AddSeconds(6 + i));
+        Assert.Equal("far", scan.Best(DeviceKind.Trainer)!.Name);
+    }
+
     [Theory]
     [InlineData("F8:E4:E9:01:02:03", 0xF8E4E9010203UL)]
     [InlineData("f8-e4-e9-01-02-03", 0xF8E4E9010203UL)]

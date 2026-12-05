@@ -139,15 +139,24 @@ public interface IPowerMeterDevice : IDeviceLink
     bool IsFresh { get; }
 }
 
-/// <summary>Registers mDNS services; unregisters them when disposed.</summary>
+/// <summary>
+/// Registers mDNS services and keeps them registered (no network yet, a new address, the responder restarted);
+/// unregisters them when disposed.
+/// </summary>
 public interface IMdnsAdvertiser : IDisposable
 {
     string? HostName { get; }
     IPAddress? Address { get; }
+    /// <summary>Every service asked for is registered now.</summary>
     bool IsRunning { get; }
-    /// <summary>The DirCon trainer (_wahoo-fitness-tnp._tcp) with its own host record, as MyWhoosh expects.</summary>
+    /// <summary>Why not everything is registered now, short enough for the overlay; null when it is.</summary>
+    string? Problem { get; }
+    /// <summary>
+    /// The DirCon trainer (_wahoo-fitness-tnp._tcp) with its own host record, as MyWhoosh expects. False when it is not
+    /// registered yet (<see cref="Problem"/> says why): it keeps trying.
+    /// </summary>
     bool Start(string instanceName, int port, string serial);
-    /// <summary>Any other service (here _openbikecontrol._tcp) with TXT records "key=value".</summary>
+    /// <summary>Any other service (here _openbikecontrol._tcp) with TXT records "key=value"; kept up like the trainer.</summary>
     bool StartService(string instanceName, string type, int port, params string[] txt);
 }
 

@@ -3,25 +3,46 @@ using System.Text;
 
 namespace TrainerBridge.Core;
 
-/// <summary>Tiny thread-safe logger: console and/or a daily file, plus a ring of recent lines for the status endpoint.</summary>
+/// <summary>
+/// Tiny thread-safe logger: console and/or a file per day, plus a ring of recent lines for the status endpoint. The tray
+/// app runs for days: the first line after midnight begins the new day's file, and files older than two weeks go then
+/// (and at the start).
+/// </summary>
 public static class Log
 {
+    const int KeepDays = 14;
     static readonly object Gate = new();
     static StreamWriter? _file;
+    static string _directory = "", _prefix = "";
+    static DateTime _fileDay;
     static bool _console;
     static readonly ConcurrentQueue<string> Recent = new();
 
+    /// <summary>Today's file (it changes at midnight).</summary>
     public static string? FilePath { get; private set; }
 
     public static void Init(string? directory, string prefix, bool console)
     {
-        _console = console;
-        if (directory is null) return;
-        Directory.CreateDirectory(directory);
-        FilePath = Path.Combine(directory, $"{prefix}-{DateTime.Now:yyyy-MM-dd}.log");
-        var stream = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        lock (Gate)
+        {
+            _console = console;
+            if (directory is null) return;
+            Directory.CreateDirectory(directory);
+            (_directory, _prefix) = (directory, prefix);
+            Open(DateTime.Now.Date);
+        }
+    }
+
+    /// <summary>Switches to the file of <paramref name="day"/> (under <see cref="Gate"/>).</summary>
+    static void Open(DateTime day)
+    {
+        _fileDay = day;   // also when the open fails: the old file goes on, and the next day tries again
+        var path = Path.Combine(_directory, $"{_prefix}-{day:yyyy-MM-dd}.log");
+        var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        _file?.Dispose();
         _file = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
-        Cleanup(directory, prefix, keepDays: 14);
+        FilePath = path;
+        Cleanup(_directory, _prefix, KeepDays);
     }
 
     public static void Info(string message) => Write("INF", message);
@@ -33,11 +54,17 @@ public static class Log
 
     static void Write(string level, string message)
     {
-        var line = $"{DateTime.Now:HH:mm:ss.fff} {level} {message}";
+        var now = DateTime.Now;
+        var line = $"{now:HH:mm:ss.fff} {level} {message}";
         lock (Gate)
         {
             if (_console) Console.WriteLine(line);
-            try { _file?.WriteLine(line); } catch (IOException) { }
+            try
+            {
+                if (_file is not null && now.Date != _fileDay) Open(now.Date);
+                _file?.WriteLine(line);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         Recent.Enqueue(line);
         while (Recent.Count > 200) Recent.TryDequeue(out _);
