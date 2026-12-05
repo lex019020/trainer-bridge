@@ -882,11 +882,12 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     TrainerCadence? _trainerCadence;
     DateTime _cadenceNotedUtc = DateTime.MinValue;
-    bool _cadenceNoted;
+    bool _cadenceNoted, _coastNoted;
 
     /// <summary>
     /// Cadence from the crank power meter when it delivers data, otherwise from the trainer, checked against its
-    /// speed (<see cref="TrainerCadence"/>: the D500 gets it wrong for seconds when an ERG interval ends).
+    /// speed (<see cref="TrainerCadence"/>: the D500 gets it wrong for seconds when an ERG interval ends, and repeats
+    /// its last figure while the rider coasts under its brake; in a sprint its own figure goes on).
     /// </summary>
     double CurrentCadence()
     {
@@ -894,7 +895,8 @@ public sealed class BridgeEngine : IAsyncDisposable
         var d = _trainer.LastData;
         if (d is null || (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds >= 3) return 0;
         var tc = _trainerCadence ??= new TrainerCadence(_cfg.TrainerGearRatio, _cfg.WheelCircumferenceM);
-        double c = tc.Next(d.CadenceRpm, d.SpeedKmh ?? 0, d.PowerW, DateTime.UtcNow);
+        int? targetW = _trainer.Desired is TrainerCommand.Power p ? p.Watts : null;
+        double c = tc.Next(d.CadenceRpm, d.SpeedKmh ?? 0, d.PowerW, DateTime.UtcNow, targetW, _ride.Sprinting);
         // once per stretch, at most every 10 s: enough to see it at work in the log
         if (tc.Replacing && !_cadenceNoted && DateTime.UtcNow - _cadenceNotedUtc > TimeSpan.FromSeconds(10))
         {
@@ -906,6 +908,12 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             _cadenceNoted = false;
             Log.Info($"cadence: the trainer's own again ({c:0} rpm)");
+        }
+        if (tc.Coasting != _coastNoted)
+        {
+            _coastNoted = tc.Coasting;
+            if (tc.Coasting)
+                Log.Info($"cadence: coasting (the trainer says {d.CadenceRpm ?? 0:0} rpm at {d.SpeedKmh ?? 0:0.0} km/h and {d.PowerW ?? 0} W{(targetW is { } t ? $" of {t} W" : "")}): 0 rpm");
         }
         return c;
     }
@@ -1162,7 +1170,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             if (d is { SpeedKmh: > 10, CadenceRpm: > 40 })
                 sb.AppendLine($"trainer gear ratio now {d.SpeedKmh.Value / 3.6 / (d.CadenceRpm.Value / 60 * _cfg.WheelCircumferenceM):0.00} (config {_cfg.TrainerGearRatio})");
             if (_trainerCadence is { } tc)
-                sb.AppendLine($"cadence sent {_cadence:0} rpm{(tc.Replacing ? " (from the speed)" : "")}; bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00} ({(tc.Learnt ? "learnt" : "from the settings")})");
+                sb.AppendLine($"cadence sent {_cadence:0} rpm{(tc.Replacing ? " (from the speed)" : tc.Coasting ? " (coasting)" : "")}; bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00} ({(tc.Learnt ? "learnt" : "from the settings")})");
             if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {r.Gear}: {TrainerSimGears.For(r.Sim, r.Ratio, TrainerSpeedKmh() / 3.6, _cfg)}");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();

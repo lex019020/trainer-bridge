@@ -31,7 +31,8 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
   for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single command
   to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly linked
   to the pedals through the Zwift Cog. If you want accurate cadence in MyWhoosh, connect Cadence there to your
-  power meter.
+  power meter. Otherwise the cadence MyWhoosh gets is the trainer's, checked against its flywheel speed (the D500
+  gets it wrong for seconds when an interval changes), and 0 about 3 s after you stop pedalling.
 - **Turns at junctions**: Z — left, Y — straight, A — right; with the left Click, its ←, ↑ and → (the bridge clicks the
   MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
@@ -152,6 +153,13 @@ gears will work, but the load may differ from the calculated one; you can adjust
    the mode is FLAT the first time, as in the workout ridden with the gears, until the next ride: "FLAT  after workout"
    in the window (`FlatAfterWorkout: false` — free ride's mode instead); B held there is remembered for after workouts. The same when ERG is
    switched off in a workout.
+   **Sprints in a workout ridden in ERG** are ridden in the FLAT gears: when MyWhoosh's target jumps to twice the one
+   before or more, and to 400 W or more (124 → 495 W), the trainer stops holding the target and the window shows
+   "SPRINT" with the gear. It starts in the gear that gives the sprint's power at your cadence then; "+" / "−" shift,
+   and the next sprint starts in the gear you shifted to. When the target falls back the workout is in ERG again, and
+   the gear you had before the sprint comes back. Heavy intervals (1.5–1.8 times the target before) stay in ERG.
+   Settings → Gears → Sprints in the gears switches it off (`SprintsInGears: false`); A sprint from sets the 400 W
+   (`SprintMinW`).
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right
    (with the left Click in use its ←, ↑ and → instead, see 11).
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
@@ -390,6 +398,8 @@ Then, with the bridge running, in the device connection window:
 - `ErgIntensityStep` / `ErgIntensityMin` / `ErgIntensityMax` — the intensity step and limits in ERG.
 - `RideSwitch: false` — no ride modes on holding B in a ride (always what MyWhoosh asks for); `RideSwitchHoldMs` (3000) — how long to hold B;
   `OwnErgStepW` (10) — the own ERG's step.
+- `SprintsInGears: false` — a workout's sprints in ERG as well; `SprintJump` (2.0) — how many times the target before
+  a sprint's is; `SprintMinW` (400) — the least target that is a sprint (MyWhoosh's watts, before the intensity).
 - `MenuNavigation: false` — leave the Click buttons alone in MyWhoosh menus; `MenuHoldMs` (600) — how long to hold a
   button in menus; `MenuLongPressMs` (800) — how long to hold Y in a ride to open the pause menu.
 - `ScreenshotOnLetterButtons: true` — for debugging: a screenshot in `logs\shots` when Z/Y/A is pressed;
