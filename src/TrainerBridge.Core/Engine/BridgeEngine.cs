@@ -1061,27 +1061,34 @@ public sealed class BridgeEngine : IAsyncDisposable
         try { return await t.WaitForNextTickAsync(ct); } catch (OperationCanceledException) { return false; }
     }
 
-    double _lastTrainerCadence;
-    DateTime _lastTrainerCadenceAt;
+    TrainerCadence? _trainerCadence;
+    DateTime _cadenceNotedUtc = DateTime.MinValue;
+    bool _cadenceNoted;
 
     /// <summary>
-    /// Cadence from the crank power meter when it delivers data, otherwise from the trainer. The D500 sometimes
-    /// reports 0 rpm for a few seconds while the flywheel still turns fast; the last value is held then.
+    /// Cadence from the crank power meter when it delivers data, otherwise from the trainer, checked against its
+    /// speed (<see cref="TrainerCadence"/>: the D500 gets it wrong for seconds when an ERG interval ends).
     /// </summary>
     double CurrentCadence()
     {
         if (_meter is { IsFresh: true, LastCadence: { } mc }) return mc;
         var d = _trainer.LastData;
         if (d is null || (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds >= 3) return 0;
-        double c = d.CadenceRpm ?? 0;
-        if (c > 0)
+        var tc = _trainerCadence ??= new TrainerCadence(_cfg.TrainerGearRatio, _cfg.WheelCircumferenceM);
+        double c = tc.Next(d.CadenceRpm, d.SpeedKmh ?? 0, d.PowerW, DateTime.UtcNow);
+        // once per stretch, at most every 10 s: enough to see it at work in the log
+        if (tc.Replacing && !_cadenceNoted && DateTime.UtcNow - _cadenceNotedUtc > TimeSpan.FromSeconds(10))
         {
-            _lastTrainerCadence = c;
-            _lastTrainerCadenceAt = DateTime.UtcNow;
-            return c;
+            _cadenceNoted = true;
+            _cadenceNotedUtc = DateTime.UtcNow;
+            Log.Info($"cadence: the trainer says {d.CadenceRpm ?? 0:0} rpm at {d.SpeedKmh ?? 0:0.0} km/h and {d.PowerW ?? 0} W: {c:0} rpm from the speed (bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00})");
         }
-        if ((d.SpeedKmh ?? 0) > 15 && (DateTime.UtcNow - _lastTrainerCadenceAt).TotalSeconds < 4) return _lastTrainerCadence;
-        return 0;
+        else if (!tc.Replacing && _cadenceNoted)
+        {
+            _cadenceNoted = false;
+            Log.Info($"cadence: the trainer's own again ({c:0} rpm)");
+        }
+        return c;
     }
 
     void Tick(double dt)
@@ -1535,6 +1542,8 @@ public sealed class BridgeEngine : IAsyncDisposable
                 $", riders known: {_riders.Count}");
             if (d is { SpeedKmh: > 10, CadenceRpm: > 40 })
                 sb.AppendLine($"trainer gear ratio now {d.SpeedKmh.Value / 3.6 / (d.CadenceRpm.Value / 60 * _cfg.WheelCircumferenceM):0.00} (config {_cfg.TrainerGearRatio})");
+            if (_trainerCadence is { } tc)
+                sb.AppendLine($"cadence sent {_cadence:0} rpm{(tc.Replacing ? " (from the speed)" : "")}; bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00} ({(tc.Learnt ? "learnt" : "from the settings")})");
             if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {_gears.Gear}: {TrainerSimGears.For(_sim, _gears.Ratio, TrainerSpeedKmh() / 3.6, _cfg)}");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();
