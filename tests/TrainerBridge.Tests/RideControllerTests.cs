@@ -353,6 +353,25 @@ public class RideControllerTests
     }
 
     [Fact]
+    public void ClosingNothingTakesTheTrainerAgain()
+    {
+        // review 2026-12-04: a press during exit took control again after the trainer was let go
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Sim(2);
+        ride.Pedal(1);
+        ride.Press(ClickButtons.Plus);
+        int sent = ride.Applied.Count;
+        ride.R.Stop();
+        ride.Press(ClickButtons.Plus);                                          // a press, the "+" repeat...
+        ride.R.Toggle("B");                                                     // ...the B hold's timer
+        ride.R.UseModes(new Dictionary<RideContext, RideMode> { [RideContext.FreeRide] = RideMode.Erg });
+        Assert.Equal(sent, ride.Applied.Count);
+        Assert.Null(ride.Pedal(1));
+        Assert.True(ride.R.Stopped);
+    }
+
+    [Fact]
     public void WithMyWhooshGoneTheTrainerIsLetGo()
     {
         var ride = new Ride();

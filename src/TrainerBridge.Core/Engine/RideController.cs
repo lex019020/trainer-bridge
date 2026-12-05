@@ -75,6 +75,8 @@ sealed class RideController
     long _ridePresses;
     /// <summary>What the switch did, in the gear window for a few seconds.</summary>
     (string Text, DateTime Until)? _switchNotice;
+    /// <summary>The bridge is closing: the trainer was let go, nothing is sent to it any more.</summary>
+    bool _stopped;
 
     /// <param name="utcNow">The clock.</param>
     /// <param name="app">MyWhoosh's connections now.</param>
@@ -91,6 +93,14 @@ sealed class RideController
         _model = new GearPowerModel(cfg);
         _switch = new RideSwitch(cfg.OwnErgStepW, cfg.MaxPowerW);
     }
+
+    /// <summary>
+    /// The bridge is closing (call before letting the trainer go): no command from now on. A press, the "+" repeat or
+    /// the B hold's timer during exit took control again, and the trainer stayed loaded after the app quit (review
+    /// 2026-12-04).
+    /// </summary>
+    public void Stop() => _stopped = true;
+    public bool Stopped => _stopped;
 
     public int Gear => _gears.Gear;
     /// <summary>The ratio of the gear chosen last, in whichever table it was (what the state and the riders keep).</summary>
@@ -431,6 +441,7 @@ sealed class RideController
     /// <summary><paramref name="dt"/> seconds passed: the command for the trainer now (null: let it go).</summary>
     public TrainerCommand? Tick(double dt, RideSample sample)
     {
+        if (_stopped) return null;
         _sample = sample;
         FitTable();
         // a shift settles over ShiftSmoothingS while riding on the gears (at once otherwise)
@@ -442,8 +453,11 @@ sealed class RideController
     /// <summary>The ratio ridden now: the gear's, or on the way to it while a shift settles (<see cref="BridgeConfig.ShiftSmoothingS"/>).</summary>
     double RatioNow => _cfg.ShiftSmoothingS > 0 && _shift.Now > 0 ? _shift.Now : _gears.Ratio;
 
-    /// <summary>A shift is applied at once instead of on the next 250 ms tick.</summary>
-    void ApplyNow() => _apply(ComputeDesired(0));
+    /// <summary>A shift is applied at once instead of on the next 250 ms tick (not once the bridge is closing).</summary>
+    void ApplyNow()
+    {
+        if (!_stopped) _apply(ComputeDesired(0));
+    }
 
     TrainerCommand? ComputeDesired(double dt)
     {

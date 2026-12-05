@@ -864,14 +864,15 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     void Tick(double dt)
     {
-        TrainerCommand? desired;
         lock (_gate)
         {
+            if (_ride.Stopped) return;   // closing: the trainer was let go
             _cadence = CurrentCadence();
             _crank.Advance(_cadence, dt);
-            desired = _ride.Tick(dt, new RideSample(_cadence, ReportedPower(), TrainerSpeedKmh()));
+            // sent under the lock (SetDesired only keeps it and wakes the trainer's command loop): sent after it, a shift
+            // on the Bluetooth thread in between was overwritten by this older command (review 2026-12-04)
+            _trainer.SetDesired(_ride.Tick(dt, new RideSample(_cadence, ReportedPower(), TrainerSpeedKmh())));
         }
-        _trainer.SetDesired(desired);
     }
 
     StreamWriter? _rideCsv;
@@ -1125,8 +1126,26 @@ public sealed class BridgeEngine : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Log.Info("stopping");
+        // no press, "+" repeat, B hold or tick takes the trainer again once it is let go: the Click handlers and the
+        // timers stayed live, and a press during exit left the trainer loaded after the app quit (review 2026-12-04)
+        _click.Pressed -= OnClick;
+        _click.Released -= OnClickReleased;
+        if (_left is not null)
+        {
+            _left.Pressed -= OnLeftClick;
+            _left.Released -= OnLeftClickReleased;
+        }
+        lock (_repeats)
+        {
+            foreach (var repeat in _repeats.Values) repeat.Cancel();
+            _repeats.Clear();
+        }
         _tickCts.Cancel();
-        _trainer.SetDesired(null);
+        lock (_gate)
+        {
+            _ride.Stop();
+            _trainer.SetDesired(null);
+        }
         await _trainer.ReleaseAsync();
         _cts.Cancel();
         try { await Task.WhenAll(_tasks).WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
