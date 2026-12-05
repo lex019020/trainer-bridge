@@ -92,6 +92,8 @@ sealed class ScreenHints : IDisposable
                 lock (_liveLock) if (_live?.Version == w.Version) _live = w with { Shape = moved };
                 _ui!.Post(_ =>
                 {
+                    // (posted before Dispose, run after it: the frame is gone)
+                    if (_disposed) return;
                     lock (_liveLock) if (_live?.Version != w.Version) return;
                     _frame.SetShape(moved, w.Screen, glideMs: 45);
                 }, null);
@@ -137,6 +139,7 @@ sealed class ScreenHints : IDisposable
     /// <summary>Call on the UI thread.</summary>
     public void Show(ScreenState st)
     {
+        if (_disposed) return;   // (a state posted to the UI thread before the bridge closed)
         _last = st;
         try { ShowHints(st); }
         catch (Exception ex) { Log.Warn($"hints: {ex.Message}"); }
@@ -447,7 +450,10 @@ sealed class ScreenHints : IDisposable
     }
 
     /// <summary>Call on the UI thread: a button held for an action (its badges' ring fills, flashes when it fires).</summary>
-    public void ShowHold(HoldProgress h) => _form.SetHold(h);
+    public void ShowHold(HoldProgress h)
+    {
+        if (!_disposed) _form.SetHold(h);
+    }
 
     Area _frameArea;
 
@@ -679,6 +685,19 @@ sealed class HintForm : ClickThroughForm
         Invalidate();
         if (!Visible) Show();
         TopMost = true;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _holdTimer.Dispose();
+            _alertTimer.Dispose();
+            var region = Region;
+            Region = null;
+            region?.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     protected override void OnPaint(PaintEventArgs e)

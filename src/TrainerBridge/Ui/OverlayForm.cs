@@ -333,7 +333,14 @@ sealed class OverlayForm : ClickThroughForm
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _timer.Dispose(); _anim.Dispose(); }
+        if (disposing)
+        {
+            _timer.Dispose();
+            _anim.Dispose();
+            var region = Region;
+            Region = null;
+            region?.Dispose();
+        }
         base.Dispose(disposing);
     }
 }
