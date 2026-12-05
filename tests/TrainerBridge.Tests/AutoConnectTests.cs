@@ -1,49 +1,14 @@
 using TrainerBridge.Core;
 using TrainerBridge.Core.Menus;
-using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Tests;
 
 /// <summary>Auto connect on a fake Device Connection screen: which tiles get tapped and when.</summary>
 public class AutoConnectTests
 {
-    sealed class Screen : IScreen
+    static FakeScreen DevicesScreen()
     {
-        const int W = 1920, H = 1080;
-        public readonly byte[] Px = new byte[W * H * 4];
-        public (int Width, int Height) Size => (W, H);
-        public void Fill(int x, int y, int w, int h, int rgb)
-        {
-            for (int yy = y; yy < y + h; yy++)
-                for (int xx = x; xx < x + w; xx++)
-                {
-                    int i = (yy * W + xx) * 4;
-                    Px[i] = (byte)rgb; Px[i + 1] = (byte)(rgb >> 8); Px[i + 2] = (byte)(rgb >> 16);
-                }
-        }
-        public byte[] Capture(int x, int y, int width, int height, out int stride)
-        {
-            stride = width * 4;
-            var r = new byte[stride * height];
-            for (int row = 0; row < height; row++) Buffer.BlockCopy(Px, ((y + row) * W + x) * 4, r, row * stride, stride);
-            return r;
-        }
-        public string SaveJpeg(string dir, string tag) => throw new NotSupportedException();
-    }
-
-    sealed class Pointer : IPointer
-    {
-        public List<(int X, int Y)> Clicks { get; } = [];
-        public void Click(int x, int y) => Clicks.Add((x, y));
-        public void Wheel(int x, int y, int notches, bool horizontal = false) { }
-        public void Drag(int x1, int y1, int x2, int y2, int ms = 300) { }
-    }
-
-    sealed class Front : IForegroundApp { public string ProcessName => "MyWhoosh"; }
-
-    static Screen DevicesScreen()
-    {
-        var s = new Screen();
+        var s = new FakeScreen();
         s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
         foreach (var p in MenuScreens.Devices.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
         s.Fill(402, 243, 571, 297, 0x3E9A51); // trainer: connected (green)
@@ -58,9 +23,9 @@ public class AutoConnectTests
     public void TurnsOnOpenBikeControlFirstThenTapsTheUnconnectedTileOnce()
     {
         var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var pointer = new FakePointer();
+        var menus = new MenuNavigator(screen, pointer, new FakeForeground());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new FakeForeground()));
         bool obc = false;
         var auto = new AutoConnect(menus, watcher, () => obc, ["trainer", "heart rate", "cadence", "speed / control"], settle: TimeSpan.Zero);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
@@ -83,9 +48,9 @@ public class AutoConnectTests
     public void HoldingAOnTheDeviceScreenRunsTheSetupThatDoesNotRunByItself()
     {
         var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var pointer = new FakePointer();
+        var menus = new MenuNavigator(screen, pointer, new FakeForeground());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new FakeForeground()));
         var auto = new AutoConnect(menus, watcher, () => true, ["heart rate"], settle: TimeSpan.Zero, automatic: false);
         menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -105,9 +70,9 @@ public class AutoConnectTests
     public void TilesWaitUntilMyWhooshIsDoneReconnectingItsSavedDevices()
     {
         var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var pointer = new FakePointer();
+        var menus = new MenuNavigator(screen, pointer, new FakeForeground());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new FakeForeground()));
         var bridgeChanged = DateTime.UtcNow;                // MyWhoosh just connected to the bridge
         var auto = new AutoConnect(menus, watcher, () => true, ["heart rate"], settle: TimeSpan.FromSeconds(3), automatic: false,
             bridgeChanged: () => bridgeChanged);
@@ -129,9 +94,9 @@ public class AutoConnectTests
     {
         var screen = DevicesScreen();
         screen.Fill(402, 243, 571, 297, 0x3A58D2);          // trainer blue: MyWhoosh is still connecting it
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var pointer = new FakePointer();
+        var menus = new MenuNavigator(screen, pointer, new FakeForeground());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new FakeForeground()));
         var auto = new AutoConnect(menus, watcher, () => true, ["trainer", "heart rate"], settle: TimeSpan.Zero, automatic: false,
             bridgeChanged: () => DateTime.UtcNow - TimeSpan.FromSeconds(10), bridgeInUse: () => true);
         menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
@@ -150,9 +115,9 @@ public class AutoConnectTests
     {
         // the devices set up by hand: MyWhoosh left the remote off (no steering, no world list)
         var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var pointer = new FakePointer();
+        var menus = new MenuNavigator(screen, pointer, new FakeForeground());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new FakeForeground()));
         bool obc = false;
         var auto = new AutoConnect(menus, watcher, () => obc, ["heart rate"], settle: TimeSpan.Zero, automatic: false);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -170,9 +135,9 @@ public class AutoConnectTests
     }
 
     /// <summary>The device screen of a ride (clean-up header) without a power source: what "Forget this device?" leaves.</summary>
-    static Screen NoPowerSourceScreen()
+    static FakeScreen NoPowerSourceScreen()
     {
-        var s = new Screen();
+        var s = new FakeScreen();
         s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
         foreach (var p in MenuScreens.DevicesInRideCleanUp.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
         s.Fill(373, 335, 572, 300, 0x3A58D2);   // Power Source: blue
@@ -187,9 +152,9 @@ public class AutoConnectTests
     public void AForgottenBridgeHasItsConnectionClosedSoThatMyWhooshListsItAgain(int connectedFor, bool closed)
     {
         var screen = NoPowerSourceScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var pointer = new FakePointer();
+        var menus = new MenuNavigator(screen, pointer, new FakeForeground());
+        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new FakeForeground()));
         var since = DateTime.UtcNow - TimeSpan.FromSeconds(connectedFor);
         int drops = 0;
         var auto = new AutoConnect(menus, watcher, () => true, ["trainer", "power source"], settle: TimeSpan.Zero, automatic: false,
@@ -211,20 +176,20 @@ public class AutoConnectTests
     public void TilesAreFoundInBothLayoutsOfTheDeviceScreen()
     {
         // with a power source: six tiles
-        var menus = new MenuNavigator(DevicesScreen(), new Pointer(), new Front());
+        var menus = new MenuNavigator(DevicesScreen(), new FakePointer(), new FakeForeground());
         var tiles = menus.Read(MenuScreens.FindDeviceTiles);
         Assert.Equal(["trainer", "secondary power", "heart rate", "cadence", "speed / control"], tiles.Select(t => t.Name));
         Assert.Equal([TileState.Connected, TileState.Optional, TileState.Unconnected, TileState.Connected, TileState.Connected],
             tiles.Select(t => t.State));
 
         // without one: Power Source and Speed Sensor in the middle, Skip instead of Ride
-        var s = new Screen();
+        var s = new FakeScreen();
         s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
         foreach (var p in MenuScreens.Devices.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
         s.Fill(373, 335, 572, 300, 0x3A58D2);
         s.Fill(470, 380, 160, 100, 0xFFFFFF);  // the white bike icon: a hole, not a gap
         s.Fill(975, 335, 572, 300, 0xDDE3F9);
-        menus = new MenuNavigator(s, new Pointer(), new Front());
+        menus = new MenuNavigator(s, new FakePointer(), new FakeForeground());
         tiles = menus.Read(MenuScreens.FindDeviceTiles);
         Assert.Equal(["power source", "speed sensor"], tiles.Select(t => t.Name));
         Assert.Equal([TileState.Unconnected, TileState.Optional], tiles.Select(t => t.State));

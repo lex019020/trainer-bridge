@@ -1,76 +1,15 @@
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Menus;
-using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Tests;
 
 public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    /// <summary>A 1920×1080 BGRA screen: grey, with the probe colours of a screen painted in (or a real screenshot).</summary>
-    sealed class FakeScreen : IScreen
-    {
-        public const int W = 1920, H = 1080;
-        public readonly byte[] Px = new byte[W * H * 4];
-
-        public FakeScreen(MenuScreen? s = null)
-        {
-            Fill(0, 0, W, H, 0x777777);
-            if (s is not null) foreach (var p in s.Probes) Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
-        }
-
-        public void Fill(int x, int y, int w, int h, int rgb)
-        {
-            for (int yy = Math.Max(0, y); yy < Math.Min(H, y + h); yy++)
-                for (int xx = Math.Max(0, x); xx < Math.Min(W, x + w); xx++)
-                {
-                    int i = (yy * W + xx) * 4;
-                    Px[i] = (byte)rgb; Px[i + 1] = (byte)(rgb >> 8); Px[i + 2] = (byte)(rgb >> 16); Px[i + 3] = 255;
-                }
-        }
-
-        public static FakeScreen FromFile(string path)
-        {
-            var s = new FakeScreen();
-            using var src = new Bitmap(path);
-            using var bmp = new Bitmap(src, new Size(W, H));
-            var data = bmp.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try { for (int y = 0; y < H; y++) Marshal.Copy(data.Scan0 + y * data.Stride, s.Px, y * W * 4, W * 4); }
-            finally { bmp.UnlockBits(data); }
-            return s;
-        }
-
-        public (int Width, int Height) Size => (W, H);
-
-        public byte[] Capture(int x, int y, int width, int height, out int stride)
-        {
-            stride = width * 4;
-            var r = new byte[stride * height];
-            for (int row = 0; row < height; row++) Buffer.BlockCopy(Px, ((y + row) * W + x) * 4, r, row * stride, stride);
-            return r;
-        }
-
-        public string SaveJpeg(string dir, string tag) => throw new NotSupportedException();
-    }
-
-    sealed class FakePointer : IPointer
-    {
-        public List<(int X, int Y)> Clicks { get; } = [];
-        public List<string> Other { get; } = [];
-        public void Click(int x, int y) => Clicks.Add((x, y));
-        public void Wheel(int x, int y, int notches, bool horizontal = false) => Other.Add($"wheel {x},{y} {notches}{(horizontal ? " h" : "")}");
-        public void Drag(int x1, int y1, int x2, int y2, int ms = 300) => Other.Add($"drag {x1},{y1} {x2},{y2}");
-    }
-
-    sealed class Front(string name) : IForegroundApp { public string ProcessName { get; set; } = name; }
-
     static (MenuNavigator Nav, FakePointer Pointer, List<byte> Obc) Make(FakeScreen screen, string front = "MyWhoosh", Func<bool>? obcOn = null)
     {
         var pointer = new FakePointer();
         var obc = new List<byte>();
-        return (new MenuNavigator(screen, pointer, new Front(front), obc.Add, obcOn), pointer, obc);
+        return (new MenuNavigator(screen, pointer, new FakeForeground(front), obc.Add, obcOn), pointer, obc);
     }
 
     [Fact]
