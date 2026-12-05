@@ -722,3 +722,25 @@ trainer's cadence disagreed with speed / k in 1–5 % of the pedalling seconds, 
   and "cadence: the trainer's own again"), `status` shows the bike's gear and whether it is learnt. Until k is learnt the trainer's figure goes out as it is.
 
 On the 2026-12-02 rows the drop now reads 70–112 rpm and ends at 78, as the rider pedalled.
+
+Coasting (PR #20): the D500 itself goes to 0 rpm about a second after the last push (0 in 85–96 % of the seconds
+under 10 W above 15 km/h, 2026-11-25 to 12-04; more only within 3 s of the last push). The 4 s hold of the last figure
+(meant for its false zeros under load) then showed the old cadence for about 5 s. It now also needs a push (25 W or
+more) within 2.5 s: drops of the power reading between two pushes last 1–2 s in 109 of 171 cases (64 → 0 → 38 W at
+that ERG drop), a coast 5–10 s or more with the speed falling steadily.
+
+### The review of 2026-12-04, and 0.5.0
+
+A review of the whole repository (subagents per area) found bugs and duplication; fixed in PRs #18–#22:
+- #18: an update ready before a ride no longer installs during it (`InstallResult`: checked again right before the
+  swap); the Click's protobuf reader can no longer loop on a garbled frame; a power meter's cadence ignores samples
+  more than 5 s apart; gears are kept by ratio across tables (`GearBox.Chosen`); `ZwiftFirst` always ends its step;
+  `LaunchOffer` sees MyWhoosh on another device; config values are clamped; stray exceptions are logged.
+- #19 (UI): `ClickThroughForm` is the base of the gear window, the hints and the frame, placed again on display and dpi
+  changes; the setup's checks run off the UI thread; GDI objects and timers are disposed.
+- #21 (network): `TcpServer` with a send queue per client is the base of DirCon and OBC; mDNS checks its
+  registrations every 5 s and on address changes (`IMdnsAdvertiser.Problem`); the log rolls over at midnight.
+- #22 (engine): `RideController` holds the ride's decisions (commands, gears, modes, the tick) with unit tests;
+  `BridgeEngine` keeps the devices, the Clicks' routing, the menus and the riders. On top: ERG silence goes to the
+  after-workout mode, a reconnect within a workout keeps the intensity (`ResumesWorkout`: ERG targets on the last
+  connection and gone less than 30 s), closing stops the Clicks and the tick before releasing the trainer.

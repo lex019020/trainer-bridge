@@ -448,8 +448,8 @@ Then, with the bridge running, in the device connection window:
 - `ScreenshotOnLetterButtons: true` — for debugging: a screenshot in `logs\shots` when Z/Y/A is pressed;
   `HintsInCaptures: true` — the hints show up in screenshots (normally they are kept out of captures so they do not get in the way of recognition).
 
-Logs: `%APPDATA%\TrainerBridge\logs\bridge-YYYY-MM-DD.log` (every MyWhoosh command is logged),
-`ride-YYYY-MM-DD.csv` — the ride second by second (gear, grade, power, cadence).
+Logs: `%APPDATA%\TrainerBridge\logs\bridge-YYYY-MM-DD.log` (every MyWhoosh command is logged; a new file each day,
+kept 14 days), `ride-YYYY-MM-DD.csv` — the ride second by second (gear, grade, power, cadence; kept).
 
 ## Commands
 
