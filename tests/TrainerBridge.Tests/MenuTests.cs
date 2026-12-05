@@ -337,6 +337,24 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal((60, 60), pointer.Clicks.Single());
     }
 
+    /// <summary>"select" through OpenBikeControl is a press like a click: the watcher looks often, the next press looks again.</summary>
+    [Fact]
+    public void SelectWithMyWhooshFocusIsAPress()
+    {
+        var screen = new FakeScreen(MenuScreens.Worlds);
+        var (nav, pointer, obc) = Make(screen);
+        int clicked = 0;
+        nav.Clicked += () => clicked++;
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal(new byte[] { 0x14 }, obc);
+        Assert.Equal(1, clicked);
+        Assert.Contains("routes", nav.Expecting);
+        screen.Show(MenuScreens.Routes);                 // MyWhoosh opened the world
+        Assert.Contains("clicked Ride", nav.Handle(MenuKey.Main));
+        Assert.Equal((1710, 1025), pointer.Clicks.Single());
+        Assert.Single(obc);                              // not "select" again on the worlds it no longer shows
+    }
+
     [Fact]
     public void NothingIsClickedWhenMyWhooshIsNotInFront()
     {

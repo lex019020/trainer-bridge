@@ -466,6 +466,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         {
             if (obcTap is null) return "OpenBikeControl is off";
             obcTap(id);
+            _clicks++;   // a press into MyWhoosh like a click: "select" opens a world or a route
             return $"{what} (OpenBikeControl 0x{id:X2})";
         }
     }
