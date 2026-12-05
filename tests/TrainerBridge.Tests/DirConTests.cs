@@ -248,6 +248,74 @@ public class DirConTests
         other.Dispose();
     }
 
+    [Fact]
+    public async Task AFrameOfAnotherVersionIsAnsweredAndTheSessionGoesOn()
+    {
+        await using var server = new DirConServer(Simple(), 0, IPAddress.Loopback);
+        server.Start();
+        var (tcp, reader) = await ConnectAsync(server);
+        var frame = new DirConPacket(DirConMsg.Read, 5, DirConRc.Success, DirConPacket.Uuid(Uuids.FtmsFeature)).Encode();
+        frame[0] = 2;
+        await tcp.GetStream().WriteAsync(frame);
+        var answer = await reader.NextAsync();
+        Assert.Equal(DirConMsg.Read, answer.Id);
+        Assert.Equal(5, answer.Seq);
+        Assert.Equal(DirConRc.UnknownProtocol, answer.Rc);
+        Assert.Empty(answer.Payload);
+        Assert.Equal(DirConRc.Success, (await AskAsync(tcp, reader, DirConMsg.Read, 6, DirConPacket.Uuid(Uuids.FtmsFeature))).Rc);
+        tcp.Dispose();
+    }
+
+    [Fact]
+    public async Task AHandlerThatThrowsCostsOnlyItsRequestAnErrorAnswer()
+    {
+        var services = new[]
+        {
+            new VirtualService(Uuids.FtmsService,
+                new VirtualCharacteristic(Uuids.FtmsFeature, DirConProps.Read) { OnRead = () => throw new InvalidOperationException("read") },
+                new VirtualCharacteristic(Uuids.TrainingStatus, DirConProps.Read) { OnRead = () => [0x00, 0x01] },
+                new VirtualCharacteristic(Uuids.IndoorBikeData, DirConProps.Notify) { OnSubscribed = () => throw new InvalidOperationException("subscribe") },
+                new VirtualCharacteristic(Uuids.FtmsControlPoint, DirConProps.Write | DirConProps.Indicate) { OnWrite = _ => throw new InvalidOperationException("write") }),
+        };
+        await using var server = new DirConServer(services, 0, IPAddress.Loopback);
+        server.Start();
+        var (tcp, reader) = await ConnectAsync(server);
+
+        var read = await AskAsync(tcp, reader, DirConMsg.Read, 1, DirConPacket.Uuid(Uuids.FtmsFeature));
+        Assert.Equal((DirConMsg.Read, (byte)1, DirConRc.UnexpectedError), (read.Id, read.Seq, read.Rc));
+        var enable = await AskAsync(tcp, reader, DirConMsg.EnableNotifications, 2, DirConPacket.Concat(DirConPacket.Uuid(Uuids.IndoorBikeData), [1]));
+        Assert.Equal((DirConMsg.EnableNotifications, (byte)2, DirConRc.UnexpectedError), (enable.Id, enable.Seq, enable.Rc));
+        var write = await AskAsync(tcp, reader, DirConMsg.Write, 3, DirConPacket.Concat(DirConPacket.Uuid(Uuids.FtmsControlPoint), Ftms.RequestControl()));
+        Assert.Equal((DirConMsg.Write, (byte)3, DirConRc.UnexpectedError), (write.Id, write.Seq, write.Rc));
+
+        // the session is still up and answers the next request
+        var ok = await AskAsync(tcp, reader, DirConMsg.Read, 4, DirConPacket.Uuid(Uuids.TrainingStatus));
+        Assert.Equal(DirConRc.Success, ok.Rc);
+        Assert.Equal(new byte[] { 0x00, 0x01 }, ok.Payload[16..]);
+        Assert.Equal(1, server.ClientCount);
+        // a failed enable enabled nothing
+        server.Notify(Uuids.IndoorBikeData, [0x44, 0x00]);
+        var next = await AskAsync(tcp, reader, DirConMsg.Echo, 5, [5]);
+        Assert.Equal(DirConMsg.Echo, next.Id);
+        tcp.Dispose();
+    }
+
+    [Fact]
+    public async Task AClientSendingNoDirConIsClosed()
+    {
+        await using var server = new DirConServer(Simple(), 0, IPAddress.Loopback);
+        server.Start();
+        var (stays, reader) = await ConnectAsync(server);
+        var (http, httpReader) = await ConnectAsync(server);
+        Assert.True(SpinWait.SpinUntil(() => server.ClientCount == 2, 10_000));
+        await http.GetStream().WriteAsync("GET / HTTP/1.1\r\nHost: x\r\n\r\n"u8.ToArray());   // reads as a frame of 12064 bytes
+        await Assert.ThrowsAsync<IOException>(httpReader.NextAsync);
+        Assert.True(SpinWait.SpinUntil(() => server.ClientCount == 1, 10_000));
+        Assert.Equal(DirConRc.Success, (await AskAsync(stays, reader, DirConMsg.Echo, 1, [1])).Rc);
+        http.Dispose();
+        stays.Dispose();
+    }
+
     sealed class FrameReader(NetworkStream s)
     {
         readonly List<byte> _buf = new();
