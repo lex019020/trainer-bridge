@@ -23,12 +23,18 @@ public sealed class TrainerCadence
     static readonly TimeSpan NewGearFor = TimeSpan.FromSeconds(15);
     /// <summary>The D500 sometimes reports 0 rpm for a few seconds while the flywheel still turns fast: the last figure holds.</summary>
     static readonly TimeSpan HoldZero = TimeSpan.FromSeconds(4);
+    /// <summary>
+    /// ...but only this long after the last push: its power reading drops to 0 for a second or two as well (at the end of
+    /// an ERG interval, 64 → 0 → 38 W), while a rider who stops pedalling coasts with no power for longer and the cadence
+    /// is 0 (the trainer's own figure goes to 0 about a second after the last push).
+    /// </summary>
+    static readonly TimeSpan HoldUnpushed = TimeSpan.FromSeconds(2.5);
 
     double _k;
     bool _learnt;
     double _steadyRpm, _steadyKmh;
     DateTime? _steadySince;
-    DateTime _lastLearn, _lastGoodAt = DateTime.MinValue;
+    DateTime _lastLearn, _lastGoodAt = DateTime.MinValue, _lastPushAt = DateTime.MinValue;
     double _lastGood;
 
     /// <param name="gearRatio">The bike's gear on the trainer, wheel turns per crank turn (<see cref="BridgeConfig.TrainerGearRatio"/>).</param>
@@ -48,11 +54,12 @@ public sealed class TrainerCadence
     {
         double c = trainerRpm ?? 0, w = powerW ?? 0;
         Learn(c, speedKmh, w, now);
+        if (w >= PushW) _lastPushAt = now;
         double fromSpeed = speedKmh / _k;
         Replacing = _learnt && w >= PushW && speedKmh > 5 && (c <= 0 || Math.Abs(c - fromSpeed) > Math.Max(OffRpm, OffShare * fromSpeed));
         double result = Replacing ? fromSpeed
             : c > 0 ? c
-            : speedKmh > 15 && now - _lastGoodAt < HoldZero ? _lastGood
+            : speedKmh > 15 && now - _lastGoodAt < HoldZero && now - _lastPushAt < HoldUnpushed ? _lastGood
             : 0;
         if (Replacing || c > 0)
         {
