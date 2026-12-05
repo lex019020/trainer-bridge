@@ -5,11 +5,13 @@ namespace TrainerBridge.Tests;
 
 public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    static (MenuNavigator Nav, FakePointer Pointer, List<byte> Obc) Make(FakeScreen screen, string front = "MyWhoosh", Func<bool>? obcOn = null)
+    /// <summary>A navigator on a fake screen; its clock moves only when it waits (a press waiting for the last one is instant).</summary>
+    static (MenuNavigator Nav, FakePointer Pointer, List<byte> Obc) Make(FakeScreen screen, string front = "MyWhoosh", Func<bool>? obcOn = null,
+        FakeClock? clock = null, Action<(int X, int Y)>? onClick = null)
     {
-        var pointer = new FakePointer();
+        var pointer = new FakePointer(onClick);
         var obc = new List<byte>();
-        return (new MenuNavigator(screen, pointer, new FakeForeground(front), obc.Add, obcOn), pointer, obc);
+        return (new MenuNavigator(screen, pointer, new FakeForeground(front), obc.Add, obcOn, clock ?? new FakeClock()), pointer, obc);
     }
 
     [Fact]
@@ -62,13 +64,13 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         screen.Fill(0, 100, 1920, 850, 0xF3F4F6);
         screen.Fill(975, 335, 572, 300, 0xDDE3F9);                 // Speed Sensor, full size
         var (nav, _, _) = Make(screen);
-        var first = nav.Recognize()!.Targets.First(t => t.Name == "speed sensor").Area;
+        var first = nav.Observe()!.Targets.First(t => t.Name == "speed sensor").Area;
         screen.Fill(975, 335, 572, 300, 0xF3F4F6);
         screen.Fill(990, 348, 542, 274, 0xDDE3F9);                 // a little smaller: the same place
-        Assert.Equal(first, nav.Recognize()!.Targets.First(t => t.Name == "speed sensor").Area);
+        Assert.Equal(first, nav.Observe()!.Targets.First(t => t.Name == "speed sensor").Area);
         screen.Fill(990, 348, 542, 274, 0xF3F4F6);
         screen.Fill(1200, 335, 572, 300, 0xDDE3F9);                // moved for real (an unknown place): the new place
-        Assert.Equal(1204, nav.Recognize()!.Targets.First(t => t.Name == "device 1").Area.X);
+        Assert.Equal(1204, nav.Observe()!.Targets.First(t => t.Name == "device 1").Area.X);
     }
 
     [Fact]
@@ -169,17 +171,106 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         var (nav, _, _) = Make(screen);
         var shots = new List<string>();
         nav.Snapshot = shots.Add;
-        nav.Recognize();
+        nav.Observe();
         nav.Handle(MenuKey.Main);                        // Free Ride: worlds expected
         Assert.Contains("worlds", nav.Expecting);
-        var garage = new FakeScreen(MenuScreens.Garage);
-        Array.Copy(garage.Px, screen.Px, screen.Px.Length);
-        nav.Recognize();                                 // the garage instead
+        screen.Show(MenuScreens.Garage);
+        nav.Observe();                                   // the garage instead
         // the screenshot is taken on the thread pool: on a busy CI runner 2 s were not always enough (2026-12-04)
         Assert.True(SpinWait.SpinUntil(() => shots.Count > 0, 10_000), "no screenshot within 10 s");
         Assert.Equal(["unexpected"], shots);
         Assert.Null(nav.Expecting);
         Assert.Equal(["home", "garage"], nav.History.Select(v => v.Screen));
+    }
+
+    /// <summary>Only the looks that count (the watcher's, a press's) are remembered; Recognize is for the control port and tools.</summary>
+    [Fact]
+    public void RecognizeRemembersNothing()
+    {
+        var (nav, _, _) = Make(new FakeScreen(MenuScreens.Home));
+        Assert.Equal("home", nav.Recognize()?.Screen.Name);
+        Assert.Empty(nav.History);
+        Assert.Null(nav.Last);
+        nav.Observe();
+        Assert.Equal(["home"], nav.History.Select(v => v.Screen));
+        Assert.Equal("home", nav.Last?.Screen.Name);
+    }
+
+    /// <summary>
+    /// 2026-12-01 kind of wrong pairing: the auto setup pairs the second device of the list; the rider's "+" right
+    /// after it (the frame still on the first device, MyWhoosh still showing the list) waits until MyWhoosh has gone
+    /// back to the device screen and presses there, not the first device's Pair.
+    /// </summary>
+    [Fact]
+    public void APressRightAfterTheBridgesOwnWaitsUntilThatOneShows()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.AvailableDevices);
+        screen.Fill(1332, 300, 262, 70, 0x3B4252);      // two found devices: their Pair pills
+        screen.Fill(1332, 420, 262, 70, 0x3B4252);
+        // MyWhoosh pairs and goes back to the device screen 300 ms after the click on Pair 2
+        var (nav, pointer, _) = Make(screen, clock: clock, onClick: _ => clock.After(TimeSpan.FromMilliseconds(300), () => screen.Show(MenuScreens.Devices)));
+        var list = nav.Observe()!;
+        Assert.Equal(["Pair 1", "Pair 2"], list.Targets.Select(t => t.Name));
+        Assert.Equal("Pair 1", list.Current!.Name);
+        var pair1 = list.OnScreen(list.Targets[0]);
+        var pair2 = list.Targets[1];
+        var asked = clock.UtcNow;
+        using (nav.Busy("auto setup")) Assert.True(nav.ClickAt(pair2.Area, pair2.Name));
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal(2, pointer.Clicks.Count);
+        Assert.NotEqual((pair1.Cx, pair1.Cy), pointer.Clicks[1]);
+        Assert.True(clock.UtcNow - asked >= TimeSpan.FromMilliseconds(300), "the press did not wait for the device screen");
+        Assert.Equal(["available devices", "devices"], nav.History.Select(v => v.Screen));
+    }
+
+    /// <summary>A press that may stay on its screen (a scroll, a tab) holds the next one only a moment.</summary>
+    [Fact]
+    public void APressThatStaysOnItsScreenHoldsTheNextOneAMoment()
+    {
+        var clock = new FakeClock();
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Settings), clock: clock);
+        var start = clock.UtcNow;
+        nav.Handle(MenuKey.Activate);                    // the General tab: the settings stay
+        nav.Handle(MenuKey.Next);
+        Assert.InRange(clock.UtcNow - start, MenuTiming.PressSettle, MenuTiming.PressCap - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(2, pointer.Clicks.Count);           // (a tab is clicked twice)
+    }
+
+    /// <summary>A press that seems lost is pressed again as a press of its own: the next press looks at the screen anew.</summary>
+    [Fact]
+    public void ALostPressIsPressedAgainAndTheNextPressLooksAgain()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.Home);
+        var (nav, pointer, obc) = Make(screen, clock: clock);
+        int clicked = 0;
+        nav.Clicked += () => clicked++;
+        nav.Observe();
+        nav.Handle(MenuKey.Activate);                    // Free Ride; MyWhoosh drops the click
+        clock.Advance(TimeSpan.FromSeconds(3));
+        nav.Observe();                                   // still home: pressed again
+        Assert.Equal(2, pointer.Clicks.Count);
+        Assert.Equal(pointer.Clicks[0], pointer.Clicks[1]);
+        Assert.Equal(2, clicked);
+        screen.Show(MenuScreens.Worlds);                 // this time it went through
+        Assert.Contains("clicked back", nav.Handle(MenuKey.Back));
+        Assert.Equal((60, 60), pointer.Clicks[^1]);
+    }
+
+    /// <summary>The look a press takes finds the last press lost: that one is pressed again and shows before this one acts.</summary>
+    [Fact]
+    public void APressWhoseLookFindsTheLastOneLostWaitsForItToo()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.Home);
+        int clicks = 0;
+        var (nav, pointer, _) = Make(screen, clock: clock, onClick: _ => { if (++clicks == 2) screen.Show(MenuScreens.Worlds); });
+        nav.Observe();
+        nav.Handle(MenuKey.Activate);                    // Free Ride; MyWhoosh drops the click
+        clock.Advance(TimeSpan.FromSeconds(3));          // (no look of the watcher meanwhile)
+        Assert.Contains("clicked back", nav.Handle(MenuKey.Back)); // Free Ride again, then back on the worlds it opened
+        Assert.Equal(3, pointer.Clicks.Count);
     }
 
     [Fact]
@@ -216,7 +307,7 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
     public void ArrowButtonsMoveTheFrameToTheNearestItemThatWay()
     {
         var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Home));
-        Assert.Equal("Free Ride", nav.Recognize()!.Current!.Name);
+        Assert.Equal("Free Ride", nav.Observe()!.Current!.Name);
         Assert.Equal("Garage", nav.Last!.Neighbor(MenuKey.Right)?.Name); // MyBunch is left out
         Assert.Null(nav.Last!.Neighbor(MenuKey.Left));
         nav.Handle(MenuKey.Up);

@@ -190,66 +190,108 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
 
     public bool MyWhooshInFront => foreground.ProcessName.Contains("whoosh", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Recognises the screen now; null when it is none of <see cref="MenuScreens.All"/>.</summary>
+    /// <summary>
+    /// Recognises the screen now and remembers nothing (the control port, the auto setup, tools); null when it is none
+    /// of <see cref="MenuScreens.All"/>. <see cref="Observe"/> is the look that counts.
+    /// </summary>
     public MenuState? Recognize()
     {
         lock (_gate)
         {
             var r = new ProbeReader(screen);
-            MenuState? state = null;
-            MenuScreen? chosen = null;
-            // the riding view's HUD (the Menu button and the icons next to it) shows on no menu: whatever else seems to
-            // match then is the world behind the HUD (a milestone "seen" there drew frames over it). The ride itself goes
-            // on behind the pause menu and the other menus of a ride too; those hide the Menu button and are not affected
-            IReadOnlyList<MenuScreen> all = MenuScreens.Ride.Probes.All(p => r.Matches(p, MenuScreens.Tolerance)) ? [MenuScreens.Ride] : MenuScreens.All;
-            foreach (var m in all)
-            {
-                if (!m.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
-                chosen ??= m;
-                // the probes of two screens match: the one the last press should lead to wins
-                if (_expect is null) break;
-                if (_expect.Edge.To.Contains(m.Name)) { chosen = m; break; }
-            }
-            if (MyWhooshInFront) Track(chosen?.Name);
-            if (chosen is { } s)
-            {
-                if (s.MainShown is { } shown && s.Main is { } main && !r.Matches(shown, MenuScreens.Tolerance))
-                    s = s with { Main = null, Targets = [.. s.Targets.Where(t => t.Name != main.Name)] };
-                // MyWhoosh's own focus needs OpenBikeControl: while that is off, the screen's items are clicked instead
-                if (s.Obc is not null && s.WithoutObc is { } mouse && !ObcOn) s = s with { Obc = null, Dynamic = mouse };
-                // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
-                IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. Steady(s.Name, s.Dynamic(r)), .. s.Targets];
-                // a main button among the found items (the first profile card) is pressed where it was found
-                if (s.Main is { } fixedMain && targets.FirstOrDefault(t => t.Name == fixedMain.Name) is { } found && found != fixedMain)
-                    s = s with { Main = found };
-                if (_pending is not null && (_pendingScreen != s.Name || Now - _pendingUtc > MenuTiming.ConfirmWindow)) _pending = null;
-                int i = _index.GetValueOrDefault(s.Name);
-                if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
-                // the framed item is gone (Equip after putting the item on): the frame goes back to the item pressed
-                // before it on this screen (the card put on), else to the nearest one, not to whatever has its number
-                else if (Last is { Current: { } gone } was && was.Screen.Name == s.Name && targets.Count > 0
-                         && targets.All(t => t.Name != gone.Name))
-                {
-                    var g = gone.NavArea ?? gone.Area;
-                    var near = (_activated.TryGetValue(s.Name, out var pressed) ? targets.FirstOrDefault(t => t.Name == pressed) : null)
-                        ?? targets.Where(t => !t.IsScroll).MinBy(t => Math.Pow(t.Area.Cx - g.Cx, 2) + Math.Pow(t.Area.Cy - g.Cy, 2));
-                    if (near is not null)
-                    {
-                        i = targets.ToList().IndexOf(near);
-                        _index[s.Name] = i;
-                        _selected[s.Name] = near.Name;
-                    }
-                }
-                int at = targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1);
-                // choosing a profile: holding Y opens the framed one (the hints show it there too; see HandleTargets)
-                if (s.Name == MenuScreens.SelectProfile.Name && targets.Count > 0 && targets[at].Name.StartsWith("profile "))
-                    s = s with { Main = targets[at] };
-                state = new MenuState(s, targets, at, _pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
-            }
-            Last = state;
-            _lastUtc = Now;
-            return state;
+            return Build(r, Choose(r), keep: false);
         }
+    }
+
+    /// <summary>
+    /// The look that counts (the watcher's, a press's): recognises the screen, follows it in the history and the screen
+    /// graph (a press that seems lost is pressed again there) and keeps it as <see cref="Last"/>.
+    /// </summary>
+    public MenuState? Observe()
+    {
+        MenuState? state;
+        lock (_gate) state = ObserveLocked(out _);
+        RaiseClicked();
+        return state;
+    }
+
+    /// <param name="pressedAgain">The last press seemed lost and was pressed again: the screen is about to change.</param>
+    MenuState? ObserveLocked(out bool pressedAgain)
+    {
+        var r = new ProbeReader(screen);
+        var chosen = Choose(r);
+        // (before the state: a screen entered anew starts on its first item)
+        pressedAgain = MyWhooshInFront && Track(chosen?.Name);
+        var state = Build(r, chosen, keep: true);
+        Last = state;
+        // (pressed again: the screen is changing, this look is not fresh)
+        _lastUtc = pressedAgain ? DateTime.MinValue : Now;
+        _seen = (state?.Screen.Name, Now);
+        return state;
+    }
+
+    /// <summary>The screen whose probes all match; when two do, the one the last press should lead to.</summary>
+    MenuScreen? Choose(ProbeReader r)
+    {
+        MenuScreen? chosen = null;
+        // the riding view's HUD (the Menu button and the icons next to it) shows on no menu: whatever else seems to
+        // match then is the world behind the HUD (a milestone "seen" there drew frames over it). The ride itself goes
+        // on behind the pause menu and the other menus of a ride too; those hide the Menu button and are not affected
+        IReadOnlyList<MenuScreen> all = MenuScreens.Ride.Probes.All(p => r.Matches(p, MenuScreens.Tolerance)) ? [MenuScreens.Ride] : MenuScreens.All;
+        foreach (var m in all)
+        {
+            if (!m.Probes.All(p => r.Matches(p, MenuScreens.Tolerance))) continue;
+            chosen ??= m;
+            // the probes of two screens match: the one the last press should lead to wins
+            if (_expect is null) break;
+            if (_expect.Edge.To.Contains(m.Name)) { chosen = m; break; }
+        }
+        return chosen;
+    }
+
+    /// <summary>
+    /// The state of the chosen screen: its items now and the framed one. <paramref name="keep"/>: remembers what it
+    /// found (the items' steady places, the frame moved off a vanished item, a question that ran out).
+    /// </summary>
+    MenuState? Build(ProbeReader r, MenuScreen? chosen, bool keep)
+    {
+        if (chosen is not { } s) return null;
+        if (s.MainShown is { } shown && s.Main is { } main && !r.Matches(shown, MenuScreens.Tolerance))
+            s = s with { Main = null, Targets = [.. s.Targets.Where(t => t.Name != main.Name)] };
+        // MyWhoosh's own focus needs OpenBikeControl: while that is off, the screen's items are clicked instead
+        if (s.Obc is not null && s.WithoutObc is { } mouse && !ObcOn) s = s with { Obc = null, Dynamic = mouse };
+        // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
+        IReadOnlyList<MenuTarget> targets = s.Dynamic is null ? s.Targets : [.. Steady(s.Name, s.Dynamic(r), keep), .. s.Targets];
+        // a main button among the found items (the first profile card) is pressed where it was found
+        if (s.Main is { } fixedMain && targets.FirstOrDefault(t => t.Name == fixedMain.Name) is { } found && found != fixedMain)
+            s = s with { Main = found };
+        var pending = _pending is not null && (_pendingScreen != s.Name || Now - _pendingUtc > MenuTiming.ConfirmWindow) ? null : _pending;
+        if (keep) _pending = pending;
+        int i = _index.GetValueOrDefault(s.Name);
+        if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
+        // the framed item is gone (Equip after putting the item on): the frame goes back to the item pressed
+        // before it on this screen (the card put on), else to the nearest one, not to whatever has its number
+        else if (Last is { Current: { } gone } was && was.Screen.Name == s.Name && targets.Count > 0
+                 && targets.All(t => t.Name != gone.Name))
+        {
+            var g = gone.NavArea ?? gone.Area;
+            var near = (_activated.TryGetValue(s.Name, out var pressed) ? targets.FirstOrDefault(t => t.Name == pressed) : null)
+                ?? targets.Where(t => !t.IsScroll).MinBy(t => Math.Pow(t.Area.Cx - g.Cx, 2) + Math.Pow(t.Area.Cy - g.Cy, 2));
+            if (near is not null)
+            {
+                i = targets.ToList().IndexOf(near);
+                if (keep)
+                {
+                    _index[s.Name] = i;
+                    _selected[s.Name] = near.Name;
+                }
+            }
+        }
+        int at = targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1);
+        // choosing a profile: holding Y opens the framed one (the hints show it there too; see HandleTargets)
+        if (s.Name == MenuScreens.SelectProfile.Name && targets.Count > 0 && targets[at].Name.StartsWith("profile "))
+            s = s with { Main = targets[at] };
+        return new MenuState(s, targets, at, pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
     }
 
     /// <summary>The item last pressed with "+" on each screen (the frame goes back to it when the item it is on vanishes).</summary>
@@ -261,16 +303,17 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
 
     /// <summary>
     /// Found items keep their last place while they move only a little (MyWhoosh pulses some tiles: the hints would
-    /// move and flicker with them); a bigger move (scrolling, a new layout) takes the new place.
+    /// move and flicker with them); a bigger move (scrolling, a new layout) takes the new place (remembered if
+    /// <paramref name="keep"/>).
     /// </summary>
-    List<MenuTarget> Steady(string screen, IReadOnlyList<MenuTarget> found)
+    List<MenuTarget> Steady(string screen, IReadOnlyList<MenuTarget> found, bool keep)
     {
         var list = new List<MenuTarget>(found.Count);
         foreach (var t in found)
         {
             var key = (screen, t.Name);
             if (_steady.TryGetValue(key, out var was) && Near(was, t.Area)) { list.Add(t with { Area = was }); continue; }
-            _steady[key] = t.Area;
+            if (keep) _steady[key] = t.Area;
             list.Add(t);
         }
         return list;
@@ -307,41 +350,126 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     {
         string result;
         bool clicked;
-        lock (_gate)
+        for (;;)
         {
-            // moving the frame needs no new look at the screen when the last one is fresh: instant
-            bool move = key is MenuKey.Up or MenuKey.Down or MenuKey.Left or MenuKey.Right or MenuKey.Next or MenuKey.Prev;
-            // the last look is fresh (the watcher looks 4 times a second, and right after every click): no new capture
-            var s = Last is { Screen.IsMenu: true } && Now - _lastUtc < MenuTiming.Fresh
-                ? Last : Recognize();
-            if (s is null || !s.Screen.IsMenu) return "not in a menu";
-            if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
-            if (_busyWho is { } busy) return $"not done: the {busy} is pressing";
-            if (heldOn is not null && heldOn.Name != s.Screen.Name) return $"not done: held on {heldOn.Name}, now {s.Screen.Name}";
-            _clicks = 0;
-            _command = null;
-            _via = null;
-            result = s.Screen.Obc is { } obc ? HandleObc(s, obc, key) : HandleTargets(s, key);
-            if (_via is { } via) Expect(s.Screen.Name, via);
-            clicked = _clicks > 0;
-            // (a click first: an arrow may have pressed something too, a scroll strip or A confirming a question)
-            if (clicked)
+            RaiseClicked();
+            // the last press shows first (the auto setup's Pair: a "+" right after it pressed the list MyWhoosh was leaving)
+            AwaitSettled();
+            lock (_gate)
             {
-                // the screen is changing: the next press must look again
-                Last = Last is null ? null : Last with { Pending = _pending };
-                _lastUtc = DateTime.MinValue;
+                // moving the frame needs no new look at the screen when the last one is fresh: instant
+                bool move = key is MenuKey.Up or MenuKey.Down or MenuKey.Left or MenuKey.Right or MenuKey.Next or MenuKey.Prev;
+                // the last look is fresh (the watcher looks 4 times a second, and right after every click): no new capture
+                bool pressedAgain = false;
+                var s = Last is { Screen.IsMenu: true } && Now - _lastUtc < MenuTiming.Fresh
+                    ? Last : ObserveLocked(out pressedAgain);
+                // (that look pressed a lost press again: it shows first too)
+                if (pressedAgain) continue;
+                if (s is null || !s.Screen.IsMenu) return "not in a menu";
+                if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
+                if (_busyWho is { } busy) return $"not done: the {busy} is pressing";
+                if (heldOn is not null && heldOn.Name != s.Screen.Name) return $"not done: held on {heldOn.Name}, now {s.Screen.Name}";
+                _clicks = 0;
+                _command = null;
+                _via = null;
+                _at = null;
+                result = s.Screen.Obc is { } obc ? HandleObc(s, obc, key) : HandleTargets(s, key);
+                clicked = _clicks > 0;
+                // (a press first: an arrow may have pressed something too, a scroll strip or A confirming a question)
+                if (clicked)
+                {
+                    Pressed(s.Screen.Name, _via, _at);
+                    Last = Last is null ? null : Last with { Pending = _pending };
+                }
+                else
+                {
+                    // a bridge command (auto setup on the pause menu): where it should lead, though the bridge presses later
+                    if (_via is { } via) Expect(s.Screen.Name, via);
+                    if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
+                    {
+                        Last = s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending };
+                        _lastUtc = Now;
+                    }
+                    else ObserveLocked(out _);
+                }
             }
-            else if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
-            {
-                Last = s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending };
-                _lastUtc = Now;
-            }
-            else Recognize();
+            break;
         }
         Changed?.Invoke(Last);
-        if (clicked) Clicked?.Invoke();
+        RaiseClicked();
         if (_command is { } command) CommandRequested?.Invoke(command);
         return result;
+    }
+
+    // ---- one step for every press into MyWhoosh
+
+    /// <summary>A press on its way to the screen: the next press waits for it (<see cref="AwaitSettled"/>).</summary>
+    sealed record Settling(string? From, DateTime Utc, bool MustLeave);
+    Settling? _settling;
+    /// <summary>The last look that counts: the screen's name and when.</summary>
+    (string? Screen, DateTime Utc) _seen = (null, DateTime.MinValue);
+    /// <summary>Where the press now being handled clicked (screen pixels), null for a press that is not a click.</summary>
+    (int X, int Y)? _at;
+    int _clickedToRaise;
+
+    /// <summary>
+    /// Every press into MyWhoosh ends here (a Click button's, the auto setup's, the finisher's, the pause menu's, a
+    /// lost one pressed again): where it should lead is remembered, the last look is no longer fresh, the watcher is
+    /// told to look often (<see cref="Clicked"/>, raised once out of the lock) and the next press waits until this one
+    /// shows. Under the lock.
+    /// </summary>
+    /// <param name="via">What was pressed (an edge of the screen graph), null for MyWhoosh's focus moving.</param>
+    /// <param name="at">Where it clicked, to press there again when it seems lost; null for other presses.</param>
+    /// <param name="again">The same press again (it seemed lost): it is not pressed a third time.</param>
+    void Pressed(string? from, string? via, (int X, int Y)? at, bool again = false)
+    {
+        var edge = from is null || via is null ? null : Expect(from, via);
+        if (!again)
+        {
+            _lastPress = from is not null && at is { } p ? (from, p.X, p.Y) : null;
+            _retried = false;
+        }
+        _lastUtc = DateTime.MinValue;
+        // one that leads to another screen holds the next press until that shows; one that may stay, for a moment
+        _settling = via is null ? null
+            : new Settling(from, Now, edge is { } e && !e.To.Contains(from!) && !e.To.Contains(ScreenGraph.Closed));
+        _clickedToRaise = 1;
+    }
+
+    void RaiseClicked()
+    {
+        if (Interlocked.Exchange(ref _clickedToRaise, 0) == 1) Clicked?.Invoke();
+    }
+
+    /// <summary>
+    /// Waits (out of the lock) until the last press has shown: its screen left for another one when it leads away, or
+    /// <see cref="MenuTiming.PressSettle"/> for one that may stay (a scroll, a tab), never longer than
+    /// <see cref="MenuTiming.PressCap"/>.
+    /// </summary>
+    void AwaitSettled()
+    {
+        for (;;)
+        {
+            Settling? p;
+            lock (_gate) p = _settling;
+            if (p is null) return;
+            var waited = Now - p.Utc;
+            if (waited >= MenuTiming.PressCap || !MyWhooshInFront || (p.MustLeave ? LeftBy(p) : waited >= MenuTiming.PressSettle))
+            {
+                lock (_gate) if (ReferenceEquals(_settling, p)) _settling = null;
+                return;
+            }
+            _clock.Sleep(MenuTiming.BurstStep);
+        }
+    }
+
+    /// <summary>Another known screen shows than the one <paramref name="p"/> was pressed on (the watcher's look when recent, else a look now).</summary>
+    bool LeftBy(Settling p)
+    {
+        (string? Screen, DateTime Utc) seen;
+        lock (_gate) seen = _seen;
+        if (seen.Utc <= p.Utc || Now - seen.Utc >= MenuTiming.BurstStep) seen = (Observe()?.Screen.Name, Now);
+        return seen.Screen is { } name && name != p.From;
     }
 
     // ---- the screen graph: where the bridge is, where it was, what it expects after a press
@@ -381,16 +509,17 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         }
     }
 
-    /// <summary>A press of <paramref name="via"/> on <paramref name="from"/>: remember where it should lead.</summary>
-    void Expect(string? from, string via)
+    /// <summary>A press of <paramref name="via"/> on <paramref name="from"/>: remember where it should lead (its edge, or null).</summary>
+    ScreenEdge? Expect(string from, string via)
     {
-        if (from is null) return;
         var edge = ScreenGraph.Find(from, via);
-        if (edge is null) { Log.Info($"screen graph: no edge for {via} on {from}"); _expect = null; return; }
+        if (edge is null) { Log.Info($"screen graph: no edge for {via} on {from}"); _expect = null; return null; }
         _expect = edge.To.Contains(ScreenGraph.Closed) ? null : new Expectation(edge, from, via, Now);
+        return edge;
     }
 
-    void Track(string? name)
+    /// <summary>Follows the screen in the history and the graph; true when it pressed a lost press again.</summary>
+    bool Track(string? name)
     {
         var now = Now;
         string shown = name ?? "unknown";
@@ -421,6 +550,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 _retried = true;
                 pointer.Click(lp.X, lp.Y);
                 Log.Info($"screen graph: {e.Via} on {e.From} seems lost: pressed again");
+                Pressed(e.From, e.Via, (lp.X, lp.Y), again: true);
+                return true;
             }
             else if (now - e.Utc > (e.Edge.Slow ? MenuTiming.ExpectSlowWait : MenuTiming.ExpectWait))
             {
@@ -436,6 +567,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             _unknownShot = true;
             Unexpected($"a screen the bridge does not know after {before.Name}", "unknown");
         }
+        return false;
     }
 
     void Unexpected(string what, string tag)
@@ -680,14 +812,12 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     static readonly HashSet<string> NoRetry = ["devices", "devices (ride)", "available devices", "no device found", "yes / no",
         "settings", "settings: equipment", "select profile", "login"];
 
-    void Pressed(string screen, Area a) { _lastPress = (screen, a.Cx, a.Cy); _retried = false; }
-
     string Click(MenuState s, MenuTarget t)
     {
         var a = s.OnScreen(t);
         pointer.Click(a.Cx, a.Cy);
         if (t.Twice) { _clock.Sleep(MenuTiming.TabClickGap); pointer.Click(a.Cx, a.Cy); }
-        Pressed(s.Screen.Name, a);
+        _at = (a.Cx, a.Cy);
         _clicks++;
         _via = t.Name;
         if (t.Name == "close MyWhoosh") MyWhooshClosing?.Invoke();
@@ -703,19 +833,23 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         lock (_gate) return read(new ProbeReader(screen));
     }
 
-    /// <summary>Clicks the centre of an area (reference pixels) if MyWhoosh is in front.</summary>
+    /// <summary>The screen the bridge last saw (where a press of its own is pressed), or null.</summary>
+    string? Here => _history.Count > 0 ? _history[^1].Screen : null;
+
+    /// <summary>Clicks the centre of an area (reference pixels) if MyWhoosh is in front (after the last press has shown).</summary>
     public bool ClickAt(Area area, string what)
     {
+        AwaitSettled();
         lock (_gate)
         {
             if (!MyWhooshInFront) return false;
             var r = new ProbeReader(screen);
             var a = area.Scale(r.ScaleX, r.ScaleY);
             pointer.Click(a.Cx, a.Cy);
-            if (_history.Count > 0) Pressed(_history[^1].Screen, a);
             Log.Info($"menu: clicked {what} at {a.Cx},{a.Cy}");
-            Expect(_history.Count > 0 ? _history[^1].Screen : null, what);
+            Pressed(Here, what, (a.Cx, a.Cy));
         }
+        RaiseClicked();
         return true;
     }
 
@@ -726,26 +860,30 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     public bool PressItem(MenuTarget t)
     {
         if (t.Obc is not { } obc) return ClickAt(t.Area, t.Name);
+        AwaitSettled();
         lock (_gate)
         {
             if (!MyWhooshInFront) return false;
             Log.Info($"menu: {t.Name}: {Tap(obc)}");
-            Expect(_history.Count > 0 ? _history[^1].Screen : null, t.Name);
+            Pressed(Here, t.Name, null);
         }
+        RaiseClicked();
         return true;
     }
 
     /// <summary>In a ride: clicks MyWhoosh's Menu button (opens the pause menu). False when not riding.</summary>
     public bool OpenRideMenu()
     {
+        AwaitSettled();
         lock (_gate)
         {
             var s = Recognize();
             if (s?.Screen != MenuScreens.Ride || s.Screen.Main is not { } menu || !MyWhooshInFront) return false;
             Click(s, menu);
-            Expect(s.Screen.Name, menu.Name);
+            Pressed(s.Screen.Name, menu.Name, _at);
         }
         Changed?.Invoke(Last);
+        RaiseClicked();
         return true;
     }
 
@@ -838,7 +976,7 @@ public sealed class ScreenWatcher
             Publish(ScreenState.Empty with { Utc = DateTime.UtcNow });
             return State;
         }
-        var menu = _menus.Recognize();
+        var menu = _menus.Observe();
         // junction tiles only show while riding, never in a menu
         IReadOnlyList<JunctionTile> tiles = menu is { Screen.IsMenu: true } ? [] : _junctions.Find();
         Publish(new ScreenState(menu, tiles, true, DateTime.UtcNow));

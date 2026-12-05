@@ -47,6 +47,14 @@ public static class MenuTiming
     public static readonly TimeSpan ExpectWait = TimeSpan.FromSeconds(6), ExpectSlowWait = TimeSpan.FromSeconds(45),
         LostPress = TimeSpan.FromSeconds(2.5);
 
+    /// <summary>
+    /// A press waits for the last one to show: until its screen has left for another one when it leads away, or
+    /// <see cref="PressSettle"/> when it may stay (a scroll, a tab, a slider); never longer than <see cref="PressCap"/>
+    /// (MyWhoosh drops a click now and then), which is less than <see cref="LostPress"/>: a lost press is pressed again
+    /// only after the next one could go on. Looked at every <see cref="BurstStep"/>.
+    /// </summary>
+    public static readonly TimeSpan PressSettle = TimeSpan.FromMilliseconds(400), PressCap = TimeSpan.FromSeconds(2);
+
     /// <summary>How many screens the history keeps.</summary>
     public const int HistoryLength = 30;
 
