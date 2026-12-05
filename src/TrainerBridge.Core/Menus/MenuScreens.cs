@@ -154,29 +154,35 @@ public static class MenuScreens
     /// A workout's result, over the ride when the workout ends: the workout's name, distance, power, TSS, three tabs and a
     /// close cross. Probes away from the name and the active tab: the sheet icon, the cross, white between the rows.
     /// </summary>
+    static readonly MenuTarget WorkoutSummaryClose = T("close", 1802, 112, 76, 76);
+
     public static readonly MenuScreen WorkoutSummary = new(ScreenName.WorkoutSummary,
         [P(72, 150, 0x414954), P(50, 150, 0xCED5D8), P(1840, 150, 0x494D58), P(960, 300, 0xFFFFFF)],
         [Tab("Power Distribution", 120, 325, 560, 60), Tab("HR & Power Zones", 680, 325, 560, 60), Tab("Intervals", 1240, 325, 560, 60),
-         T("close", 1802, 112, 76, 76)],
-        Back: T("close", 1802, 112, 76, 76),
-        Main: T("close", 1802, 112, 76, 76),
+         WorkoutSummaryClose],
+        Back: WorkoutSummaryClose,
+        Main: WorkoutSummaryClose,
         // hold B, then A: end the ride, upload it and go to the home screen
-        HoldB: new("save and exit", new Area(1802, 112, 76, 76), Command: SaveAndExit, ConfirmWith: MenuKey.Right),
+        HoldB: WorkoutSummaryClose with { Name = "save and exit", Command = SaveAndExit, ConfirmWith = MenuKey.Right },
         Legend: new(960, 1035));           // under the sheet, over the blurred ride
+
+    static readonly MenuTarget SummaryUpload = T("Upload", 1296, 879, 423, 78);
 
     public static readonly MenuScreen Summary = new(ScreenName.RideSummary,
         [P(1400, 918, 0x5E5D49), P(960, 918, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
-        [T("Upload", 1296, 879, 423, 78), T("Discard", 850, 879, 424, 78)],
-        Main: T("Upload", 1296, 879, 423, 78),
-        HoldB: new("save and exit", new Area(1296, 879, 423, 78), Command: SaveAndExit),
+        [SummaryUpload, T("Discard", 850, 879, 424, 78)],
+        Main: SummaryUpload,
+        HoldB: SummaryUpload with { Name = "save and exit", Command = SaveAndExit },
         Legend: new(420, 918));            // left of Discard / Upload
 
     /// <summary>The ride summary with a secondary power source paired: a line about it under the buttons, which sit 48 px higher.</summary>
+    static readonly MenuTarget SummarySecondaryUpload = T("Upload", 1296, 831, 423, 78);
+
     public static readonly MenuScreen SummarySecondary = new(ScreenName.RideSummarySecondary,
         [P(1600, 845, 0xE9BC07), P(960, 870, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
-        [T("Upload", 1296, 831, 423, 78), T("Discard", 850, 831, 424, 78)],
-        Main: T("Upload", 1296, 831, 423, 78),
-        HoldB: new("save and exit", new Area(1296, 831, 423, 78), Command: SaveAndExit),
+        [SummarySecondaryUpload, T("Discard", 850, 831, 424, 78)],
+        Main: SummarySecondaryUpload,
+        HoldB: SummarySecondaryUpload with { Name = "save and exit", Command = SaveAndExit },
         Legend: new(420, 870));
 
     /// <summary>
@@ -217,11 +223,13 @@ public static class MenuScreens
     /// of the title, Upload's yellow, the close cross and the dimmed home above and below the sheet. The cross is left out
     /// (what it does to an unsaved ride is not known).
     /// </summary>
+    static readonly MenuTarget UnsavedRideUpload = T("Upload", 1355, 845, 395, 73);
+
     public static readonly MenuScreen UnsavedRide = new(ScreenName.UnsavedRide,
         [P(66, 200, 0xDE6B28), P(1590, 860, 0xF7C808), P(1842, 202, 0x444D5F), P(1500, 120, 0xC9C9C9), P(1500, 1000, 0xC5C5C5)],
-        [T("Upload", 1355, 845, 395, 73), T("Discard", 942, 845, 393, 73)],
-        Main: T("Upload", 1355, 845, 395, 73),
-        HoldB: new("save and exit", new Area(1355, 845, 395, 73), Command: SaveAndExit),
+        [UnsavedRideUpload, T("Discard", 942, 845, 393, 73)],
+        Main: UnsavedRideUpload,
+        HoldB: UnsavedRideUpload with { Name = "save and exit", Command = SaveAndExit },
         Legend: new(480, 882));            // left of Discard / Upload, over "Rewards claimed"
 
     /// <summary>
@@ -246,20 +254,24 @@ public static class MenuScreens
     /// </summary>
     // the title is white where the ride's white stats bar is: the dark (dimmed) background either side of the title
     // tells them apart (in the ride those two points are on the bar)
+    static readonly MenuTarget MilestoneClaim = T("Claim Rewards", 843, 948, 234, 52);
+
     public static readonly MenuScreen Milestone = new(ScreenName.Milestone,
         [P(820, 103, 0xFEFEFE), P(960, 103, 0xE9E8E8), P(720, 112, 0x353638), P(1200, 112, 0x353638), P(900, 974, 0x78797B),
          P(30, 500, 0x353638)],
-        [T("Claim Rewards", 843, 948, 234, 52)],
-        Back: T("Claim Rewards", 843, 948, 234, 52),
-        Main: T("Claim Rewards", 843, 948, 234, 52),
+        [MilestoneClaim],
+        Back: MilestoneClaim,
+        Main: MilestoneClaim,
         Legend: new(960, 1045));           // under the button
+
+    static readonly MenuTarget StreakIntroClose = T("close", 1700, 232, 60, 60);
 
     /// <summary>The streak rules after the first streak milestone: a purple card, two pages (‹ ›) and a cross.</summary>
     public static readonly MenuScreen StreakIntro = new(ScreenName.StreakIntro,
         [P(960, 280, 0xF0E8F3), P(1730, 262, 0xF3EDF4), P(1500, 200, 0x702BC4), P(150, 250, 0x330490)],
-        [T("‹ page", 930, 780, 145, 78), T("page ›", 1625, 780, 145, 78), T("close", 1700, 232, 60, 60)],
-        Back: T("close", 1700, 232, 60, 60),
-        Main: T("close", 1700, 232, 60, 60),
+        [T("‹ page", 930, 780, 145, 78), T("page ›", 1625, 780, 145, 78), StreakIntroClose],
+        Back: StreakIntroClose,
+        Main: StreakIntroClose,
         Legend: new(1350, 960));           // under the card
 
     /// <summary>
@@ -273,32 +285,38 @@ public static class MenuScreens
         Main: BackArrow,
         Legend: new(1250, 870));           // between the milestone cards and Streak Repair
 
+    static readonly MenuTarget RideRewardClose = T("close", 760, 980, 400, 60);   // "Tap anywhere to close"
+
     public static readonly MenuScreen RideReward = new(ScreenName.RideReward,
         [P(1200, 357, 0x4863D8), P(720, 350, 0x4863D8), P(400, 600, 0xFFFFFF), P(1500, 760, 0xF3F4F6)],
-        [T("close", 760, 980, 400, 60)],   // "Tap anywhere to close"
-        Back: T("close", 760, 980, 400, 60),
-        Main: T("close", 760, 980, 400, 60),
+        [RideRewardClose],
+        Back: RideRewardClose,
+        Main: RideRewardClose,
         Legend: new(960, 700));            // the empty part of the panel, above "Claimed rewards"
 
     // the yellow Resume Ride, the white End Ride, the dark header and the blue "Current" row of the stats table, right
     // of the Calories column where no value reaches (the first probes also matched the turning 3D rider in the garage;
     // one on the distance value failed once the ride had covered some distance)
+    static readonly MenuTarget PausedResume = T("Resume Ride", 1395, 850, 423, 80);
+
     public static readonly MenuScreen Paused = new(ScreenName.Paused,
         [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(1100, 700, 0x3C5CD7)],
-        [T("Resume Ride", 1395, 850, 423, 80), PausedEndRide, PausedDevices, PausedSettings],
-        Back: T("Resume Ride", 1395, 850, 423, 80),
-        Main: T("Resume Ride", 1395, 850, 423, 80),
+        [PausedResume, PausedEndRide, PausedDevices, PausedSettings],
+        Back: PausedResume,
+        Main: PausedResume,
         // hold A: open the device screen, connect what is unconnected (OpenBikeControl first) and come back here
         HoldA: PausedDevices with { Name = "auto setup", Command = AutoSetup },
         // hold B, then A: End Ride, Upload and on to the home screen
-        HoldB: new("save and exit", new Area(920, 850, 424, 80), Command: SaveAndExit, ConfirmWith: MenuKey.Right),
+        HoldB: PausedEndRide with { Name = "save and exit", Command = SaveAndExit, ConfirmWith = MenuKey.Right },
         Legend: new(960, 1019));           // under End Ride / Resume Ride, at the bottom edge of the panel
+
+    static readonly MenuTarget CalendarDayLoad = T("Load", 1580, 447, 289, 63);
 
     public static readonly MenuScreen CalendarPanel = new(ScreenName.CalendarDay,
         [P(30, 30, 0x3B4254), P(1700, 900, 0xD1E8F0), P(1371, 59, 0xA7ACB1), P(1805, 59, 0xA4A7AB)],
-        [T("next day", 1778, 32, 55, 55), T("previous day", 1344, 32, 56, 55), T("Load", 1580, 447, 289, 63) with { Confirm = true }],
+        [T("next day", 1778, 32, 55, 55), T("previous day", 1344, 32, 56, 55), CalendarDayLoad with { Confirm = true }],
         Back: BackArrow,
-        Main: T("Load", 1580, 447, 289, 63),
+        Main: CalendarDayLoad,
         Legend: new(620, 1018),            // over the bottom week of the calendar beside the panel
         MainShown: P(1700, 460, 0xDB6B2F)); // orange Load: not on an empty day (dashed "+") nor a past one (faded)
 
@@ -310,14 +328,16 @@ public static class MenuScreens
         Dynamic: CalendarCards,
         Legend: new(890, 1018));           // over the week cut by the bottom edge
 
+    static readonly MenuTarget WorkoutLoad = T("Load", 1485, 975, 399, 80);
+
     public static readonly MenuScreen WorkoutDetail = new(ScreenName.Workout,
         // the "ERG" label, not the interval list (a short list left the old spot on the blue background)
         [P(30, 30, 0x3B4254), P(1600, 1015, 0x45504A), P(760, 1015, 0xC8CDD1), P(1142, 920, 0x576075)],
         // the frame starts on ERG; Load (it starts the workout) asks for a second press, hold Y loads at once
         [T("ERG", 1192, 891, 110, 59), T("FTP +", 1002, 891, 59, 59), T("FTP -", 802, 891, 59, 59),
-         T("Load", 1485, 975, 399, 80) with { Confirm = true }],
+         WorkoutLoad with { Confirm = true }],
         Back: BackArrow,
-        Main: T("Load", 1485, 975, 399, 80),
+        Main: WorkoutLoad,
         Legend: new(1250, 60));            // above the title (Load and FTP / ERG are at the bottom)
 
     /// <summary>
@@ -349,11 +369,13 @@ public static class MenuScreens
         Back: BackArrow,
         Legend: new(960, 985));            // under the cards
 
+    static readonly MenuTarget WorkoutsAll = T("ALL Workouts", 968, 593, 412, 377);
+
     public static readonly MenuScreen Workouts = new(ScreenName.Workouts,
         [P(30, 30, 0x3B4254), P(300, 400, 0xFEC91A), P(745, 600, 0xFCFCFB), P(1605, 600, 0x535854)],
-        [T("ALL Workouts", 968, 593, 412, 377), T("Categories", 108, 593, 413, 377), T("Favorite Workouts", 108, 198, 413, 378)],
+        [WorkoutsAll, T("Categories", 108, 593, 413, 377), T("Favorite Workouts", 108, 198, 413, 378)],
         Back: BackArrow,
-        Main: T("ALL Workouts", 968, 593, 412, 377),
+        Main: WorkoutsAll,
         Legend: new(930, 62));             // the free strip above the cards
 
     public static readonly MenuScreen Routes = new(ScreenName.Routes,
@@ -409,11 +431,15 @@ public static class MenuScreens
         NoRetry: true,
         Legend: new(960, 1005));           // the bottom edge (the list grows down from the top)
 
+    /// <summary>The tabs over the event list (with events or without).</summary>
+    static readonly MenuTarget[] EventTabs =
+        [Tab("Upcoming", 460, 37, 248, 65), Tab("Live", 710, 37, 250, 65), Tab("Group Workout", 962, 37, 247, 65), Tab("My Events", 1211, 37, 247, 65)];
+
     /// <summary>Events: tabs, the featured carousel, and the list of events (found on the screen, scrolls with the wheel).</summary>
     public static readonly MenuScreen Events = new(ScreenName.Events,
         [P(30, 30, 0x3B4254), P(90, 1003, 0x80878E), P(532, 1003, 0x989FA5), P(1440, 95, 0xFDFDFB)],
         [
-            Tab("Upcoming", 460, 37, 248, 65), Tab("Live", 710, 37, 250, 65), Tab("Group Workout", 962, 37, 247, 65), Tab("My Events", 1211, 37, 247, 65),
+            .. EventTabs,
             T("featured <", 60, 975, 60, 60), T("featured >", 501, 975, 60, 60),
             new("scroll down", new Area(624, 1012, 1212, 36), Wheel: -6, WheelAt: new Area(624, 600, 1212, 80)),
             new("scroll up", new Area(624, 236, 1212, 16), Wheel: +6, WheelAt: new Area(624, 600, 1212, 80)),
@@ -430,16 +456,18 @@ public static class MenuScreens
     public static readonly MenuScreen EventsEmpty = new(ScreenName.EventsEmpty,
         [P(30, 30, 0x3B4254), P(415, 652, 0x36425C), P(470, 652, 0x36425C), P(442, 652, 0xFEFEFD), P(1440, 95, 0xFDFDFB),
          P(1000, 560, 0xF3F4F8), P(1700, 400, 0xF3F4F8)],
-        [Tab("Upcoming", 460, 37, 248, 65), Tab("Live", 710, 37, 250, 65), Tab("Group Workout", 962, 37, 247, 65), Tab("My Events", 1211, 37, 247, 65)],
+        EventTabs,
         Back: BackArrow,
         Legend: new(960, 860));           // under the message, on the empty sheet
+
+    static readonly MenuTarget EventParticipate = T("Participate", 1545, 970, 318, 80);
 
     /// <summary>An event: Participate (the main button) or Watch.</summary>
     public static readonly MenuScreen EventDetail = new(ScreenName.Event,
         [P(30, 30, 0x3B4254), P(1703, 1000, 0x374350), P(1368, 1000, 0xFFFFFF), P(650, 150, 0x3A5AD5)],
-        [T("Participate", 1545, 970, 318, 80) with { Confirm = true }],   // it joins the event: a second press
+        [EventParticipate with { Confirm = true }],   // it joins the event: a second press
         Back: BackArrow,
-        Main: T("Participate", 1545, 970, 318, 80),
+        Main: EventParticipate,
         Legend: new(1920, 640, Column: true)); // the right edge of the map, under the compass
 
     /// <summary>
@@ -447,16 +475,18 @@ public static class MenuScreens
     /// it on at once), the parts of the tab along the bottom (they differ per tab), Unlock (buys the item for coins:
     /// a second press is needed) and Done. The probes do not depend on the tab.
     /// </summary>
+    static readonly MenuTarget GarageDone = T("Done", 1567, 970, 320, 80);
+
     public static readonly MenuScreen Garage = new(ScreenName.Garage,
         [P(30, 30, 0x3B4254), P(1600, 1010, 0x3B4254), P(1657, 70, 0xEEC804), P(1356, 70, 0xB8D90A)],
         [
             Tab("Bike", 640, 37, 197, 68), Tab("Avatar", 838, 37, 200, 68), Tab("Apparel", 1040, 37, 200, 68),
-            T("Done", 1567, 970, 320, 80),
+            GarageDone,
             new("scroll down", new Area(37, 922, 528, 16), Wheel: -8, WheelAt: new Area(37, 560, 528, 80)),
             new("scroll up", new Area(37, 226, 528, 12), Wheel: +8, WheelAt: new Area(37, 560, 528, 80)),
         ],
         Back: BackArrow,
-        Main: T("Done", 1567, 970, 320, 80),
+        Main: GarageDone,
         Dynamic: GarageDynamic,
         Legend: new(1920, 520, Column: true)); // the right side shows only the 3D rider
 
@@ -465,18 +495,22 @@ public static class MenuScreens
     /// item on a coloured panel and Okay (it also closes by itself after about 3 s). Probes on Okay either side of its
     /// word, the white card and the dimmed garage; not on the panel (its colours may follow the item).
     /// </summary>
+    static readonly MenuTarget ItemClaimedOkay = T("Okay", 1344, 614, 328, 78);
+
     public static readonly MenuScreen ItemClaimed = new(ScreenName.ItemClaimed,
         [P(1380, 653, 0x394251), P(1600, 653, 0x394251), P(800, 650, 0xFFFFFF), P(1300, 560, 0xFFFFFF), P(100, 150, 0xB9B9B9)],
-        [T("Okay", 1344, 614, 328, 78)],
-        Back: T("Okay", 1344, 614, 328, 78),
-        Main: T("Okay", 1344, 614, 328, 78),
+        [ItemClaimedOkay],
+        Back: ItemClaimedOkay,
+        Main: ItemClaimedOkay,
         Legend: new(960, 800));           // under the card
+
+    static readonly MenuTarget NoDeviceFoundSkip = T("Skip", 1248, 940, 279, 80);
 
     /// <summary>MyWhoosh's search found nothing: Skip (back to the devices) or Re-Scan.</summary>
     public static readonly MenuScreen NoDeviceFound = new(ScreenName.NoDeviceFound,
         [P(1620, 960, 0x394351), P(1840, 980, 0x3B4254), P(1275, 365, 0xA4D8EC), P(1566, 688, 0x2AAADF)],
-        [T("Skip", 1248, 940, 279, 80), T("Re-Scan", 1582, 940, 278, 80)],
-        Back: T("Skip", 1248, 940, 279, 80),
+        [NoDeviceFoundSkip, T("Re-Scan", 1582, 940, 278, 80)],
+        Back: NoDeviceFoundSkip,
         NoRetry: true,
         Legend: new(800, 980));            // left of Skip / Re-Scan
 
@@ -498,15 +532,20 @@ public static class MenuScreens
     /// clicked, so the keyboard types into them; Login is the main button. Nothing on it is pressed twice by itself.
     /// The probes avoid the Login button (it turns blue once the fields are filled) and the fields' text.
     /// </summary>
+    static readonly MenuTarget LoginButton = T("Login", 201, 558, 700, 80);
+
     public static readonly MenuScreen Login = new(ScreenName.Login,
         [P(30, 30, 0x1D2530), P(100, 400, 0xF6F6F6), P(880, 806, 0x3C5CD7), P(1000, 150, 0xF6F6F6), P(880, 248, 0xFFFFFF)],
         [T("Email", 200, 214, 700, 70), T("Password", 200, 306, 610, 70), T("show password", 810, 306, 90, 70),
-         T("Remember Me", 196, 495, 220, 40), T("Forgot password?", 690, 497, 215, 36), T("Login", 201, 558, 700, 80),
+         T("Remember Me", 196, 495, 220, 40), T("Forgot password?", 690, 497, 215, 36), LoginButton,
          T("Create an account", 201, 766, 700, 80)],
         Back: BackArrow,
-        Main: T("Login", 201, 558, 700, 80),
+        Main: LoginButton,
         NoRetry: true,
         Legend: new(550, 950));            // under Create an account
+
+    /// <summary>Holding A on a device screen: the auto setup (the area only places the hint, over the tiles).</summary>
+    static readonly MenuTarget DevicesAutoSetup = new("auto setup", new Area(210, 243, 1506, 564), Command: AutoSetup);
 
     /// <summary>
     /// Device Connection. The tiles depend on what is connected (with a power source: trainer, secondary power, heart
@@ -519,7 +558,7 @@ public static class MenuScreens
         Back: DevicesNext,
         Main: DevicesNext,
         // hold A: connect what is still unconnected (OpenBikeControl, the blue tiles), see AutoConnect
-        HoldA: new MenuTarget("auto setup", new Area(210, 243, 1506, 564), Command: AutoSetup),
+        HoldA: DevicesAutoSetup,
         Dynamic: r => [.. FindDeviceTiles(r).Select(t => t.ToTarget())],
         NoRetry: true,
         Legend: new(920, 1010));           // the bottom edge, between the sport icons and Ride / Skip
@@ -534,7 +573,7 @@ public static class MenuScreens
         [DevicesNext],
         Back: DevicesNext,
         Main: DevicesNext,
-        HoldA: new MenuTarget("auto setup", new Area(210, 243, 1506, 564), Command: AutoSetup),
+        HoldA: DevicesAutoSetup,
         Dynamic: r => [.. FindDeviceTiles(r).Select(t => t.ToTarget())],
         NoRetry: true,
         Legend: new(760, 1010));
@@ -556,21 +595,27 @@ public static class MenuScreens
     /// <summary>Is this the device screen opened from the pause menu (either header)?</summary>
     public static bool IsDevicesInRide(MenuScreen? s) => s == DevicesInRide || s == DevicesInRideCleanUp;
 
+    /// <summary>The OpenBikeControl icon in the header of the device screen at the start.</summary>
+    static readonly MenuTarget ObcIconDevices = T("OpenBikeControl icon", 1556, 55, 50, 50);
+    /// <summary>The same icon in the header of the device screen of a ride, and of its header with the clean-up icon.</summary>
+    static readonly MenuTarget ObcIconInRide = ObcIconDevices with { Area = new Area(1766, 55, 50, 50) },
+        ObcIconInRideCleanUp = ObcIconDevices with { Area = new Area(1656, 55, 50, 50) };
+
     /// <summary>The OpenBikeControl icon of a device screen (its place depends on the header).</summary>
-    public static MenuTarget ObcIcon(MenuScreen s) => new("OpenBikeControl icon",
-        s == DevicesInRide ? new Area(1766, 55, 50, 50)
-        : s == DevicesInRideCleanUp ? new Area(1656, 55, 50, 50)
-        : new Area(1556, 55, 50, 50));
+    public static MenuTarget ObcIcon(MenuScreen s) =>
+        s == DevicesInRide ? ObcIconInRide : s == DevicesInRideCleanUp ? ObcIconInRideCleanUp : ObcIconDevices;
+
+    static readonly MenuTarget HomeFreeRide = T("Free Ride", 75, 615, 294, 309), HomeWorkout = T("Workout", 705, 285, 293, 309),
+        HomeCalendar = T("calendar", 1197, 189, 71, 71), HomeSettings = T("settings", 1785, 35, 69, 69);
 
     public static readonly MenuScreen Home = new(ScreenName.Home,
         [P(1231, 223, 0x7A6210), P(750, 640, 0xFACF35), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)],
         // only what the bridge can work with (Live Coach, MyBunch, Training Plans, Arcade are left out)
-        [T("Free Ride", 75, 615, 294, 309), T("Workout", 705, 285, 293, 309), T("calendar", 1197, 189, 71, 71),
-         T("devices", 1520, 37, 133, 65), T("settings", 1785, 35, 69, 69), T("Events", 75, 285, 609, 309),
+        [HomeFreeRide, HomeWorkout, HomeCalendar, T("devices", 1520, 37, 133, 65), HomeSettings, T("Events", 75, 285, 609, 309),
          T("Garage", 1021, 615, 293, 309)],
-        Main: T("Free Ride", 75, 615, 294, 309),
+        Main: HomeFreeRide,
         // quick ways out of the home screen: hold Z calendar, A workouts, B settings (Y: Free Ride)
-        HoldZ: T("calendar", 1197, 189, 71, 71), HoldA: T("Workout", 705, 285, 293, 309), HoldB: T("settings", 1785, 35, 69, 69),
+        HoldZ: HomeCalendar, HoldA: HomeWorkout, HoldB: HomeSettings,
         Legend: new(960, 1018));           // the bottom edge, over Missions (the legend is long here: four held buttons)
 
     /// <summary>The riding view: not a menu; long Y opens the pause menu with its Menu button.</summary>
@@ -826,10 +871,11 @@ public static class MenuScreens
         int red = (button >> 16) & 0xFF, green = (button >> 8) & 0xFF, blue = button & 0xFF;
         // (for the arrows the button is the whole description: from the top cards A went to the Bike tab instead)
         var description = new Area(600, 165, 470, 760);
+        var place = new Area(624, 820, 417, 76);   // one button, Unlock or Equip
         if (blue > 190 && red < 90)
-            list.Add(new MenuTarget("Unlock", new Area(624, 820, 417, 76), Confirm: true, NavArea: description));
+            list.Add(new MenuTarget("Unlock", place, Confirm: true, NavArea: description));
         else if (red > 200 && green > 160 && blue < 110)
-            list.Add(new MenuTarget("Equip", new Area(624, 820, 417, 76), NavArea: description));
+            list.Add(new MenuTarget("Equip", place, NavArea: description));
         return list;
     }
 
