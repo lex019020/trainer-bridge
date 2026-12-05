@@ -61,6 +61,19 @@ public class TrainerCadenceTests
     }
 
     [Fact]
+    public void StoppingThePedalsIsZeroWithinSeconds()
+    {
+        var tc = Learnt(out var start);
+        // the ride log of 2026-11-25: the rider stops pushing at 28.9 km/h and coasts; the flywheel slows down
+        (int s, double kmh, double rpm, int w)[] rows =
+        [
+            (0, 28.9, 95, 180), (1, 25.3, 95, 0), (2, 24.4, 0, 0), (3, 23.3, 0, 0), (4, 22.8, 0, 0), (5, 21.8, 0, 0),
+        ];
+        var sent = rows.Select(r => tc.Next(r.rpm, r.kmh, r.w, start.AddSeconds(r.s))).ToArray();
+        Assert.Equal(new double[] { 95, 95, 95, 0, 0, 0 }, sent);           // not 95 until 5 s after the trainer's last figure
+    }
+
+    [Fact]
     public void ANewGearOnTheBikeIsBelievedAfterAWhile()
     {
         var tc = Learnt(out var now);
