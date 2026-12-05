@@ -270,8 +270,9 @@ public sealed class SetupForm : Form
             switch (e.Link?.LinkData)
             {
                 case "folder": OpenBridgeFolder(); break;
-                case "zwift-install": InstallZwift(); break;
-                case "zwift-download": OpenUrl(ZwiftInstall.DownloadUrl); break;
+                // (back in the window Zwift is looked for again)
+                case "zwift-install": _zwiftStale = true; InstallZwift(); break;
+                case "zwift-download": _zwiftStale = true; OpenUrl(ZwiftInstall.DownloadUrl); break;
                 case "zwift-choose": ChooseZwift(); break;
                 default: CopyContact(); break;
             }
@@ -740,15 +741,29 @@ public sealed class SetupForm : Form
     const string ZwiftInstallLink = "Install Zwift", ZwiftDownloadLink = "zwift.com", ZwiftChooseLink = "Choose ZwiftLauncher.exe",
         ZwiftOtherLink = "Choose another";
 
+    /// <summary>The Zwift launcher as last looked for, and whether winget is there to install it.</summary>
+    string? _zwiftFound;
+    bool _wingetThere, _zwiftStale = true;
+    DateTime _zwiftLookedUtc;
+    static readonly TimeSpan ZwiftLookAgain = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Whether the Zwift app is there: where it was found (another can be chosen), or how to get it: winget installs it
     /// (when Windows has winget), zwift.com/download, or the launcher chosen by hand when it is in a folder of its own.
     /// </summary>
     string ZwiftThere()
     {
-        if (WinZwift.FindLauncher(_zwiftLauncher) is { } found)
+        // the window looks again when it is activated (after each message box, alt-tab): from the disk only after
+        // Install Zwift / zwift.com / Choose, or every few seconds (Zwift installed some other way)
+        if (_zwiftStale || DateTime.UtcNow - _zwiftLookedUtc > ZwiftLookAgain)
+        {
+            _zwiftFound = WinZwift.FindLauncher(_zwiftLauncher);
+            _wingetThere = _zwiftFound is null && WinZwift.Winget() is not null;
+            (_zwiftLookedUtc, _zwiftStale) = (DateTime.UtcNow, false);
+        }
+        if (_zwiftFound is { } found)
             return $" Found in {Path.GetDirectoryName(found)}. {ZwiftOtherLink}.";
-        string get = WinZwift.Winget() is not null
+        string get = _wingetThere
             ? $"{ZwiftInstallLink} (winget gets it from Zwift's site) or download it from {ZwiftDownloadLink}"
             : $"Download it from {ZwiftDownloadLink}";
         return $" Not found on this computer. {get}. In a folder of its own? {ZwiftChooseLink}.";
@@ -791,6 +806,7 @@ public sealed class SetupForm : Form
         }
         // the one found by itself needs no setting (it is found again if Zwift moves)
         _zwiftLauncher = string.Equals(launcher, WinZwift.FindLauncher(null), StringComparison.OrdinalIgnoreCase) ? "" : launcher;
+        _zwiftStale = true;
         ExplainUnlock();
         Wrap();
     }
