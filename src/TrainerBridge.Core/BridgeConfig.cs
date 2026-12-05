@@ -228,6 +228,16 @@ public sealed class BridgeConfig
     /// ridden with the gears, until the next ride; false: the route's grades.
     /// </summary>
     public bool FlatAfterWorkout { get; set; } = true;
+    /// <summary>
+    /// In a workout ridden in ERG a sprint is ridden in the FLAT gears: when MyWhoosh's target jumps to
+    /// <see cref="SprintJump"/> times the one before and to at least <see cref="SprintMinW"/> (124 → 495 W), the trainer
+    /// stops holding the target and the gears take over, from the gear that gives the sprint's power at the cadence then.
+    /// "+" / "−" shift in a sprint, and the next sprint starts in the gear shifted to. ERG again once the target falls back.
+    /// The gear window shows SPRINT. Heavy intervals (1.5–1.8 times the target before) stay in ERG.
+    /// </summary>
+    public bool SprintsInGears { get; set; } = true;
+    public double SprintJump { get; set; } = 2.0;
+    public int SprintMinW { get; set; } = 400;
     /// <summary>How long B is held for the next ride mode (a ring around B in the gear window fills meanwhile).</summary>
     public int RideSwitchHoldMs { get; set; } = 3000;
 
@@ -368,6 +378,8 @@ public sealed class BridgeConfig
         if (!Enum.IsDefined(ClickUnlockBy)) ClickUnlockBy = ClickUnlockMethod.Helper;
         ZwiftUnlockHours = Math.Clamp(ZwiftUnlockHours, 1, 23);
         RideSwitchHoldMs = Math.Clamp(RideSwitchHoldMs, 800, 6000);
+        SprintJump = Math.Clamp(SprintJump, 1.3, 5);
+        SprintMinW = Math.Clamp(SprintMinW, 100, 1500);
         CadenceSmoothing = Math.Clamp(CadenceSmoothing, 0.05, 1);
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
         if (BikeMassKg is < 0 or > 40) BikeMassKg = 11;

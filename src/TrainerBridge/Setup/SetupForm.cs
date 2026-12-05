@@ -92,7 +92,7 @@ public sealed class SetupForm : Form
         [("BottomLeft", "Bottom left"), ("BottomRight", "Bottom right"), ("TopLeft", "Top left"), ("TopRight", "Top right")];
 
     /// <summary>The settings that take effect without a restart (the gears are applied to the running bridge at once).</summary>
-    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS", "FlatGears", "FlatGearEasiest", "FlatGearHardest", "FlatGearCount", "InstallUpdates"];
+    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS", "FlatGears", "FlatGearEasiest", "FlatGearHardest", "FlatGearCount", "SprintsInGears", "InstallUpdates"];
 
     sealed record Choice(string Address, string Text)
     {

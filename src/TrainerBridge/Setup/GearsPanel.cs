@@ -21,7 +21,7 @@ sealed class GearsPanel : TableLayoutPanel
     readonly List<FlatOption> _flatOptions = [];
     readonly NumericUpDown _easiest, _hardest, _start, _flatEasiest, _flatHardest;
     readonly ComboBox _steps, _flatSteps;
-    readonly ToggleSwitch _repeat, _smooth;
+    readonly ToggleSwitch _repeat, _smooth, _sprints;
     readonly Label _summary, _flatNote;
     readonly SettingsGroup.Row _startRow;
     readonly GearStrip _strip = new(), _flatStrip = new() { Legend = "blue: the FLAT gears   grey: the SIM gears" };
@@ -143,10 +143,13 @@ sealed class GearsPanel : TableLayoutPanel
         _start =new NumericUpDown { Minimum = 1, Maximum = 60, Width = 72, Font = Fluent.Body };
         _repeat = new ToggleSwitch(cfg.GearRepeat);
         _smooth = new ToggleSwitch(cfg.ShiftSmoothingS > 0);
+        _sprints = new ToggleSwitch(cfg.SprintsInGears);
         _startRow = _rows.AddRow("Start in gear", "", _start);
         _rows.AddRow("Hold + or − to keep shifting",
             $"after {cfg.GearRepeatDelayMs / 1000.0:0.0#} s, one gear every {cfg.GearRepeatMs / 1000.0:0.0#} s", _repeat);
         _rows.AddRow("Smooth shifts", "the resistance changes over about a second, as a real bike speeds up", _smooth);
+        _rows.AddRow("Sprints in the gears",
+            $"in an ERG workout, a target {cfg.SprintJump:0.#}× the one before and {cfg.SprintMinW} W or more: the FLAT gears, ERG again after it", _sprints);
         Arrange(wide: false, px: v => v);   // (before the window scales to the screen: plain numbers)
 
         var chosen = _options.FirstOrDefault(o => o.Preset == cfg.Gears) ?? _options[0];
@@ -205,6 +208,7 @@ sealed class GearsPanel : TableLayoutPanel
         ["StartGear"] = (int)_start.Value == _autoStart ? 0 : (int)_start.Value,
         ["GearRepeat"] = _repeat.Checked,
         ["ShiftSmoothingS"] = _smooth.Checked ? 1.0 : 0.0,
+        ["SprintsInGears"] = _sprints.Checked,
         ["FlatGears"] = FlatPreset,
         ["FlatGearEasiest"] = (double)_flatEasiest.Value,
         ["FlatGearHardest"] = (double)_flatHardest.Value,
@@ -221,6 +225,7 @@ sealed class GearsPanel : TableLayoutPanel
         cfg.StartGear = (int)_start.Value == _autoStart ? 0 : (int)_start.Value;
         cfg.GearRepeat = _repeat.Checked;
         cfg.ShiftSmoothingS = _smooth.Checked ? 1.0 : 0.0;
+        cfg.SprintsInGears = _sprints.Checked;
         cfg.FlatGears = FlatPreset;
         cfg.FlatGearEasiest = (double)_flatEasiest.Value;
         cfg.FlatGearHardest = (double)_flatHardest.Value;

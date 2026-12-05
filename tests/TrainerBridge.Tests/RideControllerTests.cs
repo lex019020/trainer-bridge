@@ -464,4 +464,84 @@ public class RideControllerTests
         Assert.True(s.Free);
         Assert.Equal(("Idle", "—", "trainer free"), (s.ModeName, s.WindowMode, s.WindowDetail));
     }
+
+    [Fact]
+    public void ASprintOfAnErgWorkoutIsRiddenInTheFlatGears()
+    {
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Erg(124);
+        Assert.Equal(new TrainerCommand.Power(124), ride.Pedal(2, rpm: 95, watts: 124));
+        // the ride log of 2026-12-05: a 15 s sprint in steps of 5 s, 495 → 698 → 844 W, then 124 W again
+        ride.Erg(495);
+        Assert.True(ride.R.Sprinting);
+        // the gear that needs 495 W on a flat road at 95 rpm, of the FLAT table
+        int gear = GearTable.Nearest(ride.Cfg.FlatGearRatios, GearInfo.FlatRatioFor(495, 95, ride.Cfg.MassKg, ride.Cfg));
+        Assert.Equal(gear, ride.R.Gear);
+        Assert.Equal(ride.Load(ride.Cfg.FlatGearRatios[gear - 1]), ride.Pedal(1, rpm: 100, watts: 480));
+        var s = ride.R.Snapshot();
+        Assert.Equal(("Sprint", "SPRINT", "target 495  now 480 W", null), (s.ModeName, s.WindowMode, s.WindowDetail, s.WindowValue));
+        ride.Erg(698);
+        ride.Erg(844);
+        Assert.True(ride.R.Sprinting);                                         // the sprint's next steps
+        // "+" shifts in a sprint, not the workout's intensity; the gear kept for a restart is the one before it
+        ride.Press(ClickButtons.Plus);
+        Assert.Equal(gear + 1, ride.R.Gear);
+        Assert.Equal(100, ride.R.ErgIntensity);
+        Assert.Equal(ride.Load(ride.Cfg.FlatGearRatios[gear]), ride.Applied[^1]);
+        Assert.Equal(2.40, ride.R.Chosen);
+        // over: ERG again, and the gear before it
+        ride.Erg(124);
+        Assert.False(ride.R.Sprinting);
+        Assert.Equal(new TrainerCommand.Power(124), ride.Pedal(1, rpm: 90, watts: 124));
+        Assert.Equal("Erg", ride.R.Snapshot().ModeName);
+        Assert.Equal(2.40, ride.R.Chosen);
+        // the next sprint starts in the gear shifted to in the last one
+        // (MyWhoosh sends its target again every few seconds)
+        for (int i = 0; i < 6; i++) { ride.Pedal(10, rpm: 90, watts: 124); ride.Erg(124); }
+        ride.Erg(495);
+        Assert.True(ride.R.Sprinting);
+        Assert.Equal(gear + 1, ride.R.Gear);
+    }
+
+    [Fact]
+    public void HeavyIntervalsStayInErgAndSprintsCanBeOff()
+    {
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Erg(124);
+        ride.Pedal(1);
+        ride.Erg(220);                                                          // 1.8 times: an interval
+        Assert.Equal(new TrainerCommand.Power(220), ride.Pedal(1));
+        ride.Erg(150);
+        ride.Erg(350);                                                          // more than twice, under 400 W
+        Assert.Equal(new TrainerCommand.Power(350), ride.Pedal(1));
+        Assert.False(ride.R.Sprinting);
+
+        var off = new Ride(new BridgeConfig { SprintsInGears = false });
+        off.RequestControl();
+        off.Erg(124);
+        off.Pedal(1);
+        off.Erg(495);
+        Assert.False(off.R.Sprinting);
+        Assert.Equal(new TrainerCommand.Power(495), off.Pedal(1));
+    }
+
+    [Fact]
+    public void BHeldInASprintGoesToFlatInTheGearBeforeIt()
+    {
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Erg(124);
+        ride.Pedal(1, rpm: 95);
+        ride.Erg(495);
+        Assert.True(ride.R.Sprinting);
+        ride.R.Toggle("B");                                                     // ERG -> FLAT for this workout
+        Assert.False(ride.R.Sprinting);
+        Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
+        Assert.Equal(GearTable.Nearest(ride.Cfg.FlatGearRatios, 2.40), ride.R.Gear);
+        ride.Erg(124);
+        ride.Erg(495);                                                          // in FLAT a sprint is the gears anyway
+        Assert.False(ride.R.Sprinting);
+    }
 }
