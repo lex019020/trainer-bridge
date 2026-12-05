@@ -356,6 +356,19 @@ public sealed class BridgeEngine : IAsyncDisposable
               && Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var dir)))
         {
             if (_cfg.ScreenshotOnLetterButtons) _ = Task.Run(() => Shot(name));
+            // Y held opens the pause menu here too: it did only after a junction check, so not with JunctionClicks off
+            // or no Y in ClickJunction (review 2026-12-04). Kept as a press so that its release ends the hold.
+            if (name == "Y" && _cfg.MenuNavigation)
+            {
+                var held = new LetterPress { FallbackDown = true };
+                lock (_letterLock)
+                {
+                    _letterPresses[name] = held;
+                    LetterFallback(name, down: true);
+                }
+                _ = Task.Run(() => OpenMenuIfHeld(held));
+                return;
+            }
             LetterFallback(name, down: true);
             return;
         }
