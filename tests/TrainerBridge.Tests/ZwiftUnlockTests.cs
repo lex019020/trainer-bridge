@@ -100,6 +100,26 @@ public class ZwiftUnlockTests
     }
 
     [Fact]
+    public async Task AFailureAfterThePairingStillEndsTheStep()
+    {
+        var myWhoosh = new FakeApp();
+        var zwift = new FakeZwift();
+        var stages = new List<LaunchStage>();
+        // saving the pairing throws (the state was being changed meanwhile): Busy once stayed true for good
+        var first = new ZwiftFirst(myWhoosh, zwift, "AA:BB:CC:DD:12:34", Every, () => default, () => default,
+            _ => throw new InvalidOperationException("Collection was modified"));
+        first.Changed += s => { lock (stages) stages.Add(s); };
+        Assert.True(first.Launch());
+        zwift.Result.SetResult(true);
+        zwift.Quit.SetResult();
+        await first.Running!.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(first.Busy);
+        Assert.False(first.AwaitsLeft);
+        Assert.Equal(1, myWhoosh.Launches);
+        lock (stages) Assert.Equal(LaunchStage.None, stages[^1]);
+    }
+
+    [Fact]
     public async Task MyWhooshStartsEvenWhenTheZwiftAppDidNotPair()
     {
         var s = new Setup();

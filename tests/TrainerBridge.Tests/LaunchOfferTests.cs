@@ -55,6 +55,18 @@ public class LaunchOfferTests
     }
 
     [Fact]
+    public void MyWhooshOnAnotherDeviceMeansNoOffer()
+    {
+        var app = new App();                                   // not running on this PC...
+        var offer = new LaunchOffer(app, holdMs: 50, checkEvery: TimeSpan.Zero);
+        offer.Tick(clickConnected: false, appConnected: true); // ...but connected to the bridge (a tablet)
+        offer.Tick(clickConnected: true, appConnected: true);  // the Click reconnected after its keep-alive RESET
+        Assert.Equal(LaunchStage.None, offer.Stage);
+        Assert.False(offer.Pressed(ClickButtons.Plus));        // the press is a shift, not the offer's
+        Assert.Equal(0, app.Launches);
+    }
+
+    [Fact]
     public void HoldingYFillsItsRing()
     {
         var offer = new LaunchOffer(new App(), holdMs: 80, checkEvery: TimeSpan.Zero);

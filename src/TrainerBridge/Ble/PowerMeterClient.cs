@@ -36,16 +36,22 @@ sealed class PowerMeterClient : BleLink, IPowerMeterDevice
     {
         if (_measurement is not null) _measurement.ValueChanged -= OnMeasurement;
         _measurement = null;
+        _cadence.Reset();   // the counters after a reconnect are not compared with these
         _svc?.Dispose(); _svc = null;
         return Task.CompletedTask;
     }
 
     void OnMeasurement(GattCharacteristic sender, GattValueChangedEventArgs e)
     {
-        if (CyclingPowerMeasurement.Parse(e.CharacteristicValue.ToArray()) is not { } m) return;
-        if (m.CrankRevs is { } r && m.CrankEventTime is { } t) _cadence.Feed(r, t, DateTime.UtcNow);
-        LastPowerW = m.PowerW;
-        LastDataUtc = DateTime.UtcNow;
-        Data?.Invoke(m.PowerW, _cadence.Rpm);
+        // an exception here would go back to the Bluetooth stack, which drops it without a word
+        try
+        {
+            if (CyclingPowerMeasurement.Parse(e.CharacteristicValue.ToArray()) is not { } m) return;
+            if (m.CrankRevs is { } r && m.CrankEventTime is { } t) _cadence.Feed(r, t, DateTime.UtcNow);
+            LastPowerW = m.PowerW;
+            LastDataUtc = DateTime.UtcNow;
+            Data?.Invoke(m.PowerW, _cadence.Rpm);
+        }
+        catch (Exception ex) { Log.Warn($"meter: measurement: {ex.Message}"); }
     }
 }

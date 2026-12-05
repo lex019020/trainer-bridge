@@ -151,8 +151,9 @@ public sealed class BridgeConfig
     /// <summary>Show which Click button picks each tile: a small badge with the letter on the tile's top edge.</summary>
     public bool JunctionHints { get; set; } = true;
     /// <summary>
-    /// MyWhoosh menus with the Click: "+"/B walk through the items (a frame shows the selected one), A presses, Z back,
-    /// Y the main button of the screen; in a ride a long Y opens the pause menu. The gear window hides in menus.
+    /// MyWhoosh menus with the Click: Y/Z/A/B (or the left Click's arrows) move a frame over the items, "+" presses the
+    /// framed one, holding "+" goes back, holding Y presses the screen's main button; in a ride a long Y opens the pause
+    /// menu. The gear window hides in menus.
     /// </summary>
     public bool MenuNavigation { get; set; } = true;
     /// <summary>In a ride: hold Y this long to open MyWhoosh's pause menu.</summary>
@@ -344,7 +345,13 @@ public sealed class BridgeConfig
         FlatGearEasiest = Math.Clamp(FlatGearEasiest, GearTable.MinRatio, GearTable.MaxRatio / 1.2);
         FlatGearHardest = Math.Clamp(FlatGearHardest, FlatGearEasiest * 1.2, GearTable.MaxRatio);
         FlatGearCount = (int)Math.Clamp(FlatGearCount, GearTable.MinCount, GearTable.MaxCount);
-        // a list of its own in config.json (anything but the Zwift table, which is also the property's default)
+        // a list of its own in config.json (anything but the Zwift table, which is also the property's default): in
+        // order, each ratio once, none zero or less
+        if (GearRatios is { Length: > 0 })
+        {
+            GearRatios = GearRatios.Where(r => double.IsFinite(r) && r > 0).Distinct().Order().ToArray();
+            if (GearRatios.Length == 0) GearRatios = GearTable.Default;
+        }
         OwnRatios = GearRatios is { Length: > 0 } && !GearRatios.SequenceEqual(GearTable.Default);
         ApplyGears();
         StartGear = StartGear <= 0 ? 0 : Math.Clamp(StartGear, 1, GearRatios.Length);
@@ -363,6 +370,30 @@ public sealed class BridgeConfig
         if (RiderMassKg is < 30 or > 200) RiderMassKg = 75;
         if (BikeMassKg is < 0 or > 40) BikeMassKg = 11;
         if (WheelCircumferenceM is < 1 or > 3) WheelCircumferenceM = 2.105;
+        // values a hand-edited config.json may hold that would throw (Math.Clamp with min above max, Task.Delay with a
+        // negative time, a listener on port 70000) or divide by zero, every tick or at start (review 2026-12-04)
+        ErgIntensityStep = Math.Clamp(ErgIntensityStep, 1, 50);
+        ErgIntensityMin = Math.Clamp(ErgIntensityMin, 10, 100);
+        ErgIntensityMax = Math.Clamp(ErgIntensityMax, 100, 300);
+        MaxPowerRateWps = Math.Clamp(MaxPowerRateWps, 10, 5000);
+        MenuHoldMs = Math.Clamp(MenuHoldMs, 200, 3000);
+        TrainerGearRatio = Math.Clamp(TrainerGearRatio, 1, 5);
+        TrainerSimMassKg = Math.Clamp(TrainerSimMassKg, 30, 250);
+        GradePerGear = Math.Clamp(GradePerGear, 0, 5);
+        LowCadenceRpm = Math.Clamp(LowCadenceRpm, 0, 60);
+        ClickKeepAliveSeconds = Math.Clamp(ClickKeepAliveSeconds, 15, 60);   // the puck sleeps after about a minute
+        ClickBatteryLowPercent = Math.Clamp(ClickBatteryLowPercent, 0, 100);
+        DataRateHz = Math.Clamp(DataRateHz, 0.5, 4);
+        AppGoneSeconds = Math.Clamp(AppGoneSeconds, 1, 300);
+        DirConPort = Math.Clamp(DirConPort, 0, 65535);
+        ObcPort = Math.Clamp(ObcPort, 0, 65535);
+        ControlPort = Math.Clamp(ControlPort, 1, 65535);
+        // "null" in config.json: the defaults, not an exception on every letter press
+        var defaults = new BridgeConfig();
+        ClickJunction ??= defaults.ClickJunction;
+        ClickObcButtons ??= defaults.ClickObcButtons;
+        ClickKeys ??= defaults.ClickKeys;
+        ClickButtonColors ??= defaults.ClickButtonColors;
     }
 
     /// <summary>

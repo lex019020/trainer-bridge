@@ -323,11 +323,23 @@ sealed class TrayContext : ApplicationContext
         _installing = true;
         try
         {
-            string? error = await _updater.InstallAsync(r, CancellationToken.None);
-            if (error is null) { ExitThread(); return; }
-            _failed = r.Version;   // not again by itself (the menu item stays)
-            Log.Warn($"update: {r.Version} not installed: {error}");
-            if (asked) MessageBox.Show($"The update could not be installed: {error}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            // asked again right before the restart: MyWhoosh may have started during the download
+            var result = await _updater.InstallAsync(r, Quiet, CancellationToken.None);
+            switch (result.Outcome)
+            {
+                case InstallOutcome.Restarting:
+                    ExitThread();
+                    return;
+                case InstallOutcome.Later:
+                    if (asked) MessageBox.Show("MyWhoosh started meanwhile: the update goes in once it is closed.", "Trainer Bridge",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                default:
+                    _failed = r.Version;   // not again by itself (the menu item stays)
+                    Log.Warn($"update: {r.Version} not installed: {result.Error}");
+                    if (asked) MessageBox.Show($"The update could not be installed: {result.Error}", "Trainer Bridge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+            }
         }
         finally { _installing = false; }
     }

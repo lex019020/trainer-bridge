@@ -107,28 +107,43 @@ public sealed class ZwiftFirst(IAppLauncher myWhoosh, IZwiftApp zwift, string le
         Changed?.Invoke(LaunchStage.Zwift);
         Running = Task.Run(async () =>
         {
-            bool ok = false;
-            try { ok = await zwift.PairAsync(leftAddress, () => Changed?.Invoke(LaunchStage.ZwiftPress), CancellationToken.None); }
-            catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
-            _awaitsLeft = false;
-            if (ok) paired(DateTime.UtcNow);
-            Log.Info(ok ? "zwift: the Zwift app paired the left Click"
-                : "zwift: the Zwift app did not pair the left Click (the RESET keep-alive goes on as needed)");
-            if (ok) Changed?.Invoke(LaunchStage.ZwiftDone);
-            Task closing = Task.CompletedTask;
-            try { closing = zwift.CloseAsync(); }
-            catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
-            if (thenMyWhoosh)
+            // whatever throws, the step ends: a Busy left true kept the left Click away from the bridge for good
+            // (review 2026-12-04)
+            try
             {
-                // its window is gone already: MyWhoosh need not wait for it to finish quitting
-                Log.Info("launch offer: starting MyWhoosh");
-                try { if (!myWhoosh.Launch()) Log.Warn("launch offer: MyWhoosh did not start"); }
-                catch (Exception ex) { Log.Warn($"launch offer: {ex.Message}"); }
+                bool ok = false;
+                try { ok = await zwift.PairAsync(leftAddress, () => Changed?.Invoke(LaunchStage.ZwiftPress), CancellationToken.None); }
+                catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
+                _awaitsLeft = false;
+                if (ok)
+                {
+                    try { paired(DateTime.UtcNow); }
+                    catch (Exception ex) { Log.Warn($"zwift: saving the pairing: {ex.Message}"); }
+                }
+                Log.Info(ok ? "zwift: the Zwift app paired the left Click"
+                    : "zwift: the Zwift app did not pair the left Click (the RESET keep-alive goes on as needed)");
+                if (ok) Changed?.Invoke(LaunchStage.ZwiftDone);
+                Task closing = Task.CompletedTask;
+                try { closing = zwift.CloseAsync(); }
+                catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
+                if (thenMyWhoosh)
+                {
+                    // its window is gone already: MyWhoosh need not wait for it to finish quitting
+                    Log.Info("launch offer: starting MyWhoosh");
+                    try { if (!myWhoosh.Launch()) Log.Warn("launch offer: MyWhoosh did not start"); }
+                    catch (Exception ex) { Log.Warn($"launch offer: {ex.Message}"); }
+                }
+                try { await closing; }
+                catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
             }
-            try { await closing; }
             catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
-            _busy = false;
-            Changed?.Invoke(LaunchStage.None);
+            finally
+            {
+                _awaitsLeft = false;
+                _busy = false;
+                try { Changed?.Invoke(LaunchStage.None); }
+                catch (Exception ex) { Log.Warn($"zwift: {ex.Message}"); }
+            }
         });
     }
 
