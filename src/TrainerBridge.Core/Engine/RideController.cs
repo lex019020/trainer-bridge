@@ -231,18 +231,22 @@ sealed class RideController
         _model.Reset();
         _sentW = -1;
         // into a workout, out of one, or the first command of a ride: the ride mode is the one chosen last for that
-        // MyWhoosh mode (said when it is not what MyWhoosh asks for, and always when a workout ends)
+        // MyWhoosh mode
         if (mode is AppMode.Erg or AppMode.Sim && (before == AppMode.Idle || (before == AppMode.Erg) != (mode == AppMode.Erg)))
+            SayMode();
+    }
+
+    /// <summary>The ride mode now, said when it is not what MyWhoosh asks for, and always when a workout ends.</summary>
+    void SayMode()
+    {
+        var app = AppNow;
+        var context = RideSwitch.Context(app);
+        var rm = _switch.Mode(app);
+        if (rm != RideSwitch.FirstTime(context) || context == RideContext.AfterWorkout)
         {
-            var app = AppNow;
-            var context = RideSwitch.Context(app);
-            var rm = _switch.Mode(app);
-            if (rm != RideSwitch.FirstTime(context) || context == RideContext.AfterWorkout)
-            {
-                string where = context switch { RideContext.Workout => "workout", RideContext.AfterWorkout => "workout over", _ => "free ride" };
-                string last = _switch.Remembers(app) ? " as last time" : "";
-                Notice($"{where}: {rm}{last}", $"{where}: {rm.ToString().ToUpperInvariant()}{last}");
-            }
+            string where = context switch { RideContext.Workout => "workout", RideContext.AfterWorkout => "workout over", _ => "free ride" };
+            string last = _switch.Remembers(app) ? " as last time" : "";
+            Notice($"{where}: {rm}{last}", $"{where}: {rm.ToString().ToUpperInvariant()}{last}");
         }
     }
 
@@ -425,7 +429,13 @@ sealed class RideController
             if (_mode == AppMode.Erg && RideModeNow == RideMode.Erg && _ergSilence.Tick(dt, _sample.CadenceRpm > 0 || _sample.PowerW > 0))
             {
                 Log.Info($"ERG: no target from MyWhoosh in {ErgSilence.Limit.TotalSeconds:0} s of pedalling (ERG is off): back to gears");
+                // ERG off in the workout, or the workout over, as MyWhoosh's grades after ERG say (with Gradient off it
+                // sends none): the after-workout mode, FLAT the first time. Idle alone was free ride's: with own ERG
+                // chosen in a free ride once, the trainer held that power instead of the gears, and B held then changed
+                // free ride's choice (review 2026-12-04)
+                if (_cfg.FlatAfterWorkout) _flatAfterWorkout = true;
                 SetMode(AppMode.Idle);
+                SayMode();
             }
             var app = _app();
             if (app.Clients == 0 && _mode != AppMode.Idle && (_now() - app.NoClientsSince).TotalSeconds > _cfg.AppGoneSeconds)

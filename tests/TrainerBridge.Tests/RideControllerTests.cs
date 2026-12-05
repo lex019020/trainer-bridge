@@ -272,6 +272,42 @@ public class RideControllerTests
     }
 
     [Fact]
+    public void WhenTheWorkoutsErgGoesQuietTheGearsComeNotFreeRidesOwnErg()
+    {
+        // review 2026-12-04: the silence left MyWhoosh's mode Idle, which counted as free ride: own ERG chosen in a free
+        // ride once held its power instead of the gears, and B held then changed free ride's choice
+        var ride = new Ride();
+        var modes = new Dictionary<RideContext, RideMode> { [RideContext.FreeRide] = RideMode.Erg };
+        ride.R.Modes = modes;
+        ride.RequestControl();
+        ride.Erg(200);
+        Assert.Equal(new TrainerCommand.Power(200), ride.Pedal(5));
+        Assert.Equal(new TrainerCommand.Power(200), ride.Pedal(60, rpm: 0, watts: 0));   // standing: the target stays
+        // ERG switched off in MyWhoosh with Gradient off: nothing more comes while the rider pedals
+        Assert.Equal(new TrainerCommand.Power(200), ride.Pedal(ErgSilence.Limit.TotalSeconds - 5));
+        Assert.Equal(ride.Load(2.40), ride.Pedal(0.5));                        // the gears, on the flat road
+        var s = ride.R.Snapshot();
+        Assert.Equal(("FlatAfterWorkout", RideContext.AfterWorkout), (s.ModeName, s.Context));
+        Assert.Equal("workout over: FLAT", s.Notice);
+        ride.R.Toggle("B");
+        ride.R.Toggle("B");
+        Assert.Equal(RideMode.Flat, modes[RideContext.AfterWorkout]);          // B held is the after-workout choice...
+        Assert.Equal(RideMode.Erg, modes[RideContext.FreeRide]);               // ...free ride's stays
+        ride.RequestControl();
+        ride.Sim(2);
+        Assert.Equal(RideMode.Erg, ride.R.RideModeNow);                        // the next free ride: as chosen there
+
+        // FlatAfterWorkout off: after the workout free ride's mode, as with MyWhoosh's grades
+        var cfg = new BridgeConfig { FlatAfterWorkout = false };
+        var own = new Ride(cfg);
+        own.R.Modes = new Dictionary<RideContext, RideMode> { [RideContext.FreeRide] = RideMode.Flat };
+        own.RequestControl();
+        own.Erg(200);
+        own.Pedal(ErgSilence.Limit.TotalSeconds + 0.5);
+        Assert.Equal((RideMode.Flat, RideContext.FreeRide), (own.R.RideModeNow, own.R.Snapshot().Context));
+    }
+
+    [Fact]
     public void WithMyWhooshGoneTheTrainerIsLetGo()
     {
         var ride = new Ride();
