@@ -57,26 +57,23 @@ static class Fluent
     public static int Px(this Control c, int px) => (int)Math.Round(px * c.DeviceDpi / 96.0);
     public static float PxF(this Control c, float px) => px * c.DeviceDpi / 96f;
 
-    public static GraphicsPath Round(RectangleF r, float radius)
-    {
-        var p = new GraphicsPath();
-        float d = Math.Max(1, Math.Min(radius * 2, Math.Min(r.Width, r.Height)));
-        p.AddArc(r.X, r.Y, d, d, 180, 90);
-        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
-
     /// <summary>A rounded rectangle filled and outlined, 0.5 px in so the 1 px line is crisp.</summary>
     public static void FillRounded(Graphics g, RectangleF r, float radius, Color fill, Color? border = null, float width = 1)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var inner = RectangleF.Inflate(r, -width / 2, -width / 2);
-        using var path = Round(inner, radius);
+        using var path = Draw.Rounded(inner, radius);
         using (var b = new SolidBrush(fill)) g.FillPath(b, path);
         if (border is { } c) using (var pen = new Pen(c, width)) g.DrawPath(pen, path);
+    }
+
+    /// <summary>The keyboard focus: a rounded outline in the text colour, solid or dotted.</summary>
+    public static void DrawFocus(Graphics g, RectangleF r, float radius, bool dotted = false)
+    {
+        using var pen = new Pen(Text, 1.5f);
+        if (dotted) pen.DashStyle = DashStyle.Dot;
+        using var path = Draw.Rounded(r, radius);
+        g.DrawPath(pen, path);
     }
 
     /// <summary>The title bar in the window's grey (Windows 11; ignored elsewhere).</summary>
@@ -297,7 +294,7 @@ sealed class Glyph : Control
         switch (_kind)
         {
             case GlyphKind.Success:
-                g.DrawLines(w, [new PointF(cx - 4.5f * u, cy + 0.2f * u), new PointF(cx - 1.2f * u, cy + 3.4f * u), new PointF(cx + 4.8f * u, cy - 3.6f * u)]);
+                Draw.Tick(g, w, cx, cy, u);
                 break;
             case GlyphKind.Error:
                 g.DrawLine(w, cx - 3.5f * u, cy - 3.5f * u, cx + 3.5f * u, cy + 3.5f * u);
@@ -400,9 +397,11 @@ sealed class FluentButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Accent { get; set; }
 
-    protected override void OnHandleCreated(EventArgs e)
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); AutoFit(); }
+
+    /// <summary>As wide as its text needs (at least the standard width), in this screen's dpi.</summary>
+    void AutoFit()
     {
-        base.OnHandleCreated(e);
         using var g = CreateGraphics();
         int w = (int)g.MeasureString(Text, Font).Width + this.Px(40);
         Size = new Size(Math.Max(this.Px(Accent ? 120 : 96), w), this.Px(32));
@@ -412,7 +411,7 @@ sealed class FluentButton : Button
     protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
-    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (IsHandleCreated) OnHandleCreated(e); Invalidate(); }
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (IsHandleCreated) AutoFit(); Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -425,9 +424,7 @@ sealed class FluentButton : Button
         else (fill, text, border) = (_down ? Color.FromArgb(245, 245, 245) : _hover ? Color.FromArgb(249, 249, 249) : Color.White, Fluent.Text, Fluent.StrokeStrong);
         Fluent.FillRounded(g, r, this.PxF(4), fill, border == Color.Transparent ? null : border);
         TextRenderer.DrawText(g, Text, Font, Rectangle.Round(r), text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-        if (Focused && ShowFocusCues)
-            using (var pen = new Pen(Fluent.Text, 1.5f))
-                g.DrawPath(pen, Fluent.Round(RectangleF.Inflate(r, -1.5f, -1.5f), this.PxF(4)));
+        if (Focused && ShowFocusCues) Fluent.DrawFocus(g, RectangleF.Inflate(r, -1.5f, -1.5f), this.PxF(4));
     }
 }
 
@@ -528,8 +525,7 @@ sealed class SideMenu : Control
                     using var b = new SolidBrush(Fluent.Success);
                     g.FillEllipse(b, circle);
                     using var w = new Pen(Color.White, this.PxF(1.6f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                    float cx = circle.X + d / 2, cy = circle.Y + d / 2, u = d / 20;
-                    g.DrawLines(w, [new PointF(cx - 4.5f * u, cy + 0.2f * u), new PointF(cx - 1.2f * u, cy + 3.4f * u), new PointF(cx + 4.8f * u, cy - 3.6f * u)]);
+                    Draw.Tick(g, w, circle.X + d / 2, circle.Y + d / 2, d / 20);
                 }
                 else
                 {
@@ -546,8 +542,7 @@ sealed class SideMenu : Control
             TextRenderer.DrawText(g, _items[i].Text, sel ? strong : Font, tr, color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
         if (Focused && ShowFocusCues && _selected >= 0 && _selected < _items.Count)
-            using (var pen = new Pen(Fluent.Text, 1.5f))
-                g.DrawPath(pen, Fluent.Round(RectangleF.Inflate(ItemRect(_selected), -1, -1), this.PxF(4)));
+            Fluent.DrawFocus(g, RectangleF.Inflate(ItemRect(_selected), -1, -1), this.PxF(4));
     }
 }
 
@@ -624,9 +619,7 @@ sealed class OptionCard : Card
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         base.OnPaintBackground(e);
-        if (Focused && ShowFocusCues)
-            using (var pen = new Pen(Fluent.Text, 1.5f) { DashStyle = DashStyle.Dot })
-                e.Graphics.DrawPath(pen, Fluent.Round(new RectangleF(3, 3, Width - 6, Height - 6), this.PxF(4)));
+        if (Focused && ShowFocusCues) Fluent.DrawFocus(e.Graphics, new RectangleF(3, 3, Width - 6, Height - 6), this.PxF(4), dotted: true);
     }
 
     sealed class RadioMark : Control
@@ -723,14 +716,15 @@ sealed class DeviceIcon : Control
                 break;
             }
             case Shape.App:
-                using (var path = Fluent.Round(new RectangleF(box.X + 3 * u, box.Y + 6 * u, 26 * u, 17 * u), 3 * u)) g.DrawPath(pen, path);
+                // (Ui.Draw: Draw alone is this method)
+                using (var path = Ui.Draw.Rounded(new RectangleF(box.X + 3 * u, box.Y + 6 * u, 26 * u, 17 * u), 3 * u)) g.DrawPath(pen, path);
                 g.DrawLine(pen, P(16, 23), P(16, 27.5f));
                 g.DrawLine(pen, P(10, 27.5f), P(22, 27.5f));
                 break;
             default:
             {
                 // a rounded square turned into a diamond
-                using (var body = Fluent.Round(new RectangleF(box.X + 6.5f * u, box.Y + 6.5f * u, 19 * u, 19 * u), 5.5f * u))
+                using (var body = Ui.Draw.Rounded(new RectangleF(box.X + 6.5f * u, box.Y + 6.5f * u, 19 * u, 19 * u), 5.5f * u))
                 using (var turn = new Matrix())
                 {
                     turn.RotateAt(45, P(16, 16));

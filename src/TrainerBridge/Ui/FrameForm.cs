@@ -12,14 +12,13 @@ namespace TrainerBridge.Ui;
 /// glides to the next button on the same screen like a focus ring, fades in on a new screen and fades out when the
 /// screen changes.
 /// </summary>
-sealed class FrameForm : Form
+sealed class FrameForm : ClickThroughForm
 {
     /// <summary>The ring's gap to the button and its width (at 96 dpi; scaled by the screen's dpi).</summary>
     const float Gap = 3f, Ring = 4.5f;
     const double GlideMs = 140, FadeMs = 90;
 
     readonly Color _color;
-    readonly bool _excludeFromCapture;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
 
     // the outline shown now (it moves towards _to), from where it glides, and the fade
@@ -29,34 +28,11 @@ sealed class FrameForm : Form
     DateTime _fadeStart;
     bool _visible;
 
-    public FrameForm(Color color, bool excludeFromCapture)
+    public FrameForm(Color color, bool excludeFromCapture) : base(excludeFromCapture)
     {
         _color = color;
-        _excludeFromCapture = excludeFromCapture;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
         Text = "Trainer Bridge frame";
         _timer.Tick += (_, _) => Animate();
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
-            var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            return cp;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        if (_excludeFromCapture) SetWindowDisplayAffinity(Handle, 0x11); // WDA_EXCLUDEFROMCAPTURE
     }
 
     /// <summary>How far out from the button the middle of the ring runs (screen pixels).</summary>
@@ -119,6 +95,15 @@ sealed class FrameForm : Form
         Render();
     }
 
+    /// <summary>
+    /// The ring's place comes with each shape (screen pixels), its width from this window's dpi: drawn again at once when
+    /// that changes (Windows also moved and scaled the window, which UpdateLayeredWindow sets back).
+    /// </summary>
+    protected override void OnDisplayChanged()
+    {
+        if (_visible) Render();
+    }
+
     void Render()
     {
         float s = DeviceDpi / 96f, gap = Gap * s, ring = Ring * s;
@@ -169,27 +154,10 @@ sealed class FrameForm : Form
     /// <summary>The button's outline grown by <paramref name="d"/>: each corner's radius grows by d too (concentric).</summary>
     static GraphicsPath Outline(RectangleF r, Geometry g, float d)
     {
-        var p = new GraphicsPath();
         float x0 = r.X - d, y0 = r.Y - d, x1 = r.Right + d, y1 = r.Bottom + d;
         float maxR = Math.Min(x1 - x0, y1 - y0) / 2;
         float tl = Math.Min(g.TopLeft + d, maxR), tr = Math.Min(g.TopRight + d, maxR), br = Math.Min(g.BottomRight + d, maxR), bl = Math.Min(g.BottomLeft + d, maxR);
-        Corner(p, x0, y0, tl, 180);
-        Corner(p, x1 - 2 * tr, y0, tr, 270);
-        Corner(p, x1 - 2 * br, y1 - 2 * br, br, 0);
-        Corner(p, x0, y1 - 2 * bl, bl, 90);
-        p.CloseFigure();
-        return p;
-
-        static void Corner(GraphicsPath path, float x, float y, float radius, float start)
-        {
-            if (radius < 0.5f)
-            {
-                // a sharp corner: the point itself (x, y is the corner's box, its size 2r = 0)
-                path.AddLine(x, y, x, y);
-                return;
-            }
-            path.AddArc(x, y, 2 * radius, 2 * radius, start, 90);
-        }
+        return Draw.Rounded(x0, y0, x1, y1, tl, tr, br, bl);
     }
 
     void Present(Bitmap bmp, int left, int top, byte alpha)
@@ -245,5 +213,4 @@ sealed class FrameForm : Form
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
 }

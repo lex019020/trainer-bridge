@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using TrainerBridge.Core;
 
 namespace TrainerBridge.Ui;
@@ -9,7 +8,7 @@ namespace TrainerBridge.Ui;
 /// and the B badge whose ring fills while B is held (the switch fires when it is full). Never takes focus, clicks
 /// pass through.
 /// </summary>
-sealed class OverlayForm : Form
+sealed class OverlayForm : ClickThroughForm
 {
     readonly Func<OverlayState> _state;
     readonly string _corner;
@@ -18,11 +17,15 @@ sealed class OverlayForm : Form
     readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
     OverlayState? _last;
     int _topMostTick;
+    readonly FontCache _fonts = new();
 
     // B held for the switch: its progress, and how it ended
     HoldProgress? _hold;
     DateTime _holdEndUtc;
-    /// <summary>A press of B shorter than this is a shift: nothing shows (the engine takes the step back after it too).</summary>
+    /// <summary>
+    /// A press of B shorter than QuietMs is a shift: nothing shows (the engine takes the step back after it too). The ring
+    /// flashes for FlashMs when the switch fires and empties in FadeMs when B is let go early.
+    /// </summary>
     const int QuietMs = 400, FlashMs = 500, FadeMs = 220;
 
     // the highlight slides between SIM (0) and ERG (1)
@@ -32,17 +35,15 @@ sealed class OverlayForm : Form
 
     /// <param name="minusColor">The left Click's "−" (the step down while it is in use); the colour of "+" when null.</param>
     public OverlayForm(Func<OverlayState> state, string corner, Color switchColor, Color upColor, Color? minusColor = null)
+        : base(excludeFromCapture: false)
     {
         _state = state;
         _corner = corner;
         _switchColor = switchColor;
         _upColor = upColor;
         _minusColor = minusColor ?? upColor;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
         TopMost = true;
-        StartPosition = FormStartPosition.Manual;
-        BackColor = Color.FromArgb(18, 18, 22);
+        BackColor = Dark;
         Opacity = 0.82;
         DoubleBuffered = true;
         Text = "Trainer Bridge";
@@ -64,23 +65,9 @@ sealed class OverlayForm : Form
         if (h.Letter != "B" || h.What != "ERG / SIM") return;
         if (h.Stage != HoldStage.Started && _hold is { } was && was.StartUtc != h.StartUtc) return;
         _hold = h;
-        _holdSeconds = (h.DurationMs / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
         _holdEndUtc = DateTime.UtcNow;
         _anim.Start();
         Invalidate();
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
-            var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            return cp;
-        }
     }
 
     protected override void OnLoad(EventArgs e)
@@ -90,6 +77,7 @@ sealed class OverlayForm : Form
         _timer.Start();
     }
 
+    /// <summary>In its corner of the main screen's work area, at this screen's dpi; again when the displays change.</summary>
     void Place()
     {
         float s = DeviceDpi / 96f;
@@ -99,8 +87,16 @@ sealed class OverlayForm : Form
         int x = _corner.EndsWith("Left", StringComparison.OrdinalIgnoreCase) ? wa.Left + m : wa.Right - Width - m;
         int y = _corner.StartsWith("Bottom", StringComparison.OrdinalIgnoreCase) ? wa.Bottom - Height - m : wa.Top + m;
         Location = new Point(x, y);
-        using var path = Rounded(new RectangleF(0, 0, Width, Height), 14 * s);
+        using var path = Draw.Rounded(new RectangleF(0, 0, Width, Height), 14 * s);
+        var old = Region;
         Region = new Region(path);
+        old?.Dispose();
+    }
+
+    protected override void OnDisplayChanged()
+    {
+        _fonts.Clear();   // (the badges' sizes in pixels follow the dpi)
+        Place();
     }
 
     void Tick()
@@ -121,10 +117,9 @@ sealed class OverlayForm : Form
             _last = st;
             Invalidate();
         }
-        // Full-screen apps can push the window down; re-assert top-most every few seconds without activating.
-        // (no SWP_SHOWWINDOW: the tray hides the overlay while MyWhoosh is not running)
-        if (Visible && ++_topMostTick % 15 == 0)
-            SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        // full-screen apps can push the window down: top-most again every few seconds (the tray hides the overlay while
+        // MyWhoosh is not running: it stays hidden)
+        if (Visible && ++_topMostTick % 15 == 0) ReassertTopMost();
     }
 
     static bool IsSwitchMode(string mode) => mode is "SIM" or "FLAT" or "ERG";
@@ -142,9 +137,9 @@ sealed class OverlayForm : Form
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         float s = DeviceDpi / 96f;
 
-        using var mid = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Point);
-        using var seg = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold, GraphicsUnit.Point);
-        using var small = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+        var mid = _fonts.Get(Regular, 13, FontStyle.Regular, GraphicsUnit.Point);
+        var seg = _fonts.Get(Semibold, 10.5f, FontStyle.Bold, GraphicsUnit.Point);
+        var small = _fonts.Get(Regular, 9.5f, FontStyle.Regular, GraphicsUnit.Point);
         using var white = new SolidBrush(Color.White);
         using var grey = new SolidBrush(Color.FromArgb(170, 170, 180));
         using var amber = new SolidBrush(Color.FromArgb(255, 190, 60));
@@ -152,16 +147,8 @@ sealed class OverlayForm : Form
         // the big number: what "+" / B change now (the gear; the workout's intensity in ERG; the own ERG's power),
         // smaller when it has three digits, its unit under it, and the two buttons beside it
         string value = st.BigText;
-        float pt = 46;
-        Font big = new("Segoe UI Semibold", pt, FontStyle.Bold, GraphicsUnit.Point);
-        while (pt > 26 && g.MeasureString(value, big).Width > 92 * s)
-        {
-            big.Dispose();
-            big = new Font("Segoe UI Semibold", pt -= 4, FontStyle.Bold, GraphicsUnit.Point);
-        }
-        var bigSize = g.MeasureString(value, big);
-        g.DrawString(value, big, white, 6 * s, (8 * s) + (78 * s - bigSize.Height) / 2);
-        big.Dispose();
+        var big = BigFont(g, value, s);
+        g.DrawString(value, big, white, 6 * s, (8 * s) + (78 * s - _bigSize.Height) / 2);
         g.DrawString(st.UnitText, small, grey, 12 * s, 86 * s);
         bool live = st.App == LinkDot.On;
         Badge(g, s, 112, 32, 20, "+", _upColor, live);
@@ -201,6 +188,26 @@ sealed class OverlayForm : Form
         }
     }
 
+    const string Regular = "Segoe UI", Semibold = "Segoe UI Semibold";
+
+    // the big number's size in points and its measure, for its text at this dpi: measured again only when they change
+    string? _bigText;
+    float _bigScale, _bigPt;
+    SizeF _bigSize;
+
+    /// <summary>The big number's font: 46 pt, smaller (4 pt at a time, down to 26) until it fits beside the buttons.</summary>
+    Font BigFont(Graphics g, string value, float s)
+    {
+        if (value != _bigText || s != _bigScale)
+        {
+            float pt = 46;
+            var font = _fonts.Get(Semibold, pt, FontStyle.Bold, GraphicsUnit.Point);
+            while (pt > 26 && g.MeasureString(value, font).Width > 92 * s) font = _fonts.Get(Semibold, pt -= 4, FontStyle.Bold, GraphicsUnit.Point);
+            (_bigText, _bigScale, _bigPt, _bigSize) = (value, s, pt, g.MeasureString(value, font));
+        }
+        return _fonts.Get(Semibold, _bigPt, FontStyle.Bold, GraphicsUnit.Point);
+    }
+
     /// <summary>The size of a link's drawing and the gap between two, at 96 dpi.</summary>
     const float LinkSize = 20, LinkGap = 8;
 
@@ -226,21 +233,19 @@ sealed class OverlayForm : Form
         g.DrawLine(line, a, b);
     }
 
-    /// <summary>How long B is held for the switch, as the engine said with the last hold (shown in the caption).</summary>
-    string _holdSeconds = "3";
-
     /// <summary>A Click button's badge: a coloured circle with its letter (dimmed while it does nothing).</summary>
-    static void Badge(Graphics g, float s, float cx0, float cy0, float d0, string letter, Color color, bool live)
+    void Badge(Graphics g, float s, float cx0, float cy0, float d0, string letter, Color color, bool live)
     {
         float cx = cx0 * s, cy = cy0 * s, d = d0 * s;
         int alpha = live ? 255 : 90;
-        using (var fill = new SolidBrush(Color.FromArgb(alpha, color))) g.FillEllipse(fill, cx - d / 2, cy - d / 2, d, d);
-        bool light = (0.299 * color.R + 0.587 * color.G + 0.114 * color.B) / 255 > 0.62;
-        using var text = new SolidBrush(Color.FromArgb(alpha, light ? Color.FromArgb(18, 18, 22) : Color.White));
-        using var font = new Font("Segoe UI Semibold", d * (letter is "+" or "−" ? 0.85f : 0.58f), FontStyle.Bold, GraphicsUnit.Pixel);
+        var font = _fonts.Get(Semibold, d * (letter is "+" or "−" ? 0.85f : 0.58f), FontStyle.Bold, GraphicsUnit.Pixel);
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(letter, font, text, new RectangleF(cx - d / 2, cy - d / 2 + (letter is "+" or "−" ? -d * 0.06f : d * 0.03f), d, d), fmt);
+        Draw.Badge(g, new RectangleF(cx - d / 2, cy - d / 2, d, d), 0, Color.FromArgb(alpha, color), null, letter, font,
+            letter is "+" or "−" ? -d * 0.06f : d * 0.03f, Color.FromArgb(alpha, Dark), Color.FromArgb(alpha, Color.White), fmt);
     }
+
+    /// <summary>The window's background, and the letters on light badges.</summary>
+    static readonly Color Dark = Color.FromArgb(18, 18, 22);
 
     /// <summary>While B is held: where it switches to and how long is left.</summary>
     string? HoldText(OverlayState st)
@@ -264,19 +269,19 @@ sealed class OverlayForm : Form
 
         var box = new RectangleF(Col * s, 10 * s, 116 * s, 28 * s);
         using (var back = new SolidBrush(Color.FromArgb(46, 46, 54)))
-        using (var path = Rounded(box, box.Height / 2)) g.FillPath(back, path);
+        using (var path = Draw.Rounded(box, box.Height / 2)) g.FillPath(back, path);
         float segW = box.Width / 3, inset = 2.5f * s;
         var hl = new RectangleF(box.X + inset + (float)_slide * segW, box.Y + inset, segW - 2 * inset, box.Height - 2 * inset);
         // white for SIM, a light blue for FLAT, amber for ERG (blended while it slides)
         var flat = Color.FromArgb(130, 195, 255);
-        var hlColor = _slide <= 1 ? Mix(Color.White, flat, _slide) : Mix(flat, Color.FromArgb(255, 190, 60), _slide - 1);
+        var hlColor = _slide <= 1 ? Draw.Mix(Color.White, flat, _slide) : Draw.Mix(flat, Color.FromArgb(255, 190, 60), _slide - 1);
         using (var hlBrush = new SolidBrush(hlColor))
-        using (var path = Rounded(hl, hl.Height / 2)) g.FillPath(hlBrush, path);
+        using (var path = Draw.Rounded(hl, hl.Height / 2)) g.FillPath(hlBrush, path);
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        using var dark = new SolidBrush(Color.FromArgb(18, 18, 22));
+        using var dark = new SolidBrush(Dark);
         using var dim = new SolidBrush(Color.FromArgb(150, 150, 160));
         using var off = new SolidBrush(Color.FromArgb(85, 85, 95));
-        using var small = new Font(font.FontFamily, font.Size * 0.86f, font.Style, font.Unit);
+        var small = _fonts.Get(font.FontFamily.Name, font.Size * 0.86f, font.Style, font.Unit);
         string[] names = ["SIM", "FLAT", "ERG"];
         for (int i = 0; i < 3; i++)
         {
@@ -288,11 +293,8 @@ sealed class OverlayForm : Form
         // the B badge: what switches it, a ring around it like the other "hold" badges
         float cx = (Col + 136) * s, cy = 24 * s, d = 22 * s, ringR = 14.5f * s;
         int alpha = st.CanSwitch ? 255 : 90;
-        using (var badge = new SolidBrush(Color.FromArgb(alpha, _switchColor))) g.FillEllipse(badge, cx - d / 2, cy - d / 2, d, d);
-        bool light = (0.299 * _switchColor.R + 0.587 * _switchColor.G + 0.114 * _switchColor.B) / 255 > 0.62;
-        using (var letter = new SolidBrush(Color.FromArgb(alpha, light ? Color.FromArgb(18, 18, 22) : Color.White)))
-        using (var lf = new Font("Segoe UI Semibold", d * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel))
-            g.DrawString("B", lf, letter, new RectangleF(cx - d / 2, cy - d / 2 + d * 0.03f, d, d), fmt);
+        Draw.Badge(g, new RectangleF(cx - d / 2, cy - d / 2, d, d), 0, Color.FromArgb(alpha, _switchColor), null, "B",
+            _fonts.Get(Semibold, d * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel), d * 0.03f, Color.FromArgb(alpha, Dark), Color.FromArgb(alpha, Color.White), fmt);
         using (var ring = new Pen(Color.FromArgb(alpha * 140 / 255, 255, 255, 255), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawArc(ring, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -60, 300);
 
@@ -326,21 +328,6 @@ sealed class OverlayForm : Form
         g.DrawArc(pen, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -90, sweep);
     }
 
-    static Color Mix(Color a, Color b, double t) =>
-        Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
-
-    static GraphicsPath Rounded(RectangleF r, float radius)
-    {
-        var p = new GraphicsPath();
-        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-        p.AddArc(r.X, r.Y, d, d, 180, 90);
-        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
-
     /// <summary>The window drawn off screen in one state (overlay-preview).</summary>
     public static Bitmap Preview(OverlayState st, HoldProgress? hold, Color switchColor, Color upColor, Color? minusColor = null)
     {
@@ -362,10 +349,15 @@ sealed class OverlayForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _timer.Dispose(); _anim.Dispose(); }
+        if (disposing)
+        {
+            _timer.Dispose();
+            _anim.Dispose();
+            _fonts.Dispose();
+            var region = Region;
+            Region = null;
+            region?.Dispose();
+        }
         base.Dispose(disposing);
     }
-
-    [DllImport("user32.dll")]
-    static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }

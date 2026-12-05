@@ -38,7 +38,7 @@ static class AppIcon
         // small sizes: a brighter flat green and bolder strokes; large: a soft top-to-bottom gradient
         bool small = px <= 24, mid = px <= 40;
         var square = new RectangleF(2 * k, 2 * k, 60 * k, 60 * k);
-        using (var path = Fluent.Round(square, 15 * k))
+        using (var path = Ui.Draw.Rounded(square, 15 * k))   // (Ui.Draw: Draw alone is this method)
         {
             if (mid)
             {

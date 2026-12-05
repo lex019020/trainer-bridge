@@ -25,10 +25,14 @@ public static class SystemChecks
     const string FirewallRuleName = "Trainer Bridge";
     const string OtherDevice = "Only needed if MyWhoosh runs on a phone, tablet or another computer: ";
 
-    public static async Task<IReadOnlyList<CheckResult>> RunAll()
+    /// <param name="myWhoosh">The lookup of MyWhoosh's app id, when the caller started it (to save the answer too);
+    /// null: looked up here.</param>
+    public static async Task<IReadOnlyList<CheckResult>> RunAll(Task<string?>? myWhoosh = null)
     {
         var exe = Environment.ProcessPath ?? "";
-        var list = new List<CheckResult> { await Bluetooth(), Bonjour(), OtherApp(), MyWhoosh() };
+        // off the UI thread: the package list takes a second or more, the others read files, processes and COM objects
+        myWhoosh ??= Task.Run(FindMyWhoosh);
+        var list = new List<CheckResult> { await Bluetooth(), await Task.Run(Bonjour), await Task.Run(OtherApp), await MyWhoosh(myWhoosh) };
         // these two only matter for MyWhoosh on another device: on this computer the connection does not leave it
         list.Add(await Task.Run(Network));
         list.Add(await Task.Run(() => Firewall(exe)));
@@ -79,12 +83,12 @@ public static class SystemChecks
             : new(title, CheckState.Ok, "None open.");
     }
 
-    static CheckResult MyWhoosh()
+    static async Task<CheckResult> MyWhoosh(Task<string?> lookup)
     {
         const string title = "MyWhoosh";
         try
         {
-            if (FindMyWhoosh() is { } aumid)
+            if (await lookup is { } aumid)
                 return new(title, CheckState.Ok, "Installed.", Tech: aumid);
             return new(title, CheckState.Warn, "Not found on this computer. Install it from the Microsoft Store (skip this if you ride " +
                 "MyWhoosh on a phone or tablet).", "Open the Store", () => Open("ms-windows-store://search/?query=MyWhoosh"));
@@ -196,8 +200,7 @@ public static class SystemChecks
 
     static Task Open(string target)
     {
-        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Log.Warn($"setup: cannot open {target}: {ex.Message}"); }
+        Shell.Open(target);
         return Task.CompletedTask;
     }
 

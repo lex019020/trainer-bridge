@@ -1,12 +1,10 @@
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Menus;
 using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Ui;
 
-/// <summary>A round badge with a Click letter, in screen pixels; optional text next to it.</summary>
 /// <summary>A round badge with a Click letter, in screen pixels; optional text next to it; <see cref="Hold"/>: the
 /// button must be held (an arc around the badge).</summary>
 readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Dim, string? Label = null, bool Hold = false)
@@ -94,6 +92,8 @@ sealed class ScreenHints : IDisposable
                 lock (_liveLock) if (_live?.Version == w.Version) _live = w with { Shape = moved };
                 _ui!.Post(_ =>
                 {
+                    // (posted before Dispose, run after it: the frame is gone)
+                    if (_disposed) return;
                     lock (_liveLock) if (_live?.Version != w.Version) return;
                     _frame.SetShape(moved, w.Screen, glideMs: 45);
                 }, null);
@@ -139,6 +139,7 @@ sealed class ScreenHints : IDisposable
     /// <summary>Call on the UI thread.</summary>
     public void Show(ScreenState st)
     {
+        if (_disposed) return;   // (a state posted to the UI thread before the bridge closed)
         _last = st;
         try { ShowHints(st); }
         catch (Exception ex) { Log.Warn($"hints: {ex.Message}"); }
@@ -369,7 +370,7 @@ sealed class ScreenHints : IDisposable
         int ld = Math.Max(30, d);
         int ds = Math.Max(24, ld * 7 / 10);                // diamond badge
         const int Gap = 18, Pad = 14, RowGap = 8;
-        using var font = HintForm.LabelFont(ld);
+        var font = _form.LabelFont(ld);
         int TextW(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(t, font).Width + 14;
         int ItemW((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds + 6 + TextW(l.Text)
             : l.Letter.Length == 0 ? TextW(l.Text)
@@ -449,7 +450,10 @@ sealed class ScreenHints : IDisposable
     }
 
     /// <summary>Call on the UI thread: a button held for an action (its badges' ring fills, flashes when it fires).</summary>
-    public void ShowHold(HoldProgress h) => _form.SetHold(h);
+    public void ShowHold(HoldProgress h)
+    {
+        if (!_disposed) _form.SetHold(h);
+    }
 
     Area _frameArea;
 
@@ -462,17 +466,16 @@ sealed class ScreenHints : IDisposable
 }
 
 /// <summary>Borderless, click-through, never-focused window shaped as the badges and the frame; left out of screen captures.</summary>
-sealed class HintForm : Form
+sealed class HintForm : ClickThroughForm
 {
     IReadOnlyList<HintBadge> _badges = [];
     Rectangle? _frame, _panel;
     const int FrameWidth = 7;
-    readonly bool _excludeFromCapture;
     readonly Color FrameColor;
 
-    public HintForm(bool excludeFromCapture, Color frameColor)
+    // (left out of captures: the bridge reads the screen to recognise MyWhoosh, its own hints must not be in them)
+    public HintForm(bool excludeFromCapture, Color frameColor) : base(excludeFromCapture)
     {
-        _excludeFromCapture = excludeFromCapture;
         FrameColor = frameColor;
         _holdTimer.Tick += (_, _) =>
         {
@@ -480,17 +483,12 @@ sealed class HintForm : Form
             Invalidate();
         };
         _alertTimer.Tick += (_, _) => Invalidate();
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
         TopMost = true;
-        StartPosition = FormStartPosition.Manual;
         BackColor = Color.FromArgb(22, 22, 28);
         Opacity = 0.95; // also makes the layered window visible
         DoubleBuffered = true;
         Text = "Trainer Bridge hints";
     }
-
-    protected override bool ShowWithoutActivation => true;
 
     // ---- an alert: the legend's panel pulses between two oranges inside a bright edge (the Zwift step's "press the left
     // Click now", which the dark panel of the other hints did not make stand out: 2026-12-04 the press came 6 s late)
@@ -513,13 +511,11 @@ sealed class HintForm : Form
         if (!_alertTimer.Enabled || _panel is not { } p) return;
         double t = (DateTime.UtcNow - _alertSinceUtc).TotalMilliseconds / AlertPeriodMs;
         double k = (1 + Math.Sin(2 * Math.PI * t)) / 2;
-        var fill = Color.FromArgb((int)(AlertDark.R + (AlertBright.R - AlertDark.R) * k), (int)(AlertDark.G + (AlertBright.G - AlertDark.G) * k),
-            (int)(AlertDark.B + (AlertBright.B - AlertDark.B) * k));
         var r = p; r.Offset(-Left, -Top);
-        using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, r);
+        using (var brush = new SolidBrush(Draw.Mix(AlertDark, AlertBright, k))) g.FillRectangle(brush, r);
         const int Edge = 6;
         var e = Rectangle.Inflate(r, -Edge / 2, -Edge / 2);
-        using var path = RoundedRect(e, 16 - Edge / 2);
+        using var path = Draw.Rounded(e, PanelRadius - Edge / 2);
         using var pen = new Pen(AlertEdge, Edge);
         g.DrawPath(pen, path);
     }
@@ -528,7 +524,10 @@ sealed class HintForm : Form
     HoldProgress? _hold;
     DateTime _holdEndUtc;
     readonly System.Windows.Forms.Timer _holdTimer = new() { Interval = 16 };
-    /// <summary>Nothing shows for a short press (most presses of a button that can also be held).</summary>
+    /// <summary>
+    /// Nothing shows for a press shorter than HoldQuietMs (most presses of a button that can also be held); the ring
+    /// flashes for HoldFlashMs when the action fires and empties in HoldFadeMs when the button is let go early.
+    /// </summary>
     const int HoldQuietMs = 220, HoldFlashMs = 380, HoldFadeMs = 200;
 
     public void SetHold(HoldProgress h)
@@ -587,35 +586,8 @@ sealed class HintForm : Form
         }
     }
 
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
-            var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            return cp;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        // the bridge reads the screen to recognise MyWhoosh: its own hints must not be in those captures
-        if (_excludeFromCapture) SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE);
-    }
-
-    static GraphicsPath RoundedRect(Rectangle r, int radius)
-    {
-        var p = new GraphicsPath();
-        int dd = radius * 2;
-        p.AddArc(r.X, r.Y, dd, dd, 180, 90);
-        p.AddArc(r.Right - dd, r.Y, dd, dd, 270, 90);
-        p.AddArc(r.Right - dd, r.Bottom - dd, dd, dd, 0, 90);
-        p.AddArc(r.X, r.Bottom - dd, dd, dd, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
+    /// <summary>The legend panel's corners.</summary>
+    const int PanelRadius = 16;
 
     /// <summary>Debug: the badges and the legend as they show now, drawn onto a screen capture.</summary>
     public void Compose(Graphics g, Point origin)
@@ -637,19 +609,34 @@ sealed class HintForm : Form
     /// <summary>Above the other top-most windows (the frame), without taking the focus.</summary>
     public void Raise()
     {
-        if (Visible) SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST, NOSIZE | NOMOVE | NOACTIVATE
+        if (Visible) ReassertTopMost();
     }
 
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    // the fonts of the badges and labels by size (several badges and a legend repainted every 16 ms while a button is held)
+    readonly FontCache _fonts = new();
+    const string Semibold = "Segoe UI Semibold";
 
-    public static Font LabelFont(int d) => new("Segoe UI Semibold", d * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+    /// <summary>The words' font next to a badge <paramref name="d"/> pixels wide; the window's: never dispose it.</summary>
+    public Font LabelFont(int d) => _fonts.Get(Semibold, d * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
 
-    static Rectangle LabelRect(HintBadge b)
+    Rectangle LabelRect(HintBadge b)
     {
         if (b.Label is null) return Rectangle.Empty;
-        using var f = LabelFont(b.Diameter);
-        var size = TextRenderer.MeasureText(b.Label, f);
+        var size = TextRenderer.MeasureText(b.Label, LabelFont(b.Diameter));
         return new Rectangle(b.X + b.Outer + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
+    }
+
+    /// <summary>Where SetHints put the window: in screen pixels, like the badges.</summary>
+    Rectangle _placed;
+
+    /// <summary>
+    /// The hints are placed by every SetHints (from the main screen's bounds then); only a dpi change moves the window
+    /// itself: Windows moves and scales it as for an ordinary window, which would no longer match its shape.
+    /// </summary>
+    protected override void OnDisplayChanged()
+    {
+        _fonts.Clear();   // (the badges' sizes follow the screen's: the old ones are not drawn again)
+        if (!_placed.IsEmpty && Bounds != _placed) Bounds = _placed;
     }
 
     public void SetHints(IReadOnlyList<HintBadge> badges, Rectangle? frame, Rectangle? panel = null)
@@ -669,14 +656,14 @@ sealed class HintForm : Form
         if (frame is { } f) parts.Add(Rectangle.Inflate(f, FrameWidth, FrameWidth));
         if (panel is { } pn) parts.Add(pn);
         int left = parts.Min(p => p.Left), top = parts.Min(p => p.Top), right = parts.Max(p => p.Right), bottom = parts.Max(p => p.Bottom);
-        Bounds = new Rectangle(left, top, right - left, bottom - top);
+        Bounds = _placed = new Rectangle(left, top, right - left, bottom - top);
 
         // window shape = hollow frame ∪ legend panel ∪ badge circles ∪ label boxes (in window coordinates)
         var region = new Region(Rectangle.Empty);
         if (panel is { } lp)
         {
             var r = lp; r.Offset(-left, -top);
-            using var rounded = RoundedRect(r, 16);
+            using var rounded = Draw.Rounded(r, PanelRadius);
             region.Union(rounded);
         }
         if (frame is { } fr)
@@ -705,6 +692,20 @@ sealed class HintForm : Form
         TopMost = true;
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _holdTimer.Dispose();
+            _alertTimer.Dispose();
+            _fonts.Dispose();
+            var region = Region;
+            Region = null;
+            region?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         try { PaintHints(e); }
@@ -731,6 +732,7 @@ sealed class HintForm : Form
             g.DrawRectangle(inner, i.X, i.Y, i.Width - 1, i.Height - 1);
         }
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        using var middle = new StringFormat { LineAlignment = StringAlignment.Center };
         foreach (var b in _badges)
         {
             var r = new RectangleF(b.X - b.Diameter / 2 - Left, b.Y - b.Diameter / 2 - Top, b.Diameter, b.Diameter);
@@ -747,35 +749,24 @@ sealed class HintForm : Form
                 if (b.Label is { } word)
                 {
                     var wr = LabelRect(b); wr.Offset(-Left, -Top);
-                    using var wf = LabelFont(b.Diameter);
                     using var wb = new SolidBrush(Color.White);
-                    g.DrawString(word, wf, wb, new RectangleF(wr.X + 8, wr.Y, wr.Width - 8, wr.Height), new StringFormat { LineAlignment = StringAlignment.Center });
+                    g.DrawString(word, LabelFont(b.Diameter), wb, new RectangleF(wr.X + 8, wr.Y, wr.Width - 8, wr.Height), middle);
                 }
                 continue;
             }
-            var fill = b.Dim ? Blend(b.Color, BackColor, 0.55) : b.Color;
-            using (var brush = new SolidBrush(fill)) g.FillEllipse(brush, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+            // a dimmed badge (a tile already chosen): its colour faded into the panel's, a grey ring and grey letter
+            var fill = b.Dim ? Draw.Mix(b.Color, BackColor, 0.55) : b.Color;
             using var ring = new Pen(b.Dim ? Color.FromArgb(110, 110, 120) : Color.White, Math.Max(1.5f, b.Diameter / 16f));
-            float inset = ring.Width / 2 + 0.5f;
-            g.DrawEllipse(ring, r.X + inset, r.Y + inset, r.Width - 2 * inset, r.Height - 2 * inset);
-            using var font = new Font("Segoe UI Semibold", b.Diameter * (b.Letter == "−" ? 0.7f : 0.5f), FontStyle.Bold, GraphicsUnit.Pixel);
-            bool light = (0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B) / 255 > 0.62;
-            using var text = new SolidBrush(light ? Color.FromArgb(25, 25, 30) : b.Dim ? Color.FromArgb(185, 185, 195) : Color.White);
-            g.DrawString(b.Letter, font, text, new RectangleF(r.X, r.Y + b.Diameter * 0.03f, r.Width, r.Height), fmt);
+            var font = _fonts.Get(Semibold, b.Diameter * (b.Letter == "−" ? 0.7f : 0.5f), FontStyle.Bold, GraphicsUnit.Pixel);
+            Draw.Badge(g, r, 1, fill, ring, b.Letter, font, b.Diameter * 0.03f, Color.FromArgb(25, 25, 30),
+                b.Dim ? Color.FromArgb(185, 185, 195) : Color.White, fmt);
             if (b.Label is { } label)
             {
                 var lr = LabelRect(b); lr.Offset(-Left, -Top);
-                using var lf = LabelFont(b.Diameter);
                 using var white = new SolidBrush(Color.White);
-                g.DrawString(label, lf, white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), new StringFormat { LineAlignment = StringAlignment.Center });
+                g.DrawString(label, LabelFont(b.Diameter), white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), middle);
             }
             PaintHold(g, b);
         }
-
-        static Color Blend(Color a, Color b, double t) =>
-            Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
     }
-
-    const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
 }

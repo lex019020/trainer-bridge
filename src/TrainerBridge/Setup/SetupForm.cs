@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using TrainerBridge.Ble;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Setup;
@@ -39,6 +38,11 @@ public sealed class SetupForm : Form
     readonly FluentButton _recheck;
     readonly ToolTip _tips = new();
     bool _checking;
+    /// <summary>
+    /// MyWhoosh's app id (saved as MyWhooshLaunch), looked up off the UI thread when the window opens and again by
+    /// each "Check again"; the check shows it, Save writes it.
+    /// </summary>
+    Task<string?>? _myWhoosh;
 
     // 2: devices
     readonly DeviceScanner? _scanner;
@@ -209,6 +213,7 @@ public sealed class SetupForm : Form
         p1.Controls.Add(_checks);
         _recheck = new FluentButton("Check again") { Margin = Padding.Empty };
         _recheck.Click += async (_, _) => await RunChecks();
+        if (!preview) _myWhoosh = Task.Run(SystemChecks.FindMyWhoosh);
         p1.Controls.Add(_recheck);
 
         // 2: devices
@@ -264,8 +269,9 @@ public sealed class SetupForm : Form
             switch (e.Link?.LinkData)
             {
                 case "folder": OpenBridgeFolder(); break;
-                case "zwift-install": InstallZwift(); break;
-                case "zwift-download": OpenUrl(ZwiftInstall.DownloadUrl); break;
+                // (back in the window Zwift is looked for again)
+                case "zwift-install": _zwiftStale = true; InstallZwift(); break;
+                case "zwift-download": _zwiftStale = true; OpenUrl(ZwiftInstall.DownloadUrl); break;
                 case "zwift-choose": ChooseZwift(); break;
                 default: CopyContact(); break;
             }
@@ -429,6 +435,19 @@ public sealed class SetupForm : Form
         FitScreen();
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            // (not in Controls: the form does not dispose them by itself)
+            _scanTimer.Dispose();
+            _copyBack?.Dispose();
+            _tips.Dispose();
+            _scanner?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
     /// <summary>
     /// The window sized so that no page scrolls: as tall as its tallest page (with the left Click's choice shown); if the
     /// screen is not that tall, wider (the gears page then puts SIM and FLAT side by side); on a screen where even that
@@ -541,11 +560,13 @@ public sealed class SetupForm : Form
             ["InstallUpdates"] = _installUpdates.Checked,
         };
         foreach (var (key, value) in _gears.Values()) values[key] = value;
-        try
+        // (looked up off the UI thread; not done yet, seconds after the window opened: the saved one stays)
+        if (_myWhoosh is { IsCompletedSuccessfully: true } found)
         {
-            if (SystemChecks.FindMyWhoosh() is { } aumid) values["MyWhooshLaunch"] = @"shell:AppsFolder\" + aumid;
+            if (found.Result is { } aumid) values["MyWhooshLaunch"] = @"shell:AppsFolder\" + aumid;
         }
-        catch (Exception ex) { Log.Warn($"setup: MyWhoosh not looked up: {ex.Message}"); }
+        else if (_myWhoosh is { IsFaulted: true } failed) Log.Warn($"setup: MyWhoosh not looked up: {failed.Exception?.InnerException?.Message}");
+        else if (_myWhoosh is not null) Log.Info("setup: MyWhoosh is still being looked up: MyWhooshLaunch stays as it was");
         RestartNeeded = values.Any(kv => !LiveKeys.Contains(kv.Key) && !ConfigFile.Same(_cfg, kv.Key, kv.Value));
         try
         {
@@ -559,8 +580,10 @@ public sealed class SetupForm : Form
         }
         var problems = new List<string>();
         Try("start with Windows", () => { if (Autostart.AtSignIn != _signIn.Checked) Autostart.AtSignIn = _signIn.Checked; });
-        Try("desktop shortcut", () => Autostart.SetShortcut(Autostart.DesktopShortcut, _desktop.Checked));
-        Try("Start menu shortcut", () => Autostart.SetShortcut(Autostart.StartMenuShortcut, _startMenu.Checked));
+        // (like the sign-in: only a change, so that a save does not rewrite the shortcuts each time)
+        foreach (var (what, path, on) in new[] { ("desktop shortcut", Autostart.DesktopShortcut, _desktop.Checked),
+            ("Start menu shortcut", Autostart.StartMenuShortcut, _startMenu.Checked) })
+            Try(what, () => { if (Autostart.HasShortcut(path) != on) Autostart.SetShortcut(path, on); });
         if (problems.Count > 0)
             MessageBox.Show(this, "Saved, but this did not work:\n" + string.Join("\n", problems), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return true;
@@ -578,18 +601,25 @@ public sealed class SetupForm : Form
     {
         if (_checked) return Task.CompletedTask;
         _checked = true;
-        return RunChecks();
+        return RunChecks(again: false);
     }
 
-    async Task RunChecks()
+    /// <param name="again">MyWhoosh looked up again (it may be installed now); the first check takes the window's lookup.</param>
+    async Task RunChecks(bool again = true)
     {
-        if (_checking) return;
+        if (_checking || IsDisposed) return;
         _checking = true;
         _recheck.Enabled = false;
         FillChecks(null);
-        try { FillChecks(await SystemChecks.RunAll()); }
-        catch (Exception ex) { FillChecks([new CheckResult("Checks", CheckState.Unknown, "Could not check.", Tech: ex.Message)]); }
-        finally { _checking = false; _recheck.Enabled = true; }
+        if (again || _myWhoosh is null) _myWhoosh = Task.Run(SystemChecks.FindMyWhoosh);
+        // (the window may have been closed while the checks ran: nothing more then)
+        try
+        {
+            var results = await SystemChecks.RunAll(_myWhoosh);
+            if (!IsDisposed) FillChecks(results);
+        }
+        catch (Exception ex) { if (!IsDisposed) FillChecks([new CheckResult("Checks", CheckState.Unknown, "Could not check.", Tech: ex.Message)]); }
+        finally { if (!IsDisposed) { _checking = false; _recheck.Enabled = true; } }
     }
 
     void FillChecks(IReadOnlyList<CheckResult>? results)
@@ -630,7 +660,7 @@ public sealed class SetupForm : Form
                     {
                         button.Enabled = false;
                         try { await action(); } catch (Exception ex) { Log.Warn($"setup: {label}: {ex.Message}"); }
-                        await RunChecks();
+                        if (!IsDisposed) await RunChecks();
                     };
                 }
                 var row = _checks.AddRow(r.Title, r.Detail, button, glyph);
@@ -646,7 +676,7 @@ public sealed class SetupForm : Form
 
     void AddRole(TableLayoutPanel page, string title, DeviceIcon.Shape shape, ComboBox box, DeviceKind kind, string wakeHint, bool canSkip)
     {
-        var glyph = new Glyph { Kind = GlyphKind.Pending, Size = new Size(14, 14), Margin = new Padding(0, 3, 6, 0) };
+        var glyph = new Glyph { Kind = GlyphKind.Pending, Margin = new Padding(0, 3, 6, 0) };
         var pill = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary, new Padding(0, 2, 0, 0));
         var trailing = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = Padding.Empty };
         trailing.Controls.Add(glyph);
@@ -710,15 +740,29 @@ public sealed class SetupForm : Form
     const string ZwiftInstallLink = "Install Zwift", ZwiftDownloadLink = "zwift.com", ZwiftChooseLink = "Choose ZwiftLauncher.exe",
         ZwiftOtherLink = "Choose another";
 
+    /// <summary>The Zwift launcher as last looked for, and whether winget is there to install it.</summary>
+    string? _zwiftFound;
+    bool _wingetThere, _zwiftStale = true;
+    DateTime _zwiftLookedUtc;
+    static readonly TimeSpan ZwiftLookAgain = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Whether the Zwift app is there: where it was found (another can be chosen), or how to get it: winget installs it
     /// (when Windows has winget), zwift.com/download, or the launcher chosen by hand when it is in a folder of its own.
     /// </summary>
     string ZwiftThere()
     {
-        if (WinZwift.FindLauncher(_zwiftLauncher) is { } found)
+        // the window looks again when it is activated (after each message box, alt-tab): from the disk only after
+        // Install Zwift / zwift.com / Choose, or every few seconds (Zwift installed some other way)
+        if (_zwiftStale || DateTime.UtcNow - _zwiftLookedUtc > ZwiftLookAgain)
+        {
+            _zwiftFound = WinZwift.FindLauncher(_zwiftLauncher);
+            _wingetThere = _zwiftFound is null && WinZwift.Winget() is not null;
+            (_zwiftLookedUtc, _zwiftStale) = (DateTime.UtcNow, false);
+        }
+        if (_zwiftFound is { } found)
             return $" Found in {Path.GetDirectoryName(found)}. {ZwiftOtherLink}.";
-        string get = WinZwift.Winget() is not null
+        string get = _wingetThere
             ? $"{ZwiftInstallLink} (winget gets it from Zwift's site) or download it from {ZwiftDownloadLink}"
             : $"Download it from {ZwiftDownloadLink}";
         return $" Not found on this computer. {get}. In a folder of its own? {ZwiftChooseLink}.";
@@ -735,11 +779,7 @@ public sealed class SetupForm : Form
         }
     }
 
-    void OpenUrl(string url)
-    {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Log.Warn($"setup: open {url}: {ex.Message}"); }
-    }
+    static void OpenUrl(string url) => Shell.Open(url);
 
     /// <summary>The Zwift launcher picked by hand (Zwift in a folder of its own); ZwiftApp.exe picked means the launcher next to it.</summary>
     void ChooseZwift()
@@ -761,6 +801,7 @@ public sealed class SetupForm : Form
         }
         // the one found by itself needs no setting (it is found again if Zwift moves)
         _zwiftLauncher = string.Equals(launcher, WinZwift.FindLauncher(null), StringComparison.OrdinalIgnoreCase) ? "" : launcher;
+        _zwiftStale = true;
         ExplainUnlock();
         Wrap();
     }
@@ -799,11 +840,7 @@ public sealed class SetupForm : Form
     }
 
     /// <summary>The folder TrainerBridge.exe is in, in Explorer (to drop the helper in); back here the line looks again.</summary>
-    void OpenBridgeFolder()
-    {
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppContext.BaseDirectory.TrimEnd('\\')}\"") { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Log.Warn($"setup: open the folder: {ex.Message}"); }
-    }
+    static void OpenBridgeFolder() => Shell.Open("explorer.exe", $"\"{AppContext.BaseDirectory.TrimEnd('\\')}\"");
 
     protected override void OnActivated(EventArgs e)
     {
@@ -879,15 +916,19 @@ public sealed class SetupForm : Form
     /// <summary>Devices of the kind go into the box; the strongest is chosen while nothing was chosen by hand.</summary>
     void Offer(ComboBox box, DeviceKind kind, bool touched)
     {
-        foreach (var d in _scan.OfKind(kind))
+        // one look at the scan: the Bluetooth watcher adds to it meanwhile, and the strongest one must be one put in the box
+        var found = _scan.OfKind(kind);
+        foreach (var d in found)
         {
             if (box.Items.Cast<Choice>().Any(c => c.Address.Equals(d.AddressText, StringComparison.OrdinalIgnoreCase))) continue;
             box.Items.Add(new Choice(d.AddressText, $"{Friendly(d)}  ({d.AddressText})"));
         }
-        if (touched || _scan.Best(kind) is not { } best) return;
+        if (touched || found.OrderByDescending(d => d.Rssi).FirstOrDefault() is not { } best) return;
         bool nothing = box == _click || box == _leftClick ? box.SelectedIndex <= 0 : box.SelectedIndex < 0 && box.Text.Length == 0;
         if (!nothing) return;
-        box.SelectedItem = box.Items.Cast<Choice>().First(c => c.Address.Equals(best.AddressText, StringComparison.OrdinalIgnoreCase));
+        // (in the timer's tick: never throws)
+        if (box.Items.Cast<Choice>().FirstOrDefault(c => c.Address.Equals(best.AddressText, StringComparison.OrdinalIgnoreCase)) is { } choice)
+            box.SelectedItem = choice;
     }
 
     void TakeFromList()
