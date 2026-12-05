@@ -1,12 +1,16 @@
 # Trainer Bridge — plan for a personal utility: ERG and custom gears from the Zwift Click v2 for MyWhoosh
 
+> **A working log, kept as written.** It starts with the plan of 2026-11-13 and goes on, day by day, with what was
+> tried, measured on the rides and decided. Older sections describe what was true then; what the bridge does now is in
+> [README.md](README.md). The verified facts about the trainer, the Clicks, DirCon and MyWhoosh's screens are here.
+
 A plan for a separate Claude Code session. Written 2026-11-13 from a live check on the laptop by the TV.
-A personal non-commercial utility. Device addresses and the computer name are replaced here with placeholders: the real ones go in `config.json`
-and `scripts\laptop.host`.
+It began as a personal utility; it is free software under the GPL-3.0 now (public since 2026-12-01). Device addresses
+and the computer name are replaced here with placeholders: the real ones go in `config.json` and `scripts\laptop.host`.
 
 ## Goal
 
-A small Windows program on the laptop by the TV that replaces BikeControl's paid features:
+A small Windows program on the laptop by the TV that does what BikeControl offers as paid features, for free:
 
 1. **ERG works.** MyWhoosh workouts hold the target power on the trainer.
 2. **Custom virtual gears from the right-side Zwift Click v2** in free ride: "+" up, "B" down.
@@ -78,6 +82,10 @@ Power meter (optional) ────────►│  (laptop)      │
   Remove the real D500 from MyWhoosh's saved devices ("Reset H/W Save Data" and reconnect only what is needed).
 
 ## Behavior
+
+The design of 2026-11-13 (power targets, 85 kg, Indoor Bike Data 4 times a second). Since then the gears ride the
+trainer's own simulation mode (`TrainerSim`), the weight is read in MyWhoosh and the data goes out twice a second:
+see "Iteration 2" and README.
 
 ### ERG (workouts)
 MyWhoosh sends Set Target Power → the bridge passes it to the trainer as is, limited to 0..1000 W.
@@ -156,7 +164,8 @@ do not copy whole files. Files needed: `lib/bluetooth/devices/zwift/constants.da
 ## Technologies and structure
 
 - .NET 10, C#, `net10.0-windows10.0.19041.0`; WinRT BLE; `TcpListener`; WinForms for the gear window.
-  One framework-dependent build (the required runtimes are on the laptop).
+  At first one framework-dependent build (the required runtimes were on the laptop); since 0.2.0 one self-contained
+  `TrainerBridge.exe` (`scripts\release.ps1`).
 - `TrainerBridge` — the app; `TrainerBridge.Core` — pure logic (FTMS encoding, DirCon, Click parsing,
   gear physics); `TrainerBridge.Tests` — xUnit.
 - Settings — `%APPDATA%\TrainerBridge\config.json`: trainer and Click addresses, weight, wheel circumference, gear table,
@@ -241,8 +250,8 @@ the D500 in simulation mode computes honest physics with a mass of ~75 kg.
 Not done / not checked:
 - a continuous one-hour ride (there were two rides of ~30 min with bridge restarts between them);
 - how the gears feel in the new mode on the bike, and calibration (`TrainerGearRatio` 2.6, `CdA` 0.4);
-- autostart (currently a desktop shortcut);
-- the app icon (currently the default one).
+- autostart (then a desktop shortcut; since 0.2.0 "start with Windows" in the setup);
+- the app icon (then the default one; the logo since 0.4.0).
 
 ## Iteration 2 — done (after 0.1.0)
 
@@ -266,7 +275,7 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
 
 ## Iteration 2 — plan
 
-1. **Check and calibrate the gears** while riding: the shift, the feel on the flat and on climbs, comparison with `Power`;
+1. **Check and calibrate the gears** (done over the rides since; see "Gears: what the rides show") while riding: the shift, the feel on the flat and on climbs, comparison with `Power`;
    a one-hour ride and log analysis (`scripts/laptop.ps1 -Summary`). Turns by mouse click are checked; badges — look at them while riding.
 2. **Groupset presets** — superseded by "Gears: what the rides show, and the plan (2026-12-01)" below (gear
    tables from easiest / hardest / count); real groupsets stay an idea for later. The first idea (setting `Groupset`, default `Zwift24` — as now). Ratios
@@ -288,24 +297,25 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      bridge announces itself on (MSFT_NetConnectionProfile of that interface) and a firewall rule for the exe (a button:
      netsh as administrator, UAC); the last two only matter for MyWhoosh on another device;
    - devices: an active BLE scan (`DeviceScan` in the core: kind from the advertisement, strongest per kind suggested),
-     trainer and right Click chosen in lists or typed; the left Click shows as not supported yet;
+     trainer and right Click chosen in lists or typed (the left Click came with item 5);
    - rider: mass, bike, start gear, gear window corner, ReadRider, AutoConnect, LaunchOffer;
    - MyWhoosh's one-time settings as text (no pictures yet), start at sign-in (HKCU Run), desktop and Start menu shortcuts;
    - `ConfigFile` writes only the keys that differ from the defaults and keeps the rest of config.json.
    Found on the way: on a PC with a VPN adapter (a VPN's 26.x looks like Ethernet with a gateway) the bridge announced
    itself on the VPN address; now home addresses (192.168/16, 10/8, 172.16/12) come first.
    Not done: pictures in the MyWhoosh step, an installer with auto-update (Velopack would need a token for a private
-   repository's releases).4. **Navigating MyWhoosh menus with the Click** (see below). Decided (2026-11-19): do it from screenshots, like the junctions
+   repository's releases; later the bridge updates itself, see "Updates by themselves").
+4. **Navigating MyWhoosh menus with the Click** — done (see below, and "Menu map"). Decided (2026-11-19): do it from screenshots, like the junctions
    (MyWhoosh accepts mouse clicks — confirmed 2026-11-19, work can start). Screenshots of the screens are needed: the user
    takes them with the Y button (`ScreenshotOnLetterButtons`). Off the ride, on a menu screen: "+"/"B" — the adjacent item
    (cursor there, a frame in the bridge's window if MyWhoosh doesn't highlight it itself), A — press, Z — back; tailored to specific screens.
-5. **Left-side Click v2** (see below).
-6. **Click battery**: a RESET once a minute noticeably drains the Click. Measure the drain per ride; try less often
+5. **Left-side Click v2** — done (see below).
+6. **Click battery** (RESET only when needed since 2026-12-04, see "The left Click without needless RESETs"): a RESET once a minute noticeably drains the Click. Measure the drain per ride; try less often
    (RESET only before it falls asleep, with no presses) or a different keep-alive.
-7. Small things: the app icon; do not show the gear window in MyWhoosh's menu while nobody is pedaling (currently it covers the Free Ride tile);
+7. Small things: the app icon (done, 0.4.0); do not show the gear window in MyWhoosh's menu while nobody is pedaling (currently it covers the Free Ride tile);
    Click/trainer status in the tray icon tooltip.
-8. **macOS** — done by the collaborator with a Mac: their own `IPlatform` (CoreBluetooth, `dns-sd`, AppKit, ScreenCaptureKit + CGEvent),
-   details in `docs/macos.md`.
+8. **macOS** — not started. The seam is `IPlatform` (CoreBluetooth, `dns-sd`, AppKit, ScreenCaptureKit + CGEvent would
+   implement it); what is tied to Windows is listed in `docs/macos.md`.
 9. Optional: the trainer's native virtual gears through its Zwift service (`00000001-19ca-…`, like Zwift Cog) —
    if the feel through FTMS grade stops being good enough. The protocol is scouted (RideOn, bikeSim with the gear
    ratio, envSim with the grade), not implemented.
@@ -443,17 +453,17 @@ mode names: Sim, Flat, FlatInWorkout, FlatAfterWorkout, Erg, OwnErg, Idle, Resis
 
 ### A second rider's evening (2026-12-01)
 
-A second rider (her own MyWhoosh profile, Gradient off: flat with gears) rode ~2 h with both Clicks. What went wrong:
+A second rider (their own MyWhoosh profile, Gradient off: flat with gears) rode ~2 h with both Clicks. What went wrong:
 - Hold Y on the profile screen opened profile 1 although the frame was on profile 2; MyWhoosh was closed and started
   again twice. Now hold Y there opens the framed profile.
-- On the OpenBikeControl question the bridge had opened by itself, her "+" came 0.25 s before the bridge's Yes and
+- On the OpenBikeControl question the bridge had opened by itself, the rider's "+" came 0.25 s before the bridge's Yes and
   chose No (no steering until later). Now the Click presses do nothing in menus while the auto setup presses
   (`MenuNavigator.Busy`).
 - After the trainer dropped off Bluetooth for a minute, hold A in the pause menu ran the auto setup; Secondary Power
-  found two crank power meters (POWERCRANK L / R), the list was left open, and her "+" paired the first: from then
+  found two crank power meters (POWERCRANK L / R), the list was left open, and a "+" paired the first: from then
   MyWhoosh took power and cadence from it (82–91 W on the screen while the trainer measured 101–106 W). Now the list is closed when several
   devices fit.
-- Trying to fix that she pressed "Forget this device?" → Yes on the trainer tile twice: MyWhoosh dropped the bridge,
+- Trying to fix that, the rider pressed "Forget this device?" → Yes on the trainer tile twice: MyWhoosh dropped the bridge,
   but kept its DirCon connection open and left the bridge out of its lists, so only a restart of the bridge let it be
   paired again. Now a device screen without a power source while MyWhoosh has been connected 20 s or more closes the
   connection (`AutoConnect.ForgotBridge`, `DirConServer.CloseClients`).
@@ -692,3 +702,23 @@ winget is there: it fetches Zwift's own installer, cdn.zwift.com), zwift.com (Zw
 <https://forums.zwift.com/t/zwift-app-in-microsoft-store/610570>) and "Choose ZwiftLauncher.exe" (ZwiftApp.exe picked
 means the launcher next to it: the game is never started directly); found, "Found in <folder>. Choose another". The
 choice is saved as `ZwiftLauncher` only when it is not the one found by itself.
+
+### The trainer's cadence at the end of an ERG interval (2026-12-05)
+
+The rider saw a wrong cadence in MyWhoosh when a hard ERG interval went over to its rest. The ride logs show it is the
+D500's own figure: at a drop (208 → 113 W on 2026-12-02) it said 104 → 187 rpm for 8 s while the speed fell from 33
+to 30 km/h, then 0 rpm for 6 s while the rider still pushed 146 W. Its speed stays right. While the rider pushes,
+the chain turns the trainer's cog, so speed = cadence × k: k was 0.317–0.323 km/h per rpm on every ride since
+2026-11-25 (2.51–2.56 wheel turns per crank turn with the Zwift Cog; the setting `TrainerGearRatio` is 2.6), and the
+trainer's cadence disagreed with speed / k in 1–5 % of the pedalling seconds, nearly all at such drops.
+
+`TrainerCadence` (Core) sits between the trainer and MyWhoosh when no power meter gives the cadence:
+- it learns k while the trainer's figure holds steady (50–130 rpm within 3 rpm and the speed within 4 % for 3 s, at
+  60 W and 10 km/h or more), averaged over about 10 s; a steady figure 20 % or more away from k is believed after
+  15 s (another bike on the trainer);
+- learnt, while the rider pushes (25 W or more, over 5 km/h) a figure of 0 or more than 10 rpm (or 15 %) away from
+  speed / k is replaced by speed / k;
+- the log says when ("cadence: the trainer says … rpm at … km/h and … W: … rpm from the speed", at most every 10 s,
+  and "cadence: the trainer's own again"), `status` shows the bike's gear and whether it is learnt. Until k is learnt the trainer's figure goes out as it is.
+
+On the 2026-12-02 rows the drop now reads 70–112 rpm and ends at 78, as the rider pedalled.

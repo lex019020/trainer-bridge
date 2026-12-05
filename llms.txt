@@ -11,6 +11,7 @@
 - The gear window (always on top over MyWhoosh): the gear or the workout's intensity, the ride mode, and a drawing for each link (trainer, each Click, MyWhoosh): green connected, amber reconnecting, red and struck through not connected. In cinema mode (a film fills the screen in front of MyWhoosh: VLC, a browser) a small badge in that screen's top left corner instead, and MyWhoosh muted until it is in front again (`CinemaMode`, `CinemaMute`).
 - Cadence: the trainer's, checked against its flywheel speed and 0 about 3 s after the rider stops pedalling; or a power meter's or cadence sensor's crank turns (Settings → Trainer and Clicks → Cadence, `CadenceAddress`); a power meter chosen there is the bridge's (most take one connection), so its power goes to MyWhoosh through the bridge too, averaged over `MeterSmoothingS` (3 s).
 - MyWhoosh settings: Virtual Shifting off, Direct Connect on; "Trainer Bridge" as smart trainer, power and cadence.
+- Cadence: the trainer's, checked against its speed (the bike's gear is learnt from steady pedalling); where a trainer reports 0 or 180 rpm for a few seconds (a D500 at the drop of an ERG interval) the bridge sends the cadence the speed gives.
 - Privacy: no account; the only internet traffic is the update check to GitHub (`CheckUpdates: false` turns it off).
 - Not affiliated with or endorsed by Zwift, MyWhoosh or Decathlon (Van Rysel).
 

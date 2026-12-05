@@ -27,14 +27,16 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
   has gears of its own: 30 from 1.60 to 5.00, from easy spinning to a sprint in steps of about +10 % power.
 - **Left Zwift Click v2** (optional): its arrows move the frame in MyWhoosh menus and steer in a ride, "−" is easier.
   Everything works with the right Click alone.
-  The trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its parameters
-  for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single command
-  to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly linked
-  to the pedals through the Zwift Cog. The cadence MyWhoosh gets is the trainer's, checked against its flywheel speed
-  (the D500 gets it wrong for seconds when an interval changes), and 0 about 3 s after you stop pedalling. For an exact
-  one, Settings → Trainer and Clicks → Cadence takes it from a power meter or a cadence sensor on the bike (a power
-  meter then sends its power through the bridge too: MyWhoosh cannot pair it while the bridge holds it), or connect
-  Cadence in MyWhoosh to your power meter.
+- **Road feel**: the trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its
+  parameters for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single
+  command to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly
+  linked to the pedals through the Zwift Cog.
+- **Cadence**: MyWhoosh gets the trainer's cadence through the bridge. The bridge learns the bike's gear from a few
+  steady seconds of pedalling and checks every figure against the speed: when the trainer says something else (a D500
+  says 0 or 180 rpm for a few seconds when an ERG interval drops to its rest), it sends the cadence the speed gives;
+  0 about 3 s after you stop pedalling. For the pedals' own cadence, Settings → Trainer and Clicks → Cadence takes it
+  from a power meter or a cadence sensor on the bike (a power meter then sends its power through the bridge too:
+  MyWhoosh cannot pair it while the bridge holds it), or pair Cadence in MyWhoosh with your power meter.
 - **Turns at junctions**: Z — left, Y — straight, A — right; with the left Click, its ←, ↑ and → (the bridge clicks the
   MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
@@ -51,7 +53,8 @@ You need:
   from the tray menu still work).
 
 Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (one self-contained
-`TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe`. On the first start the setup
+`TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe` (the exe is not signed, so
+Windows SmartScreen may warn the first time: "More info" → "Run anyway"). On the first start the setup
 wizard opens. It looks like a Windows 11 app (the steps on the left, cards, switches) and speaks plain words. No page
 scrolls: the window opens as tall as its longest page, and where the screen is not that tall (1920×1080) it fills the
 screen, the gears page then showing SIM and FLAT side by side:
@@ -67,8 +70,10 @@ screen, the gears page then showing SIM and FLAT side by side:
 4. **Gears**: the gear table (below).
 5. **MyWhoosh**: what to set there once (below), start with Windows, shortcuts and updates.
 
-It saves `%APPDATA%\TrainerBridge\config.json` (only what differs from the defaults) and starts the bridge. Later the
-tray menu has **Settings…**: the same pages with the sections on the left and Save. The gears take effect at once;
+It saves `%APPDATA%\TrainerBridge\config.json` (only what differs from the defaults) and starts the bridge. That
+folder holds all the bridge keeps: `config.json`, `config.defaults.json` (every key with its default, written on each
+start), `state.json` (the gear, the ERG intensity, the ride modes, the riders, when Zwift last enabled the left
+Click) and `logs\`. Later the tray menu has **Settings…**: the same pages with the sections on the left and Save. The gears take effect at once;
 when something else changed (devices, the rider, the helpers) it offers to restart the bridge. `TrainerBridge.exe setup`
 opens the wizard on its own.
 
@@ -94,6 +99,12 @@ the same gear (the gear window shows the number in the table of the mode, e.g. 2
 Why the tables: in the rides so far the flat took 71 % of the time in gears 11–12, climbs of 8 % and more
 were all in gear 1 at 57–70 rpm, and gears 15–24 were used 3 % of the time (PLAN.md, "Gears").
 
+**MyWhoosh's screen.** Menus, turns at junctions and reading the rider work from what MyWhoosh shows: they were
+mapped on MyWhoosh 6.3 full screen at 1920×1080 and are scaled to other 16:9 screens (other shapes are untested).
+MyWhoosh from the Microsoft Store is started by itself; for another install give the path to `MyWhoosh.exe` in
+`MyWhooshLaunch`. With MyWhoosh on a phone, tablet or another computer the wizard's Firewall card lets
+`TrainerBridge.exe` in (DirCon listens on TCP 36868; Bonjour answers on UDP 5353).
+
 To build it yourself: the .NET 10 SDK, then `.\scripts\release.ps1` (the zip in `artifacts\`) or
 `dotnet publish src\TrainerBridge -c Release -o out` (needs the .NET 10 Desktop Runtime to run).
 The calibration of the gear mode (`TrainerSim*`, see "Settings") is tuned for the D500 V2. On another trainer the
@@ -107,7 +118,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
    app (a screen: MyWhoosh). Green: connected, amber: reconnecting, red and struck through: not connected.
 2. Start MyWhoosh. It connects to "Trainer Bridge" by itself (after the first setup, see below), and after the
    bridge restarts it also reconnects by itself.
-3. Ride. In Free Ride the mode is SIM: gears change the load. In a workout the mode is ERG: the trainer holds the
+3. Ride. In Free Ride the mode is SIM (the first time; later the mode you chose last, see 5): gears change the load.
+   In a workout the mode is ERG: the trainer holds the
    workout's power, and gears do not affect it. A workout stands still until you pedal, and MyWhoosh sends no targets
    then: the bridge keeps the last one, so the first pedal strokes already meet it. Only after 20 seconds of pedalling
    without a target (ERG switched off in MyWhoosh) does it go back to the gears. MyWhoosh sends the grade only while
@@ -383,7 +395,8 @@ Then, with the bridge running, in the device connection window:
   grade, several times per second and immediately on each shift), `Power` (the bridge sets the trainer's power — it
   feels like ERG) or `GradeOffset` (the grade is shifted by `GradePerGear` %).
 - `TrainerSim` calibration for the D500 V2 (tuned from the ride log `logs\ride-*.csv`): `TrainerGearRatio` 2.6
-  (the trainer's speed/cadence with the Zwift Cog, visible in `status`), `TrainerSimMassKg` 85 (how the trainer
+  (the trainer's speed/cadence with the Zwift Cog, visible in `status`; the cadence check learns the real one while
+  you ride and starts from this), `TrainerSimMassKg` 85 (how the trainer
   responds to grade), `TrainerCwFactor` 0.26 (what share of the FTMS air resistance it applies — that is why air is
   passed as grade).
 - `CdA`, `Crr`, `GradeScale`, `MaxPowerW`, `WheelCircumferenceM` — gear physics.
@@ -420,6 +433,18 @@ Then, with the bridge running, in the device connection window:
   a sprint's is; `SprintMinW` (400) — the least target that is a sprint (MyWhoosh's watts, before the intensity).
 - `MenuNavigation: false` — leave the Click buttons alone in MyWhoosh menus; `MenuHoldMs` (600) — how long to hold a
   button in menus; `MenuLongPressMs` (800) — how long to hold Y in a ride to open the pause menu.
+- Network: `DeviceName` ("Trainer Bridge", the name MyWhoosh lists), `DirConPort` (36868), `ObcEnabled` /
+  `ObcPort` (true, 36867: OpenBikeControl, for steering), `ControlPort` (36890: the commands such as `status`, on this
+  computer only), `DataRateHz` (2: trainer data to MyWhoosh per second), `AppGoneSeconds` (5: seconds without
+  MyWhoosh before the trainer is released).
+- Load: `MinPowerW` (30) — the lowest target; `MaxPowerRateWps` (250) — how fast the computed target may change per
+  second; `LowCadenceRpm` (20) — below it the trainer gets a light flat road instead of a power target;
+  `CadenceSmoothing` (0.6); `ClickBatteryLowPercent` (25) — when the window warns about a Click's battery.
+- Helpers: `AutoConnect` (false: the device screen connects the missing devices when A is held; true: also by itself,
+  once per MyWhoosh session), `AutoObc` (true: OpenBikeControl is turned on there by itself), `ReadRider` (true: the
+  profile's name and weight are read), `HidePointer` (true: after the bridge clicks, the mouse pointer goes to the
+  bottom right corner instead of back), `FlatAfterWorkout` (true: after a workout the road stays flat until the next
+  ride).
 - `ScreenshotOnLetterButtons: true` — for debugging: a screenshot in `logs\shots` when Z/Y/A is pressed;
   `HintsInCaptures: true` — the hints show up in screenshots (normally they are kept out of captures so they do not get in the way of recognition).
 
@@ -433,12 +458,15 @@ TrainerBridge.exe                       # the bridge with the window and the tra
 TrainerBridge.exe setup                 # the setup wizard
 TrainerBridge.exe setup-checks          # what this computer needs, as text (also over SSH)
 TrainerBridge.exe update                # install a newer release now (the single-file exe; the bridge closed)
+TrainerBridge.exe set KEY VALUE         # write one setting into config.json (restart the bridge to apply)
+TrainerBridge.exe --version             # the version
 TrainerBridge.exe setup-preview dir      # the wizard's pages drawn into pictures (developer tool)
 TrainerBridge.exe settings-preview dir climbing   # the settings' pages, the gears page with that table
 TrainerBridge.exe settings-preview dir 1536x826   # ... in a window that size (1920×1080 at 125 %, as maximized)
 TrainerBridge.exe make-icon src\TrainerBridge\app.ico docs\logo.png   # the logo (Ui/AppIcon.cs) as the icon file and picture
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge
+TrainerBridge.exe shutdown              # close the running bridge (releases the trainer)
 TrainerBridge.exe gear up|down|12       # change gear on the running bridge
 TrainerBridge.exe junction [left|straight|right]   # what is on screen / click a tile
 TrainerBridge.exe menu                  # which MyWhoosh screen the bridge recognized, its items and the selected one
@@ -451,6 +479,8 @@ TrainerBridge.exe click X Y / probe X Y # click a point in MyWhoosh / pixel colo
 TrainerBridge.exe log 50                # tail of the running bridge's log
 TrainerBridge.exe trainer-test info     # trainer capabilities (no load)
 TrainerBridge.exe click-test 60         # Click presses to the console
+TrainerBridge.exe meter-test 60         # power meter data to the console
+TrainerBridge.exe dircon-probe          # connect to a DirCon trainer like MyWhoosh does (a check of the server)
 ```
 
 The `trainer-test power|sim ... --yes` commands change the trainer's load — use them only when someone is pedaling
@@ -488,7 +518,7 @@ turns that off).
 ## Development
 
 ```powershell
-dotnet test                                   # unit tests (physics, FTMS, DirCon, Click, junction tile detection)
+dotnet test                                   # unit tests (physics, FTMS, DirCon, Click, menus, junction tiles)
 git config core.hooksPath .githooks           # once per clone: no pushes straight to main
 ```
 
@@ -510,12 +540,14 @@ If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds 
 
 ```powershell
 .\scripts\laptop.ps1 -Deploy -Start           # build, install on that computer and start in the user's session
+.\scripts\laptop.ps1 -Stop                    # close the bridge there (make sure no ride is on)
 .\scripts\laptop.ps1 -Status                  # bridge state (trainer, Click, MyWhoosh)
 .\scripts\laptop.ps1 -Logs -Tail 100 [-Follow]
 .\scripts\laptop.ps1 -Summary -Since 17:00:00 # drops and reconnects in the log after a ride
 .\scripts\laptop.ps1 -Run 'trainer-test info' # checks over SSH: trainer-test, click-test, meter-test, dircon-probe
 .\scripts\laptop.ps1 -Screenshot              # screenshot to .\screenshots
 .\scripts\laptop.ps1 -Shortcut                # desktop shortcut
+.\scripts\laptop.ps1 -Exec 'Get-Process'      # any PowerShell there
 .\scripts\release.ps1 [-Publish]              # self-contained zip for another PC (-Publish: a GitHub release)
 ```
 
