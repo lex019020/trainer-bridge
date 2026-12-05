@@ -53,8 +53,10 @@ public static class ScreenGraph
         new("available devices", "Pair *|back", AnyDevices),
         new("no device found", "Skip", AnyDevices),
         new("no device found", "Re-Scan", ["available devices", "no device found"]),
-        new("yes / no", "Yes", ["home", .. Loadings, .. AnyDevices]),
-        new("yes / no", "No", [.. Summaries, .. AnyDevices]),
+        // asked on a ride's summary (Discard), a device screen (the OpenBikeControl icon, a connected tile) or in the
+        // garage (an item to unlock: Yes claims it); No goes back where it was asked
+        new("yes / no", "Yes", ["home", .. Loadings, .. AnyDevices, "item claimed", "garage"]),
+        new("yes / no", "No", [.. Summaries, .. AnyDevices, "garage"]),
 
         // home and what it opens
         new("home", "Free Ride", ["worlds"]),

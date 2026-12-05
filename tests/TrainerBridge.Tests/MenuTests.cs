@@ -125,6 +125,21 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(["workouts"], ScreenGraph.Find("workout categories", "back")!.To);
     }
 
+    /// <summary>
+    /// The question (yes / no) is asked on several screens: No goes back to each of them, and the garage's Yes claims
+    /// the item (where it leads was missing: a press there logged an "unexpected" screen with a screenshot).
+    /// </summary>
+    [Fact]
+    public void AQuestionLeadsBackWhereItWasAsked()
+    {
+        var no = ScreenGraph.Find(MenuScreens.Discard.Name, "No")!;
+        foreach (var asked in ScreenGraph.Edges.Where(e => e.To.Contains(MenuScreens.Discard.Name) && e.From != MenuScreens.Discard.Name))
+            Assert.True(no.To.Contains(asked.From), $"No on the question asked on {asked.From} leads nowhere in the graph");
+        var yes = ScreenGraph.Find(MenuScreens.Discard.Name, "Yes")!;
+        Assert.Contains("item claimed", yes.To);
+        Assert.Contains("garage", yes.To);
+    }
+
     [Fact]
     public void GarageItemsShowOnPlusOnlyAndTheScrollStripsAreNoStop()
     {
