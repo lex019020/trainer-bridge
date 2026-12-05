@@ -158,7 +158,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
    "SPRINT" with the gear. It starts in the gear that gives the sprint's power at your cadence then; "+" / "−" shift,
    and the next sprint starts in the gear you shifted to. When the target falls back the workout is in ERG again, and
    the gear you had before the sprint comes back. Heavy intervals (1.5–1.8 times the target before) stay in ERG.
-   Settings → Gears → Sprints in the gears switches it off (`SprintsInGears: false`).
+   Settings → Gears → Sprints in the gears switches it off (`SprintsInGears: false`); A sprint from sets the 400 W
+   (`SprintMinW`).
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right
    (with the left Click in use its ←, ↑ and → instead, see 11).
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
