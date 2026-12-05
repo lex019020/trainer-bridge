@@ -169,27 +169,10 @@ sealed class FrameForm : Form
     /// <summary>The button's outline grown by <paramref name="d"/>: each corner's radius grows by d too (concentric).</summary>
     static GraphicsPath Outline(RectangleF r, Geometry g, float d)
     {
-        var p = new GraphicsPath();
         float x0 = r.X - d, y0 = r.Y - d, x1 = r.Right + d, y1 = r.Bottom + d;
         float maxR = Math.Min(x1 - x0, y1 - y0) / 2;
         float tl = Math.Min(g.TopLeft + d, maxR), tr = Math.Min(g.TopRight + d, maxR), br = Math.Min(g.BottomRight + d, maxR), bl = Math.Min(g.BottomLeft + d, maxR);
-        Corner(p, x0, y0, tl, 180);
-        Corner(p, x1 - 2 * tr, y0, tr, 270);
-        Corner(p, x1 - 2 * br, y1 - 2 * br, br, 0);
-        Corner(p, x0, y1 - 2 * bl, bl, 90);
-        p.CloseFigure();
-        return p;
-
-        static void Corner(GraphicsPath path, float x, float y, float radius, float start)
-        {
-            if (radius < 0.5f)
-            {
-                // a sharp corner: the point itself (x, y is the corner's box, its size 2r = 0)
-                path.AddLine(x, y, x, y);
-                return;
-            }
-            path.AddArc(x, y, 2 * radius, 2 * radius, start, 90);
-        }
+        return Draw.Rounded(x0, y0, x1, y1, tl, tr, br, bl);
     }
 
     void Present(Bitmap bmp, int left, int top, byte alpha)

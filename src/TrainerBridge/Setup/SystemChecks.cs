@@ -200,8 +200,7 @@ public static class SystemChecks
 
     static Task Open(string target)
     {
-        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Log.Warn($"setup: cannot open {target}: {ex.Message}"); }
+        Shell.Open(target);
         return Task.CompletedTask;
     }
 

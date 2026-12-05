@@ -512,13 +512,11 @@ sealed class HintForm : Form
         if (!_alertTimer.Enabled || _panel is not { } p) return;
         double t = (DateTime.UtcNow - _alertSinceUtc).TotalMilliseconds / AlertPeriodMs;
         double k = (1 + Math.Sin(2 * Math.PI * t)) / 2;
-        var fill = Color.FromArgb((int)(AlertDark.R + (AlertBright.R - AlertDark.R) * k), (int)(AlertDark.G + (AlertBright.G - AlertDark.G) * k),
-            (int)(AlertDark.B + (AlertBright.B - AlertDark.B) * k));
         var r = p; r.Offset(-Left, -Top);
-        using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, r);
+        using (var brush = new SolidBrush(Draw.Mix(AlertDark, AlertBright, k))) g.FillRectangle(brush, r);
         const int Edge = 6;
         var e = Rectangle.Inflate(r, -Edge / 2, -Edge / 2);
-        using var path = RoundedRect(e, 16 - Edge / 2);
+        using var path = Draw.Rounded(e, PanelRadius - Edge / 2);
         using var pen = new Pen(AlertEdge, Edge);
         g.DrawPath(pen, path);
     }
@@ -607,17 +605,8 @@ sealed class HintForm : Form
         if (_excludeFromCapture) SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE);
     }
 
-    static GraphicsPath RoundedRect(Rectangle r, int radius)
-    {
-        var p = new GraphicsPath();
-        int dd = radius * 2;
-        p.AddArc(r.X, r.Y, dd, dd, 180, 90);
-        p.AddArc(r.Right - dd, r.Y, dd, dd, 270, 90);
-        p.AddArc(r.Right - dd, r.Bottom - dd, dd, dd, 0, 90);
-        p.AddArc(r.X, r.Bottom - dd, dd, dd, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
+    /// <summary>The legend panel's corners.</summary>
+    const int PanelRadius = 16;
 
     /// <summary>Debug: the badges and the legend as they show now, drawn onto a screen capture.</summary>
     public void Compose(Graphics g, Point origin)
@@ -678,7 +667,7 @@ sealed class HintForm : Form
         if (panel is { } lp)
         {
             var r = lp; r.Offset(-left, -top);
-            using var rounded = RoundedRect(r, 16);
+            using var rounded = Draw.Rounded(r, PanelRadius);
             region.Union(rounded);
         }
         if (frame is { } fr)
@@ -756,15 +745,12 @@ sealed class HintForm : Form
                 }
                 continue;
             }
-            var fill = b.Dim ? Blend(b.Color, BackColor, 0.55) : b.Color;
-            using (var brush = new SolidBrush(fill)) g.FillEllipse(brush, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+            // a dimmed badge (a tile already chosen): its colour faded into the panel's, a grey ring and grey letter
+            var fill = b.Dim ? Draw.Mix(b.Color, BackColor, 0.55) : b.Color;
             using var ring = new Pen(b.Dim ? Color.FromArgb(110, 110, 120) : Color.White, Math.Max(1.5f, b.Diameter / 16f));
-            float inset = ring.Width / 2 + 0.5f;
-            g.DrawEllipse(ring, r.X + inset, r.Y + inset, r.Width - 2 * inset, r.Height - 2 * inset);
             using var font = new Font("Segoe UI Semibold", b.Diameter * (b.Letter == "−" ? 0.7f : 0.5f), FontStyle.Bold, GraphicsUnit.Pixel);
-            bool light = (0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B) / 255 > 0.62;
-            using var text = new SolidBrush(light ? Color.FromArgb(25, 25, 30) : b.Dim ? Color.FromArgb(185, 185, 195) : Color.White);
-            g.DrawString(b.Letter, font, text, new RectangleF(r.X, r.Y + b.Diameter * 0.03f, r.Width, r.Height), fmt);
+            Draw.Badge(g, r, 1, fill, ring, b.Letter, font, b.Diameter * 0.03f, Color.FromArgb(25, 25, 30),
+                b.Dim ? Color.FromArgb(185, 185, 195) : Color.White, fmt);
             if (b.Label is { } label)
             {
                 var lr = LabelRect(b); lr.Offset(-Left, -Top);
@@ -774,9 +760,6 @@ sealed class HintForm : Form
             }
             PaintHold(g, b);
         }
-
-        static Color Blend(Color a, Color b, double t) =>
-            Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
     }
 
     const uint WDA_EXCLUDEFROMCAPTURE = 0x11;

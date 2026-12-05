@@ -45,7 +45,7 @@ sealed class OverlayForm : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        BackColor = Color.FromArgb(18, 18, 22);
+        BackColor = Dark;
         Opacity = 0.82;
         DoubleBuffered = true;
         Text = "Trainer Bridge";
@@ -101,7 +101,7 @@ sealed class OverlayForm : Form
         int x = _corner.EndsWith("Left", StringComparison.OrdinalIgnoreCase) ? wa.Left + m : wa.Right - Width - m;
         int y = _corner.StartsWith("Bottom", StringComparison.OrdinalIgnoreCase) ? wa.Bottom - Height - m : wa.Top + m;
         Location = new Point(x, y);
-        using var path = Rounded(new RectangleF(0, 0, Width, Height), 14 * s);
+        using var path = Draw.Rounded(new RectangleF(0, 0, Width, Height), 14 * s);
         Region = new Region(path);
     }
 
@@ -233,13 +233,14 @@ sealed class OverlayForm : Form
     {
         float cx = cx0 * s, cy = cy0 * s, d = d0 * s;
         int alpha = live ? 255 : 90;
-        using (var fill = new SolidBrush(Color.FromArgb(alpha, color))) g.FillEllipse(fill, cx - d / 2, cy - d / 2, d, d);
-        bool light = (0.299 * color.R + 0.587 * color.G + 0.114 * color.B) / 255 > 0.62;
-        using var text = new SolidBrush(Color.FromArgb(alpha, light ? Color.FromArgb(18, 18, 22) : Color.White));
         using var font = new Font("Segoe UI Semibold", d * (letter is "+" or "−" ? 0.85f : 0.58f), FontStyle.Bold, GraphicsUnit.Pixel);
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(letter, font, text, new RectangleF(cx - d / 2, cy - d / 2 + (letter is "+" or "−" ? -d * 0.06f : d * 0.03f), d, d), fmt);
+        Draw.Badge(g, new RectangleF(cx - d / 2, cy - d / 2, d, d), 0, Color.FromArgb(alpha, color), null, letter, font,
+            letter is "+" or "−" ? -d * 0.06f : d * 0.03f, Color.FromArgb(alpha, Dark), Color.FromArgb(alpha, Color.White), fmt);
     }
+
+    /// <summary>The window's background, and the letters on light badges.</summary>
+    static readonly Color Dark = Color.FromArgb(18, 18, 22);
 
     /// <summary>While B is held: where it switches to and how long is left.</summary>
     string? HoldText(OverlayState st)
@@ -263,16 +264,16 @@ sealed class OverlayForm : Form
 
         var box = new RectangleF(Col * s, 10 * s, 116 * s, 28 * s);
         using (var back = new SolidBrush(Color.FromArgb(46, 46, 54)))
-        using (var path = Rounded(box, box.Height / 2)) g.FillPath(back, path);
+        using (var path = Draw.Rounded(box, box.Height / 2)) g.FillPath(back, path);
         float segW = box.Width / 3, inset = 2.5f * s;
         var hl = new RectangleF(box.X + inset + (float)_slide * segW, box.Y + inset, segW - 2 * inset, box.Height - 2 * inset);
         // white for SIM, a light blue for FLAT, amber for ERG (blended while it slides)
         var flat = Color.FromArgb(130, 195, 255);
-        var hlColor = _slide <= 1 ? Mix(Color.White, flat, _slide) : Mix(flat, Color.FromArgb(255, 190, 60), _slide - 1);
+        var hlColor = _slide <= 1 ? Draw.Mix(Color.White, flat, _slide) : Draw.Mix(flat, Color.FromArgb(255, 190, 60), _slide - 1);
         using (var hlBrush = new SolidBrush(hlColor))
-        using (var path = Rounded(hl, hl.Height / 2)) g.FillPath(hlBrush, path);
+        using (var path = Draw.Rounded(hl, hl.Height / 2)) g.FillPath(hlBrush, path);
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        using var dark = new SolidBrush(Color.FromArgb(18, 18, 22));
+        using var dark = new SolidBrush(Dark);
         using var dim = new SolidBrush(Color.FromArgb(150, 150, 160));
         using var off = new SolidBrush(Color.FromArgb(85, 85, 95));
         using var small = new Font(font.FontFamily, font.Size * 0.86f, font.Style, font.Unit);
@@ -287,11 +288,9 @@ sealed class OverlayForm : Form
         // the B badge: what switches it, a ring around it like the other "hold" badges
         float cx = (Col + 136) * s, cy = 24 * s, d = 22 * s, ringR = 14.5f * s;
         int alpha = st.CanSwitch ? 255 : 90;
-        using (var badge = new SolidBrush(Color.FromArgb(alpha, _switchColor))) g.FillEllipse(badge, cx - d / 2, cy - d / 2, d, d);
-        bool light = (0.299 * _switchColor.R + 0.587 * _switchColor.G + 0.114 * _switchColor.B) / 255 > 0.62;
-        using (var letter = new SolidBrush(Color.FromArgb(alpha, light ? Color.FromArgb(18, 18, 22) : Color.White)))
         using (var lf = new Font("Segoe UI Semibold", d * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel))
-            g.DrawString("B", lf, letter, new RectangleF(cx - d / 2, cy - d / 2 + d * 0.03f, d, d), fmt);
+            Draw.Badge(g, new RectangleF(cx - d / 2, cy - d / 2, d, d), 0, Color.FromArgb(alpha, _switchColor), null, "B", lf, d * 0.03f,
+                Color.FromArgb(alpha, Dark), Color.FromArgb(alpha, Color.White), fmt);
         using (var ring = new Pen(Color.FromArgb(alpha * 140 / 255, 255, 255, 255), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawArc(ring, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -60, 300);
 
@@ -323,21 +322,6 @@ sealed class OverlayForm : Form
         if (sweep < 1) return;
         using var pen = new Pen(Color.FromArgb((int)(255 * a), color), (float)width * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawArc(pen, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -90, sweep);
-    }
-
-    static Color Mix(Color a, Color b, double t) =>
-        Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
-
-    static GraphicsPath Rounded(RectangleF r, float radius)
-    {
-        var p = new GraphicsPath();
-        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-        p.AddArc(r.X, r.Y, d, d, 180, 90);
-        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
     }
 
     /// <summary>The window drawn off screen in one state (overlay-preview).</summary>

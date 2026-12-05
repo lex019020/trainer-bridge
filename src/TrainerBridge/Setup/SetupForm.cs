@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using TrainerBridge.Ble;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Setup;
@@ -780,11 +779,7 @@ public sealed class SetupForm : Form
         }
     }
 
-    void OpenUrl(string url)
-    {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Log.Warn($"setup: open {url}: {ex.Message}"); }
-    }
+    static void OpenUrl(string url) => Shell.Open(url);
 
     /// <summary>The Zwift launcher picked by hand (Zwift in a folder of its own); ZwiftApp.exe picked means the launcher next to it.</summary>
     void ChooseZwift()
@@ -845,11 +840,7 @@ public sealed class SetupForm : Form
     }
 
     /// <summary>The folder TrainerBridge.exe is in, in Explorer (to drop the helper in); back here the line looks again.</summary>
-    void OpenBridgeFolder()
-    {
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppContext.BaseDirectory.TrimEnd('\\')}\"") { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Log.Warn($"setup: open the folder: {ex.Message}"); }
-    }
+    static void OpenBridgeFolder() => Shell.Open("explorer.exe", $"\"{AppContext.BaseDirectory.TrimEnd('\\')}\"");
 
     protected override void OnActivated(EventArgs e)
     {
