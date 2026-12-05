@@ -435,6 +435,19 @@ public sealed class SetupForm : Form
         FitScreen();
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            // (not in Controls: the form does not dispose them by itself)
+            _scanTimer.Dispose();
+            _copyBack?.Dispose();
+            _tips.Dispose();
+            _scanner?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
     /// <summary>
     /// The window sized so that no page scrolls: as tall as its tallest page (with the left Click's choice shown); if the
     /// screen is not that tall, wider (the gears page then puts SIM and FLAT side by side); on a screen where even that
