@@ -8,12 +8,18 @@ namespace TrainerBridge.Core;
 /// written waits for the next look). When the program has begun a new file (the old one moved aside), the first bytes
 /// differ or the file is shorter, and the lines start over.
 /// </summary>
-public sealed class LogTail(string path)
+public sealed class LogTail
 {
     const int HeadBytes = 64;
+    readonly Func<Stream> _open;
     readonly List<string> _lines = [];
     long _pos;
     byte[]? _head;
+
+    public LogTail(string path) : this(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { }
+
+    /// <summary>For tests: a stream that changes under the reader the way a file can.</summary>
+    internal LogTail(Func<Stream> open) => _open = open;
 
     /// <summary>The file's whole lines so far.</summary>
     public IReadOnlyList<string> Lines => _lines;
@@ -23,7 +29,7 @@ public sealed class LogTail(string path)
     {
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var fs = _open();
             long length = fs.Length;
             if (_pos > 0 && (length < _pos || !SameHead(fs))) { _lines.Clear(); _pos = 0; _head = null; }
             if (length <= _pos) return false;
@@ -31,6 +37,7 @@ public sealed class LogTail(string path)
             var added = new byte[length - _pos];
             int got = 0;
             while (got < added.Length && fs.Read(added, got, added.Length - got) is var n and > 0) got += n;
+            if (got == 0) return false;   // cut short after the length was read: the next look starts over
             int end = Array.LastIndexOf(added, (byte)'\n', got - 1);   // (a '\n' is never part of a longer UTF-8 character)
             if (end < 0) return false;
             int start = 0;
@@ -47,7 +54,7 @@ public sealed class LogTail(string path)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    bool SameHead(FileStream fs)
+    bool SameHead(Stream fs)
     {
         if (_head is null) return true;
         var now = new byte[_head.Length];
