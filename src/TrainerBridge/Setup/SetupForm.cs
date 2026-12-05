@@ -894,15 +894,19 @@ public sealed class SetupForm : Form
     /// <summary>Devices of the kind go into the box; the strongest is chosen while nothing was chosen by hand.</summary>
     void Offer(ComboBox box, DeviceKind kind, bool touched)
     {
-        foreach (var d in _scan.OfKind(kind))
+        // one look at the scan: the Bluetooth watcher adds to it meanwhile, and the strongest one must be one put in the box
+        var found = _scan.OfKind(kind);
+        foreach (var d in found)
         {
             if (box.Items.Cast<Choice>().Any(c => c.Address.Equals(d.AddressText, StringComparison.OrdinalIgnoreCase))) continue;
             box.Items.Add(new Choice(d.AddressText, $"{Friendly(d)}  ({d.AddressText})"));
         }
-        if (touched || _scan.Best(kind) is not { } best) return;
+        if (touched || found.OrderByDescending(d => d.Rssi).FirstOrDefault() is not { } best) return;
         bool nothing = box == _click || box == _leftClick ? box.SelectedIndex <= 0 : box.SelectedIndex < 0 && box.Text.Length == 0;
         if (!nothing) return;
-        box.SelectedItem = box.Items.Cast<Choice>().First(c => c.Address.Equals(best.AddressText, StringComparison.OrdinalIgnoreCase));
+        // (in the timer's tick: never throws)
+        if (box.Items.Cast<Choice>().FirstOrDefault(c => c.Address.Equals(best.AddressText, StringComparison.OrdinalIgnoreCase)) is { } choice)
+            box.SelectedItem = choice;
     }
 
     void TakeFromList()
