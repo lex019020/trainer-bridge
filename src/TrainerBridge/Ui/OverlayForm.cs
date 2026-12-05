@@ -76,6 +76,7 @@ sealed class OverlayForm : ClickThroughForm
         _timer.Start();
     }
 
+    /// <summary>In its corner of the main screen's work area, at this screen's dpi; again when the displays change.</summary>
     void Place()
     {
         float s = DeviceDpi / 96f;
@@ -86,8 +87,12 @@ sealed class OverlayForm : ClickThroughForm
         int y = _corner.StartsWith("Bottom", StringComparison.OrdinalIgnoreCase) ? wa.Bottom - Height - m : wa.Top + m;
         Location = new Point(x, y);
         using var path = Draw.Rounded(new RectangleF(0, 0, Width, Height), 14 * s);
+        var old = Region;
         Region = new Region(path);
+        old?.Dispose();
     }
+
+    protected override void OnDisplayChanged() => Place();
 
     void Tick()
     {

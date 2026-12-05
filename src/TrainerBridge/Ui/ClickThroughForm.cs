@@ -1,11 +1,13 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace TrainerBridge.Ui;
 
 /// <summary>
 /// A window over the game (the gear window, the hints, the menu frame): borderless, not in the taskbar or alt-tab, never
 /// takes the focus, top-most, layered (an opacity or per-pixel alpha) and transparent to the mouse, so that clicks reach
-/// the game; optionally left out of screen captures (the bridge reads the screen to recognise MyWhoosh).
+/// the game; optionally left out of screen captures (the bridge reads the screen to recognise MyWhoosh). Placed again
+/// when the displays change (a TV attached or made the main screen after the bridge started at sign-in) or its dpi does.
 /// </summary>
 abstract class ClickThroughForm : Form
 {
@@ -17,6 +19,31 @@ abstract class ClickThroughForm : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
+        // (a static event: unsubscribed in Dispose, or it would keep the window alive)
+        SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
+    }
+
+    /// <summary>The displays or this window's dpi changed (on the UI thread): place the window again.</summary>
+    protected virtual void OnDisplayChanged() { }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);   // (moves and scales the window as Windows suggests: placed again after it)
+        OnDisplayChanged();
+    }
+
+    void DisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        // raised on the system events' thread or through the context that subscribed: on the UI thread, once it settled
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(() => { if (!IsDisposed) OnDisplayChanged(); }); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { }   // the window went meanwhile
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
+        base.Dispose(disposing);
     }
 
     protected override bool ShowWithoutActivation => true;

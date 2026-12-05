@@ -95,6 +95,15 @@ sealed class FrameForm : ClickThroughForm
         Render();
     }
 
+    /// <summary>
+    /// The ring's place comes with each shape (screen pixels), its width from this window's dpi: drawn again at once when
+    /// that changes (Windows also moved and scaled the window, which UpdateLayeredWindow sets back).
+    /// </summary>
+    protected override void OnDisplayChanged()
+    {
+        if (_visible) Render();
+    }
+
     void Render()
     {
         float s = DeviceDpi / 96f, gap = Gap * s, ring = Ring * s;

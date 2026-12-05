@@ -616,6 +616,18 @@ sealed class HintForm : ClickThroughForm
         return new Rectangle(b.X + b.Outer + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
     }
 
+    /// <summary>Where SetHints put the window: in screen pixels, like the badges.</summary>
+    Rectangle _placed;
+
+    /// <summary>
+    /// The hints are placed by every SetHints (from the main screen's bounds then); only a dpi change moves the window
+    /// itself: Windows moves and scales it as for an ordinary window, which would no longer match its shape.
+    /// </summary>
+    protected override void OnDisplayChanged()
+    {
+        if (!_placed.IsEmpty && Bounds != _placed) Bounds = _placed;
+    }
+
     public void SetHints(IReadOnlyList<HintBadge> badges, Rectangle? frame, Rectangle? panel = null)
     {
         if (badges.SequenceEqual(_badges) && frame == _frame && panel == _panel) return;
@@ -633,7 +645,7 @@ sealed class HintForm : ClickThroughForm
         if (frame is { } f) parts.Add(Rectangle.Inflate(f, FrameWidth, FrameWidth));
         if (panel is { } pn) parts.Add(pn);
         int left = parts.Min(p => p.Left), top = parts.Min(p => p.Top), right = parts.Max(p => p.Right), bottom = parts.Max(p => p.Bottom);
-        Bounds = new Rectangle(left, top, right - left, bottom - top);
+        Bounds = _placed = new Rectangle(left, top, right - left, bottom - top);
 
         // window shape = hollow frame ∪ legend panel ∪ badge circles ∪ label boxes (in window coordinates)
         var region = new Region(Rectangle.Empty);
