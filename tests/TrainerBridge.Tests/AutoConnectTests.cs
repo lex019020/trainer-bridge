@@ -26,14 +26,16 @@ public class AutoConnectTests
     sealed class Rig
     {
         public readonly FakeScreen Screen;
-        public readonly FakePointer Pointer = new();
+        public readonly FakePointer Pointer;
         public readonly FakeClock Clock = new();
         public readonly MenuNavigator Menus;
         public readonly ScreenWatcher Watcher;
 
-        public Rig(FakeScreen screen)
+        /// <param name="onClick">The fake MyWhoosh's answer to a click (gets the rig: plan a screen on its clock).</param>
+        public Rig(FakeScreen screen, Action<Rig, (int X, int Y)>? onClick = null)
         {
             Screen = screen;
+            Pointer = new FakePointer(p => onClick?.Invoke(this, p));
             Menus = new MenuNavigator(screen, Pointer, new FakeForeground(), clock: Clock);
             Watcher = new ScreenWatcher(Menus, new JunctionChooser(screen, Pointer, new FakeForeground()));
             Watcher.Look();
@@ -134,6 +136,58 @@ public class AutoConnectTests
         obc = true;
         rig.Run(auto, HalfAMinute);
         Assert.Single(rig.Pointer.Clicks);                 // the blue heart rate tile is left alone: no request
+    }
+
+    static bool At(Area a, (int X, int Y) p) => (a.Cx, a.Cy) == p;
+
+    /// <summary>
+    /// Asked for in the pause menu, the setup opens the device screen and presses Next there when done, also when the
+    /// rider held A once more on the device screen meanwhile (that hold used to make it forget the pause menu: nobody
+    /// pressed Next). It opens the device screen once.
+    /// </summary>
+    [Fact]
+    public void AskedForInThePauseMenuItGoesBackThereWhenDone()
+    {
+        var rig = new Rig(new FakeScreen(MenuScreens.Paused), (rig, p) =>
+        {
+            if (At(MenuScreens.Paused.HoldA!.Area, p)) rig.Clock.After(TimeSpan.FromMilliseconds(300), () => rig.Screen.Show(MenuScreens.DevicesInRide));
+            if (At(MenuScreens.DevicesInRide.Main!.Area, p)) rig.Clock.After(TimeSpan.FromMilliseconds(300), () => rig.Screen.Show(MenuScreens.Paused));
+        });
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["heart rate"], settle: TimeSpan.FromSeconds(3), automatic: false,
+            clock: rig.Clock);
+        rig.Menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
+
+        Assert.Equal("command auto setup", rig.Menus.Handle(MenuKey.HoldA));
+        rig.Run(auto, TimeSpan.FromSeconds(5), until: () => rig.Watcher.State.Menu?.Screen == MenuScreens.DevicesInRide);
+        Assert.Equal(MenuScreens.DevicesInRide, rig.Watcher.State.Menu?.Screen);
+        Assert.Equal("command auto setup", rig.Menus.Handle(MenuKey.HoldA));   // asked once more on the device screen
+        rig.Run(auto, TimeSpan.FromSeconds(10), until: () => rig.Watcher.State.Menu?.Screen == MenuScreens.Paused);
+        Assert.Equal(MenuScreens.Paused, rig.Watcher.State.Menu?.Screen);
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(2, rig.Clicks);                       // devices, then Next: the device screen is not opened again
+        Assert.True(At(MenuScreens.DevicesInRide.Main!.Area, rig.Pointer.Clicks[1]));
+    }
+
+    /// <summary>
+    /// The rider leaves the device screen while a setup waits there (Next by hand): the request ends then, not 20 s
+    /// later (it would open the device screen again from the pause menu, or tap a tile when the rider comes back).
+    /// </summary>
+    [Fact]
+    public void LeavingTheDeviceScreenEndsTheRequest()
+    {
+        var devices = NoPowerSourceScreen().Px;
+        var rig = new Rig(new FakeScreen(devices, new FakeScreen(MenuScreens.Paused).Px, devices));
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["power source"], settle: TimeSpan.FromSeconds(3), automatic: false,
+            clock: rig.Clock);
+        rig.Menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
+
+        Assert.Equal("command auto setup", rig.Menus.Handle(MenuKey.HoldA));
+        rig.Run(auto, TimeSpan.FromSeconds(1));            // MyWhoosh may still be connecting: the blue tile waits
+        rig.Screen.Next();                                 // the pause menu
+        rig.Run(auto, TimeSpan.FromSeconds(5));
+        rig.Screen.Next();                                 // the device screen again, by hand
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(0, rig.Clicks);
     }
 
     /// <summary>The device screen of a ride (clean-up header) without a power source: what "Forget this device?" leaves.</summary>

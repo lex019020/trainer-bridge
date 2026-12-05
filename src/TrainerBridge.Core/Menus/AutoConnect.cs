@@ -50,8 +50,12 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     DateTime _devicesSince = DateTime.MaxValue, _offDevicesSince = DateTime.MaxValue;
     // asked for by a held button; set without the lock (the request comes from the navigator, which this class calls)
     volatile bool _requested, _restart;
-    // asked for in the pause menu: the device screen was opened for it, and the setup goes back there when done
-    bool _fromPause;
+    // asked for in the pause menu: the setup opens the device screen (once: _opened) and goes back there when done
+    volatile bool _fromPause, _opened;
+    // a device screen showed for this request: a screen out of the device flow after it means the rider left
+    volatile bool _sawDevices;
+    /// <summary>The screens a setup visits (the lists, the questions); any other known screen after a device screen ends the request.</summary>
+    static readonly HashSet<string> DeviceFlow = ["devices", "devices (ride)", "available devices", "no device found", "yes / no"];
     // after a pairing MyWhoosh reconnects and the tiles show passing states for a few seconds: nothing is tapped then
     DateTime _quietUntil = DateTime.MinValue, _lastAction = DateTime.MinValue;
     static readonly TimeSpan AfterPairing = TimeSpan.FromSeconds(8), AfterObc = TimeSpan.FromSeconds(3),
@@ -65,13 +69,31 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     /// <summary>Tiles for a separate sensor (the bike's power meter): never the bridge.</summary>
     static readonly HashSet<string> SensorOnlyTiles = new(StringComparer.OrdinalIgnoreCase) { "secondary power" };
 
-    /// <summary>Holding A on the device screen: try everything (again) now, without waiting.</summary>
+    /// <summary>
+    /// Holding A on the device screen or in the pause menu: try everything (again) now, without waiting. Asked again
+    /// while a request runs, it keeps where that one came from (from the pause menu: it still goes back there).
+    /// </summary>
     public void RunNow()
     {
-        _fromPause = false;
+        if (!_requested)
+        {
+            // (the navigator's last look is the screen the hold was pressed on)
+            _fromPause = menus.Last?.Screen == MenuScreens.Paused;
+            _opened = false;
+            _sawDevices = false;
+        }
         _restart = true;
         _requested = true;
-        Log.Info("auto setup: asked for");
+        Log.Info($"auto setup: asked for{(_fromPause ? " in the pause menu" : "")}");
+    }
+
+    void EndRequest(string why)
+    {
+        _requested = false;
+        _fromPause = false;
+        _opened = false;
+        _sawDevices = false;
+        Log.Info($"auto setup: {why}");
     }
 
     /// <summary>
@@ -98,16 +120,20 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     public void Step(CancellationToken ct = default)
     {
         var st = watcher.State;
-        // asked for in the pause menu: open the device screen first
-        if (_requested && st.InMenu && st.Menu?.Screen == MenuScreens.Paused && !_fromPause)
+        // asked for in the pause menu: open the device screen first (once: the rider may leave it again)
+        if (_requested && _fromPause && !_opened && st.InMenu && st.Menu?.Screen == MenuScreens.Paused)
         {
-            _fromPause = true;
+            _opened = true;
             menus.ClickAt(MenuScreens.Paused.HoldA!.Area, "devices");
             _offDevicesSince = Now;
             return;
         }
         if (!st.InMenu || !MenuScreens.IsDevices(st.Menu?.Screen))
         {
+            // the rider left the device screen (Next to the pause menu, the ride): the request ends now, not after
+            // OffDevicesFor (asked in the pause menu, it would open the device screen again; nobody would press Next)
+            if (_requested && _sawDevices && st.MyWhooshInFront && st.Menu is { } other && !DeviceFlow.Contains(other.Screen.Name))
+                EndRequest($"ended: the device screen was left for {other.Screen.Name}");
             // the device screen left for good (pairing and the OpenBikeControl question visit other screens for a while):
             // the request ends and the screen's timer starts again next time
             if (_offDevicesSince == DateTime.MaxValue) _offDevicesSince = Now;
@@ -115,11 +141,12 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             {
                 _devicesSince = DateTime.MaxValue;
                 _obcAutoTried = false;
-                if (_requested) { _requested = false; _fromPause = false; }
+                if (_requested) EndRequest("ended: the device screen did not show again");
             }
             return;
         }
         _offDevicesSince = DateTime.MaxValue;
+        if (_requested) _sawDevices = true;
         if (_devicesSince == DateTime.MaxValue) _devicesSince = Now;
         if (ForgotBridge()) return;
         // OpenBikeControl does not wait for a request (the devices set up by hand left it off: no steering, no world list)
@@ -187,13 +214,12 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             _bridgeWaitLogged = false;
             if (_requested)
             {
-                _requested = false;
-                Log.Info("auto setup: done");
-                if (_fromPause && MenuScreens.IsDevicesInRide(st.Menu!.Screen))
+                bool fromPause = _fromPause;
+                EndRequest("done");
+                if (fromPause && MenuScreens.IsDevicesInRide(st.Menu!.Screen))
                     menus.ClickAt(st.Menu!.Screen.Main!.Area, "Next"); // back to the pause menu
                 else if (st.Menu!.Screen == MenuScreens.Devices && TrainerConnected())
                     menus.ClickAt(MenuScreens.Devices.Main!.Area, "Next");      // Ride: on to the home screen
-                _fromPause = false;
             }
         }
     }
