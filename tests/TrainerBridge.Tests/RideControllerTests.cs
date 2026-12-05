@@ -156,30 +156,92 @@ public class RideControllerTests
         ride.R.Toggle("B");
         Assert.Equal(RideMode.Sim, noRider[RideContext.FreeRide]);
 
-        // a workout has its own: ERG the first time, FLAT once chosen
+        // a workout has its own: ERG the first time, FLAT once set before its start (B held within it: that one only)
         ride.Erg(200);
         Assert.Equal(RideMode.Erg, ride.R.RideModeNow);
         ride.R.Toggle("B");
-        Assert.Equal(RideMode.Flat, noRider[RideContext.Workout]);
+        Assert.False(noRider.ContainsKey(RideContext.Workout));
         Assert.Equal(RideMode.Sim, noRider[RideContext.FreeRide]);
+        Assert.Equal(RideMode.Flat, ride.R.NextWorkoutStart("test"));
+        Assert.Equal(RideMode.Flat, noRider[RideContext.Workout]);
 
-        // the next free ride and the next workout start as chosen last time
+        // the next free ride starts as chosen last time, the next workout in its start mode
         ride.RequestControl();
         ride.Sim(1);
         Assert.Equal(RideMode.Sim, ride.R.RideModeNow);
         ride.RequestControl();
         ride.Erg(150);
         Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
-        Assert.Equal("workout: FLAT as last time", ride.R.Snapshot().Notice);
+        Assert.Equal("workout: FLAT (start mode)", ride.R.Snapshot().Notice);
 
         // another rider: their own modes (none yet: ERG in a workout), applied at once
         var ann = new Dictionary<RideContext, RideMode>();
         Assert.True(ride.R.UseModes(ann));
         Assert.Equal(new TrainerCommand.Power(150), ride.Applied[^1]);
-        ride.R.Toggle("B");
+        ride.R.NextWorkoutStart("test");
         Assert.Equal(RideMode.Flat, ann[RideContext.Workout]);
         Assert.Equal(2, noRider.Count);
         Assert.False(ride.R.UseModes(noRider));                                // FLAT there too: nothing changes
+    }
+
+    [Fact]
+    public void AWorkoutStartsInTheModeSetBeforeItNotInTheOneChosenLastWithinOne()
+    {
+        // 2026-12-05: FLAT chosen within a workout made the next workout start in FLAT ("workout: Flat as last time")
+        var ride = new Ride();
+        var modes = new Dictionary<RideContext, RideMode>();
+        ride.R.Modes = modes;
+        Assert.Equal(RideMode.Erg, ride.R.WorkoutStart);
+        ride.RequestControl();
+        ride.Erg(200);
+        Assert.Equal(new TrainerCommand.Power(200), ride.Pedal(1));
+        ride.R.Toggle("B");                                                     // FLAT for this workout
+        Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
+        Assert.Contains("(chosen in this workout)", ride.R.Snapshot().RideModeWhy);
+        Assert.Equal(RideMode.Erg, ride.R.WorkoutStart);
+
+        // a Wi-Fi blip within the workout: still FLAT
+        var drop = ride.Now;
+        ride.Link = new AppLink(0, drop, drop);
+        ride.Pedal(5);
+        ride.Link = new AppLink(1, drop, ride.Now);
+        ride.RequestControl();
+        ride.Sim(0);
+        ride.Erg(200);
+        Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
+        Assert.Equal("workout: FLAT (chosen in it)", ride.R.Snapshot().Notice);
+
+        // the workout over (MyWhoosh rides on with its grades), the next ride's workout: ERG, its start mode
+        ride.Sim(3);
+        ride.Pedal(1);
+        ride.Link = new AppLink(1, ride.Now.AddSeconds(20), ride.Now.AddSeconds(25));
+        ride.Now += TimeSpan.FromSeconds(25);
+        ride.RequestControl();
+        ride.Erg(150);
+        Assert.Equal(RideMode.Erg, ride.R.RideModeNow);
+        Assert.Equal(new TrainerCommand.Power(150), ride.Pedal(1));
+
+        // FLAT set before the start: the next workouts start in it, and status says why
+        ride.Sim(1);
+        int saves = ride.Saves;
+        Assert.Equal(RideMode.Flat, ride.R.NextWorkoutStart("click B held on workout"));
+        Assert.Equal(saves + 1, ride.Saves);                                     // kept for the next start of the bridge
+        Assert.Equal(RideMode.Flat, modes[RideContext.Workout]);
+        ride.RequestControl();
+        ride.Erg(150);
+        Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
+        Assert.Contains("(the workout start mode)", ride.R.Snapshot().RideModeWhy);
+        ride.R.Toggle("B");                                                     // ERG within this one
+        Assert.Equal(RideMode.Erg, ride.R.RideModeNow);
+        Assert.Equal(RideMode.Flat, modes[RideContext.Workout]);
+        // its ERG goes quiet (switched off in MyWhoosh): the workout is over for the switch too
+        ride.Pedal(ErgSilence.Limit.TotalSeconds + 0.5);
+        ride.Erg(150);                                                          // ERG on again: the start mode
+        Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
+
+        // switched during a workout (the control port): that workout changes at once
+        Assert.Equal(RideMode.Erg, ride.R.NextWorkoutStart("test"));
+        Assert.Equal(new TrainerCommand.Power(150), ride.Applied[^1]);
     }
 
     [Fact]

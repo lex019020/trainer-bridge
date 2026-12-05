@@ -41,7 +41,7 @@ public sealed class BridgeConfig
     public string ClickAddress { get; set; } = "";
     /// <summary>
     /// Left Zwift Click v2 (four arrows and "−"); empty = none. In MyWhoosh menus the arrows move the frame and "−" goes
-    /// back; in a ride ← and → steer (or pick the junction tile on that side) and "−" shifts down like B.
+    /// back; in a ride ← and → steer, at a junction ←, ↑ and → pick the tile that way, and "−" shifts down like B.
     /// </summary>
     public string LeftClickAddress { get; set; } = "";
     /// <summary>
@@ -218,6 +218,8 @@ public sealed class BridgeConfig
     /// <summary>
     /// B held in a ride goes to the next ride mode: SIM (MyWhoosh's grades), FLAT (0 %, the gears), ERG (the workout's
     /// targets, or in free ride the bridge's own power, which each "+" / "−" changes by <see cref="OwnErgStepW"/>).
+    /// Before a workout (its screen, a calendar day with one, the world and route after its Load) B held switches the
+    /// mode it starts in, ERG or FLAT, shown in the legend there.
     /// </summary>
     public bool RideSwitch { get; set; } = true;
     public int OwnErgStepW { get; set; } = 10;

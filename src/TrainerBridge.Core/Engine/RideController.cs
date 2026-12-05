@@ -191,6 +191,8 @@ sealed class RideController
                     // MyWhoosh reconnects after a restart of the bridge too: the first time, keep the saved intensity.
                     _ergIntensity = _restoredIntensity ?? 100;
                     _restoredIntensity = null;
+                    // a new ride: its workout starts in the start mode, not in one chosen within the last workout
+                    _switch.EndWorkout();
                 }
                 _workoutTargets = false;
                 _save();
@@ -214,8 +216,10 @@ sealed class RideController
                 break;
             case FtmsOp.SetIndoorBikeSimulation when data.Length >= 5:
                 var sim = SimParams.Parse(data.AsSpan(1));
-                // the workout is over (or its ERG switched off) and MyWhoosh rides on with the route's grades: the
-                // road stays flat, as in the workout, until the next ride
+                // the workout is over (or its ERG switched off): a mode chosen within it was for it only
+                if (_mode == AppMode.Erg) _switch.EndWorkout();
+                // ...and MyWhoosh rides on with the route's grades: the road stays flat, as in the workout, until the
+                // next ride
                 if (_mode == AppMode.Erg && _cfg.FlatAfterWorkout && !_flatAfterWorkout)
                 {
                     _flatAfterWorkout = true;
@@ -280,8 +284,10 @@ sealed class RideController
         if (rm != RideSwitch.FirstTime(context) || context == RideContext.AfterWorkout)
         {
             string where = context switch { RideContext.Workout => "workout", RideContext.AfterWorkout => "workout over", _ => "free ride" };
-            string last = _switch.Remembers(app) ? " as last time" : "";
-            Notice($"{where}: {rm}{last}", $"{where}: {rm.ToString().ToUpperInvariant()}{last}");
+            string why = _switch.ChosenInWorkout(app) ? " (chosen in it)"
+                : !_switch.Remembers(app) ? ""
+                : context == RideContext.Workout ? " (start mode)" : " as last time";
+            Notice($"{where}: {rm}{why}", $"{where}: {rm.ToString().ToUpperInvariant()}{why}");
         }
     }
 
@@ -301,7 +307,8 @@ sealed class RideController
     string RideModeWhy()
     {
         var app = AppNow;
-        if (_switch.Remembers(app)) return " (chosen last time)";
+        if (_switch.ChosenInWorkout(app)) return " (chosen in this workout)";
+        if (_switch.Remembers(app)) return RideSwitch.Context(app) == RideContext.Workout ? " (the workout start mode)" : " (chosen last time)";
         return _switch.Remembered.TryGetValue(RideSwitch.Context(app), out var chosen)
             ? $" ({chosen} chosen last time is not there now: MyWhoosh sends no grades)"
             : " (first time: as MyWhoosh asks)";
@@ -405,16 +412,39 @@ sealed class RideController
                 Notice("click B held: SIM, MyWhoosh's grades with the gears", "SIM: the route's grades");
                 break;
             case RideMode.Flat:
-                Notice($"click B held: FLAT{(app.Erg ? ", the workout with the gears" : "")}", app.Erg ? "FLAT: the workout with gears" : "FLAT: 0 %, gears");
+                Notice($"click B held: FLAT{(app.Erg ? ", the workout with the gears (this workout only)" : "")}", app.Erg ? "FLAT: the workout with gears" : "FLAT: 0 %, gears");
                 break;
             case RideMode.Erg when app.Erg:
-                Notice("click B held: ERG as the workout asks", "ERG: the workout's power");
+                Notice("click B held: ERG as the workout asks (this workout only)", "ERG: the workout's power");
                 break;
             default:
                 Notice($"click B held: own ERG {_switch.OwnW} W (+ / {down}: ±{_switch.StepW} W)", $"ERG {_switch.OwnW} W: + / {down} ±{_switch.StepW} W");
                 break;
         }
         _save();
+    }
+
+    /// <summary>The mode the next workout starts in: ERG or FLAT (shown, and switched, on the screens a workout starts from).</summary>
+    public RideMode WorkoutStart => _switch.WorkoutStart;
+
+    /// <summary>
+    /// B held on a screen a workout starts from: the other start mode, remembered for the riding account (the next
+    /// workouts start in it until it is switched here again; B held within a workout changes that workout only).
+    /// </summary>
+    public RideMode NextWorkoutStart(string who)
+    {
+        var before = RideModeNow;
+        var next = _switch.NextWorkoutStart();
+        Log.Info($"{who}: workouts start in {next.ToString().ToUpperInvariant()}");
+        if (RideModeNow != before)
+        {
+            // (a workout on: it changes now too)
+            _model.Reset();
+            _sentW = -1;
+            ApplyNow();
+        }
+        _save();
+        return next;
     }
 
     /// <summary>Control port: a gear by its number (none: the gear stays, applied again).</summary>
@@ -483,6 +513,7 @@ sealed class RideController
                 // chosen in a free ride once, the trainer held that power instead of the gears, and B held then changed
                 // free ride's choice (review 2026-12-04)
                 if (_cfg.FlatAfterWorkout) _flatAfterWorkout = true;
+                _switch.EndWorkout();
                 SetMode(AppMode.Idle);
                 SayMode();
             }

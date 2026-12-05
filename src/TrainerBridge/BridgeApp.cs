@@ -160,7 +160,10 @@ sealed class TrayContext : ApplicationContext
             _visibility.Start();
         }
         if ((cfg.JunctionClicks && cfg.JunctionHints) || cfg.MenuNavigation || cfg.LaunchOffer)
-            _hints = new ScreenHints(cfg, platform.Screen) { LeftInUse = () => engine.LeftInUse, Notices = engine.ClickNotices };
+            _hints = new ScreenHints(cfg, platform.Screen)
+            {
+                LeftInUse = () => engine.LeftInUse, Notices = engine.ClickNotices, WorkoutStart = () => engine.WorkoutStart,
+            };
         // the hints follow the pucks: drawn again when one starts or ends reconnecting, or the left Click comes into use
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
@@ -171,6 +174,8 @@ sealed class TrayContext : ApplicationContext
         // MyWhoosh is not running and the Click woke up: the offer to start it, in the middle of the screen
         if (engine.Launch is { } launch) launch.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
         if (engine.Zwift is { } zwift) zwift.Changed += stage => _ui.Post(_ => _hints?.ShowLaunch(stage), null);
+        // B held before a workout switched the mode it starts in: the switch in the legend shows it
+        engine.WorkoutStartChanged += () => _ui.Post(_ => _hints?.Refresh(), null);
         // a button held for an action: the ring around its badge fills (the ERG / SIM switch in the gear window)
         engine.Hold += h => _ui.Post(_ =>
         {

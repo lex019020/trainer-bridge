@@ -32,7 +32,8 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
   to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly linked
   to the pedals through the Zwift Cog. If you want accurate cadence in MyWhoosh, connect Cadence there to your
   power meter.
-- **Turns at junctions**: Z — left, Y — straight, A — right (the bridge clicks the MyWhoosh tile with the mouse).
+- **Turns at junctions**: Z — left, Y — straight, A — right; with the left Click, its ←, ↑ and → (the bridge clicks the
+  MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
   the tray icon has the menu and Exit. Updates install by themselves while no ride is on.
 
@@ -133,10 +134,16 @@ gears will work, but the load may differ from the calculated one; you can adjust
      number its target). The own power starts at the power you ride now (rounded to 5 W; standing still, at the last
      own power, 150 W the first time), "+" / B (or the left Click's "−") change it by 10 W (`OwnErgStepW`), and it
      survives a restart of the bridge.
-   B held goes SIM → FLAT → ERG → SIM, and the mode is remembered for that MyWhoosh mode (free ride, workout, after a
-   workout) and that MyWhoosh account (the rider read on the home screen or in the pause menu; `state.json`): the next
-   workout starts in the mode chosen in workouts last time, the next free ride in free ride's, and the window says so
-   ("workout: FLAT as last time"). The first time it is what MyWhoosh asks for: ERG in a workout, SIM in free ride.
+   B held goes SIM → FLAT → ERG → SIM, and the mode is remembered for that MyWhoosh mode (free ride, after a workout)
+   and that MyWhoosh account (the rider read on the home screen or in the pause menu; `state.json`): the next free ride
+   starts in the mode chosen in free ride last time, and the window says so ("free ride: FLAT as last time"). The first
+   time it is what MyWhoosh asks for: ERG in a workout, SIM in free ride.
+   **A workout starts in the mode set before it.** On the screens a workout starts from (the workout's own with Load,
+   a calendar day with a workout, and the world and route choice after its Load) the legend shows
+   "B Workout starts in ERG | FLAT" with the mode it will start in lit; **hold B** there to switch it. It is
+   remembered for that account, and B held within a workout changes that workout only (a Wi-Fi drop within it keeps
+   the choice): the next workout starts in the start mode again, and the window says so when it is FLAT
+   ("workout: FLAT (start mode)").
    In a workout with ERG MyWhoosh sends no grades, so there SIM is grey and B held goes ERG ↔ FLAT (to ride a
    workout's route with its grades, switch ERG off in MyWhoosh: SIM can then be chosen).
    The short step of that B press (a gear, 5 %, 10 W) is taken back as soon as B is held past 0.4 s, so letting go
@@ -145,11 +152,12 @@ gears will work, but the load may differ from the calculated one; you can adjust
    the mode is FLAT the first time, as in the workout ridden with the gears, until the next ride: "FLAT  after workout"
    in the window (`FlatAfterWorkout: false` — free ride's mode instead); B held there is remembered for after workouts. The same when ERG is
    switched off in a workout.
-6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right.
+6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right
+   (with the left Click in use its ←, ↑ and → instead, see 11).
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
    MyWhoosh: there is neither a key nor an OpenBikeControl command for it); after the click the cursor moves to the
    bottom right corner, out of sight (`HidePointer: false` puts it back where it was). On the top edge of each tile the
-   bridge draws a circle in the button's color with its letter (dim on the tile that is already selected). If the
+   bridge draws a circle in the button's color with its letter or arrow (dim on the tile that is already selected). If the
    junction has no such direction, nothing happens. The result is written to the log
    (`junction [straight] right: clicked Right … -> chosen`). Tile detection is tuned for a 1920×1080 screen.
    With no tiles, Z and A, while held, move the rider sideways on the road (OpenBikeControl buttons 0x18/0x19). To
@@ -270,9 +278,10 @@ gears will work, but the load may differ from the calculated one; you can adjust
     Y is the main button), but a short Y / Z / A / B does nothing, except to answer a hold that asks first (A
     confirms closing MyWhoosh, or save and exit). The hints then show the arrows (↑ ← → ↓ in blue)
     instead of Y / Z / A / B, and "−" on the back button. In a ride ← and →
-    steer (at a junction they click the tile on that side, like Z and A) and "−" is the step down (the gear, the ERG
-    intensity or the own ERG power): "+" on the right goes up, "−" on the left goes down, and B on the right only
-    changes the ride mode (held 3 s); the gear window shows "+" and "−". ↑ and ↓ are free for now. Once the left Click
+    steer, at a junction ←, ↑ and → click the tile that way (the badges on the tiles show the arrows; the right Click's
+    letters then keep their ride actions: Z and A steer, Y held opens the pause menu), and "−" is the step down (the
+    gear, the ERG intensity or the own ERG power): "+" on the right goes up, "−" on the left goes down, and B on the
+    right only changes the ride mode (held 3 s); the gear window shows "+" and "−". ↓ is free for now. Once the left Click
     has connected it counts as in use (through its RESETs and naps); until then B steps down as before.
     The gear window has a drawing for each puck (left with "−", right with two buttons; amber while it reconnects); in
     a menu, where the gear window is hidden, the legend says "Left Click reconnecting…" for those seconds.
@@ -367,7 +376,7 @@ Then, with the bridge running, in the device connection window:
   puck is not enabled), `Reset` (always, the old way) or `None` (never);
   `LeftClickKeepAliveSeconds` (40, at most 44) — its RESET after each connection, before it locks at about 50 s. Its
   ← → steer through `ClickObcButtons` / `ClickJunction` under the names `Left` and `Right` (built in: 0x18 / 0x19 and
-  the tile on that side).
+  the tile on that side), and ↑ picks a tile under the name `Up` (built in: straight).
 - `ClickUnlockBy` — how the left Click gets enabled: `Helper` (default: an unlock helper; put it next to
   TrainerBridge.exe, named `click-unlock-helper*.exe`, and that is all: it is found even while the bridge runs, and
   updates leave it there; or give its path in `ClickUnlockHelper`. It does not come with Trainer Bridge, ask the

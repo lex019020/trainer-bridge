@@ -64,6 +64,45 @@ public class ErgTests
     }
 
     [Fact]
+    public void BHeldInAWorkoutIsForThatWorkoutTheNextStartsInTheModeSetBeforeIt()
+    {
+        var sw = new RideSwitch(10, 1000);
+        Assert.Equal(RideMode.Erg, sw.WorkoutStart);            // the first time: as MyWhoosh asks
+        Assert.Equal(RideMode.Flat, sw.Next(Workout, 200));     // FLAT within the workout (the D500's cadence at a rest...)
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));
+        Assert.True(sw.ChosenInWorkout(Workout));
+        Assert.False(sw.Remembers(Workout));
+        Assert.Equal(RideMode.Erg, sw.WorkoutStart);            // ...not for the next one
+        Assert.False(sw.Remembered.ContainsKey(RideContext.Workout));
+        Assert.Equal(RideMode.Sim, sw.Mode(FreeRide));          // the other modes do not see it
+        sw.EndWorkout();                                        // the workout over: the next one starts in ERG
+        Assert.Equal(RideMode.Erg, sw.Mode(Workout));
+        Assert.False(sw.ChosenInWorkout(Workout));
+
+        // set before the start (B held on the workout's screen): remembered, the next workouts start in it
+        Assert.Equal(RideMode.Flat, sw.NextWorkoutStart());
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));
+        Assert.True(sw.Remembers(Workout));
+        Assert.Equal(RideMode.Erg, sw.Next(Workout, 200));      // ERG within this one...
+        Assert.True(sw.ChosenInWorkout(Workout));
+        sw.EndWorkout();
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));          // ...the next one in FLAT again
+        Assert.Equal(RideMode.Erg, sw.NextWorkoutStart());      // and back: ERG
+        Assert.Equal(RideMode.Erg, sw.WorkoutStart);
+
+        // switched before the start while a choice within a workout stood: the start mode wins
+        sw.Next(Workout, 200);
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));
+        Assert.Equal(RideMode.Flat, sw.NextWorkoutStart());
+        Assert.Null(sw.ThisWorkout);
+        // another account: their own start mode, nothing chosen within a workout carried over
+        sw.Next(Workout, 200);
+        sw.Remembered = new Dictionary<RideContext, RideMode>();
+        Assert.Null(sw.ThisWorkout);
+        Assert.Equal(RideMode.Erg, sw.Mode(Workout));
+    }
+
+    [Fact]
     public void TheOwnPowerStaysWithinLimits()
     {
         var sw = new RideSwitch(stepW: 50, maxW: 400);
@@ -89,13 +128,13 @@ public class ErgTests
     }
 
     [Fact]
-    public void EachMyWhooshModeStartsInTheModeChosenForItLastTime()
+    public void FreeRideAndAfterAWorkoutStartInTheModeChosenForThemLastTime()
     {
         var sw = new RideSwitch(10, 1000);
-        sw.Next(Workout, 200);                                  // FLAT in workouts
+        sw.NextWorkoutStart();                                  // workouts start in FLAT
         sw.Next(FreeRide, 150);                                 // FLAT in free ride...
         sw.Next(FreeRide, 150);                                 // ...then ERG
-        Assert.Equal(RideMode.Flat, sw.Mode(Workout));          // the next workout: FLAT, as last time
+        Assert.Equal(RideMode.Flat, sw.Mode(Workout));          // the next workout: its start mode
         Assert.Equal(RideMode.Erg, sw.Mode(FreeRide));          // free ride: the own ERG, as last time
         Assert.Equal(RideMode.Flat, sw.Mode(AfterWorkout));     // after a workout: its own (FLAT the first time)
         sw.Next(AfterWorkout, 160);
@@ -116,7 +155,7 @@ public class ErgTests
         var anna = new RiderState { Name = "Anna" };
         var bob = new RiderState { Name = "Bob" };
         var sw = new RideSwitch(10, 1000) { Remembered = anna.Modes };
-        sw.Next(Workout, 200);                                  // Anna: FLAT in workouts
+        sw.NextWorkoutStart();                                  // Anna: workouts start in FLAT
         sw.Remembered = bob.Modes;
         Assert.Equal(RideMode.Erg, sw.Mode(Workout));           // Bob has chosen nothing: the workout's ERG
         sw.Remembered = anna.Modes;

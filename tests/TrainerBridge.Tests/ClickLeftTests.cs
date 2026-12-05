@@ -98,12 +98,12 @@ public class ClickLeftTests
     }
 
     [Fact]
-    public void InARideLeftAndRightSteerMinusShiftsDownUpAndDownAreFree()
+    public void InARideLeftAndRightSteerUpGoesStraightAtAJunctionMinusShiftsDown()
     {
         Assert.Equal(LeftAction.SteerLeft, LeftClick.For(ClickButtons.Left, inMenu: false));
         Assert.Equal(LeftAction.SteerRight, LeftClick.For(ClickButtons.Right, inMenu: false));
+        Assert.Equal(LeftAction.Straight, LeftClick.For(ClickButtons.Up, inMenu: false));
         Assert.Equal(LeftAction.GearDown, LeftClick.For(ClickButtons.Minus, inMenu: false));
-        Assert.Equal(LeftAction.None, LeftClick.For(ClickButtons.Up, inMenu: false));
         Assert.Equal(LeftAction.None, LeftClick.For(ClickButtons.Down, inMenu: false));
         // the right puck's buttons are not the left's business
         Assert.Equal(LeftAction.None, LeftClick.For(ClickButtons.B, inMenu: false));
@@ -111,9 +111,20 @@ public class ClickLeftTests
         // steering goes through the letter buttons' junction / OpenBikeControl handling under its own names
         Assert.Equal("Left", LeftClick.SteerName(LeftAction.SteerLeft));
         Assert.Equal("Right", LeftClick.SteerName(LeftAction.SteerRight));
+        Assert.Equal("Up", LeftClick.SteerName(LeftAction.Straight));
+        Assert.Null(LeftClick.SteerName(LeftAction.GearDown));
+        // at a junction ←, ↑ and → pick the tile that way
         Assert.Equal("Left", LeftClick.DefaultJunction("Left"));
+        Assert.Equal("Straight", LeftClick.DefaultJunction("Up"));
+        Assert.Equal("Right", LeftClick.DefaultJunction("Right"));
+        Assert.Null(LeftClick.DefaultJunction("Y"));     // the right puck's letters: their config (ClickJunction)
+        Assert.Equal(["Left", "Up", "Right"], LeftClick.RideArrows.Select(a => a.Name));
+        Assert.All(LeftClick.RideArrows, a => Assert.True(LeftClick.IsArrow(a.Name)));
+        Assert.False(LeftClick.IsArrow("Y"));
+        // without a junction ← and → steer; ↑ has nothing of its own there
         Assert.Equal("0x18", LeftClick.DefaultObc("Left"));
         Assert.Equal("0x19", LeftClick.DefaultObc("Right"));
+        Assert.Null(LeftClick.DefaultObc("Up"));
         Assert.Null(LeftClick.DefaultObc("Z"));         // the right puck's letters keep their config
     }
 
