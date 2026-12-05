@@ -1,49 +1,14 @@
 using TrainerBridge.Core;
 using TrainerBridge.Core.Menus;
-using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Tests;
 
 /// <summary>Auto connect on a fake Device Connection screen: which tiles get tapped and when.</summary>
 public class AutoConnectTests
 {
-    sealed class Screen : IScreen
+    static FakeScreen DevicesScreen()
     {
-        const int W = 1920, H = 1080;
-        public readonly byte[] Px = new byte[W * H * 4];
-        public (int Width, int Height) Size => (W, H);
-        public void Fill(int x, int y, int w, int h, int rgb)
-        {
-            for (int yy = y; yy < y + h; yy++)
-                for (int xx = x; xx < x + w; xx++)
-                {
-                    int i = (yy * W + xx) * 4;
-                    Px[i] = (byte)rgb; Px[i + 1] = (byte)(rgb >> 8); Px[i + 2] = (byte)(rgb >> 16);
-                }
-        }
-        public byte[] Capture(int x, int y, int width, int height, out int stride)
-        {
-            stride = width * 4;
-            var r = new byte[stride * height];
-            for (int row = 0; row < height; row++) Buffer.BlockCopy(Px, ((y + row) * W + x) * 4, r, row * stride, stride);
-            return r;
-        }
-        public string SaveJpeg(string dir, string tag) => throw new NotSupportedException();
-    }
-
-    sealed class Pointer : IPointer
-    {
-        public List<(int X, int Y)> Clicks { get; } = [];
-        public void Click(int x, int y) => Clicks.Add((x, y));
-        public void Wheel(int x, int y, int notches, bool horizontal = false) { }
-        public void Drag(int x1, int y1, int x2, int y2, int ms = 300) { }
-    }
-
-    sealed class Front : IForegroundApp { public string ProcessName => "MyWhoosh"; }
-
-    static Screen DevicesScreen()
-    {
-        var s = new Screen();
+        var s = new FakeScreen();
         s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
         foreach (var p in MenuScreens.Devices.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
         s.Fill(402, 243, 571, 297, 0x3E9A51); // trainer: connected (green)
@@ -54,125 +19,197 @@ public class AutoConnectTests
         return s;
     }
 
+    /// <summary>
+    /// A fake MyWhoosh, the navigator and the watcher on a fake clock: the setup's steps are run here as its loop runs
+    /// them (a second, the watcher's look, one step), with no real waiting.
+    /// </summary>
+    sealed class Rig
+    {
+        public readonly FakeScreen Screen;
+        public readonly FakePointer Pointer;
+        public readonly FakeClock Clock = new();
+        public readonly MenuNavigator Menus;
+        public readonly ScreenWatcher Watcher;
+
+        /// <param name="onClick">The fake MyWhoosh's answer to a click (gets the rig: plan a screen on its clock).</param>
+        public Rig(FakeScreen screen, Action<Rig, (int X, int Y)>? onClick = null)
+        {
+            Screen = screen;
+            Pointer = new FakePointer(p => onClick?.Invoke(this, p));
+            Menus = new MenuNavigator(screen, Pointer, new FakeForeground(), clock: Clock);
+            Watcher = new ScreenWatcher(Menus, new JunctionChooser(screen, Pointer, new FakeForeground()));
+            Watcher.Look();
+        }
+
+        public int Clicks { get { lock (Pointer.Clicks) return Pointer.Clicks.Count; } }
+
+        /// <summary>The setup's loop for up to <paramref name="time"/>, until <paramref name="until"/> holds.</summary>
+        public void Run(AutoConnect auto, TimeSpan time, Func<bool>? until = null)
+        {
+            var end = Clock.UtcNow + time;
+            while (Clock.UtcNow < end && until?.Invoke() != true)
+            {
+                Clock.Advance(TimeSpan.FromSeconds(1));
+                Watcher.Look();
+                auto.Step();
+            }
+        }
+    }
+
+    static readonly TimeSpan HalfAMinute = TimeSpan.FromSeconds(30);
+
     [Fact]
     public void TurnsOnOpenBikeControlFirstThenTapsTheUnconnectedTileOnce()
     {
-        var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var rig = new Rig(DevicesScreen());
         bool obc = false;
-        var auto = new AutoConnect(menus, watcher, () => obc, ["trainer", "heart rate", "cadence", "speed / control"], settle: TimeSpan.Zero);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-        var run = auto.RunAsync(cts.Token);
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => obc, ["trainer", "heart rate", "cadence", "speed / control"],
+            settle: TimeSpan.Zero, clock: rig.Clock);
 
-        watcher.Look();
-        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 5000);
-        Assert.Equal((1581, 80), pointer.Clicks[0]);       // the OpenBikeControl icon (no question appears here)
+        rig.Run(auto, HalfAMinute, until: () => rig.Clicks > 0);
+        Assert.Equal((1581, 80), rig.Pointer.Clicks[0]);   // the OpenBikeControl icon (no question appears here)
         obc = true;
-        SpinWait.SpinUntil(() => pointer.Clicks.Count > 1, 20000);
-        AssertNear((393, 681), pointer.Clicks[1]);         // the heart rate tile (no device found: stays on this screen)
-        Thread.Sleep(2500);
-        watcher.Look();
-        Thread.Sleep(2500);
-        Assert.Equal(2, pointer.Clicks.Count);            // nothing else: the other tiles are green, secondary power is not listed
-        cts.Cancel();
+        rig.Run(auto, HalfAMinute, until: () => rig.Clicks > 1);
+        AssertNear((393, 681), rig.Pointer.Clicks[1]);     // the heart rate tile (no device found: stays on this screen)
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(2, rig.Clicks);                       // nothing else: the other tiles are green, secondary power is not listed
+    }
+
+    /// <summary>The OpenBikeControl icon asks "OpenBikeControl instance found…": the setup answers Yes.</summary>
+    [Fact]
+    public void TheOpenBikeControlQuestionIsAnsweredYes()
+    {
+        var icon = MenuScreens.ObcIcon(MenuScreens.Devices).Area;
+        var rig = new Rig(DevicesScreen(), (rig, p) =>
+        {
+            if (At(icon, p)) rig.Clock.After(TimeSpan.FromMilliseconds(500), () => rig.Screen.Show(MenuScreens.Discard));
+        });
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => false, ["heart rate"], settle: TimeSpan.Zero, clock: rig.Clock);
+
+        rig.Run(auto, HalfAMinute, until: () => rig.Clicks > 1);
+        Assert.Equal(2, rig.Clicks);
+        Assert.True(At(MenuScreens.DiscardYes.Area, rig.Pointer.Clicks[1]), $"Yes expected, got {rig.Pointer.Clicks[1]}");
     }
 
     [Fact]
     public void HoldingAOnTheDeviceScreenRunsTheSetupThatDoesNotRunByItself()
     {
-        var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
-        var auto = new AutoConnect(menus, watcher, () => true, ["heart rate"], settle: TimeSpan.Zero, automatic: false);
-        menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var run = auto.RunAsync(cts.Token);
+        var rig = new Rig(DevicesScreen());
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["heart rate"], settle: TimeSpan.Zero, automatic: false,
+            clock: rig.Clock);
+        rig.Menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
 
-        watcher.Look();
-        Thread.Sleep(2500);
-        Assert.Empty(pointer.Clicks);                      // not by itself
-        Assert.Equal("command auto setup", menus.Handle(MenuKey.HoldA));
-        watcher.Look();
-        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 5000);
-        AssertNear((393, 681), pointer.Clicks[0]);         // the heart rate tile
-        cts.Cancel();
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(0, rig.Clicks);                       // not by itself
+        Assert.Equal("command auto setup", rig.Menus.Handle(MenuKey.HoldA));
+        rig.Run(auto, TimeSpan.FromSeconds(5), until: () => rig.Clicks > 0);
+        AssertNear((393, 681), rig.Pointer.Clicks[0]);     // the heart rate tile
     }
 
     [Fact]
     public void TilesWaitUntilMyWhooshIsDoneReconnectingItsSavedDevices()
     {
-        var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
-        var bridgeChanged = DateTime.UtcNow;                // MyWhoosh just connected to the bridge
-        var auto = new AutoConnect(menus, watcher, () => true, ["heart rate"], settle: TimeSpan.FromSeconds(3), automatic: false,
-            bridgeChanged: () => bridgeChanged);
-        menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-        var run = auto.RunAsync(cts.Token);
+        var rig = new Rig(DevicesScreen());
+        var bridgeChanged = rig.Clock.UtcNow;              // MyWhoosh just connected to the bridge
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["heart rate"], settle: TimeSpan.FromSeconds(3), automatic: false,
+            bridgeChanged: () => bridgeChanged, clock: rig.Clock);
+        rig.Menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
 
-        watcher.Look();
-        menus.Handle(MenuKey.HoldA);                        // asked for right away
-        Thread.Sleep(3500);
-        Assert.Empty(pointer.Clicks);                       // MyWhoosh may still be connecting its devices: no tile yet
-        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 10000);
-        AssertNear((393, 681), pointer.Clicks[0]);          // then the heart rate tile
-        cts.Cancel();
+        rig.Menus.Handle(MenuKey.HoldA);                   // asked for right away
+        rig.Run(auto, TimeSpan.FromSeconds(5));
+        Assert.Equal(0, rig.Clicks);                       // MyWhoosh may still be connecting its devices: no tile yet
+        rig.Run(auto, TimeSpan.FromSeconds(10), until: () => rig.Clicks > 0);
+        AssertNear((393, 681), rig.Pointer.Clicks[0]);     // then the heart rate tile
     }
 
     [Fact]
     public void TheTrainerTileIsLeftAloneWhileMyWhooshIsConnectedToTheBridge()
     {
         var screen = DevicesScreen();
-        screen.Fill(402, 243, 571, 297, 0x3A58D2);          // trainer blue: MyWhoosh is still connecting it
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
-        var auto = new AutoConnect(menus, watcher, () => true, ["trainer", "heart rate"], settle: TimeSpan.Zero, automatic: false,
-            bridgeChanged: () => DateTime.UtcNow - TimeSpan.FromSeconds(10), bridgeInUse: () => true);
-        menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-        var run = auto.RunAsync(cts.Token);
+        screen.Fill(402, 243, 571, 297, 0x3A58D2);         // trainer blue: MyWhoosh is still connecting it
+        var rig = new Rig(screen);
+        var connected = rig.Clock.UtcNow - TimeSpan.FromSeconds(10);
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["trainer", "heart rate"], settle: TimeSpan.Zero, automatic: false,
+            bridgeChanged: () => connected, bridgeInUse: () => true, clock: rig.Clock);
+        rig.Menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
 
-        watcher.Look();
-        menus.Handle(MenuKey.HoldA);
-        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 8000);
-        AssertNear((393, 681), pointer.Clicks[0]);          // heart rate, not the trainer (the first in the list)
-        cts.Cancel();
+        rig.Menus.Handle(MenuKey.HoldA);
+        rig.Run(auto, TimeSpan.FromSeconds(8), until: () => rig.Clicks > 0);
+        AssertNear((393, 681), rig.Pointer.Clicks[0]);     // heart rate, not the trainer (the first in the list)
     }
 
     [Fact]
     public void OpenBikeControlIsTurnedOnWithoutARequestButTheTilesWaitForOne()
     {
         // the devices set up by hand: MyWhoosh left the remote off (no steering, no world list)
-        var screen = DevicesScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
+        var rig = new Rig(DevicesScreen());
         bool obc = false;
-        var auto = new AutoConnect(menus, watcher, () => obc, ["heart rate"], settle: TimeSpan.Zero, automatic: false);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var run = auto.RunAsync(cts.Token);
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => obc, ["heart rate"], settle: TimeSpan.Zero, automatic: false,
+            clock: rig.Clock);
 
-        watcher.Look();
-        SpinWait.SpinUntil(() => pointer.Clicks.Count > 0, 6000);
-        Assert.Equal((1581, 80), pointer.Clicks.Single());  // the icon, by itself
+        rig.Run(auto, TimeSpan.FromSeconds(6), until: () => rig.Clicks > 0);
+        Assert.Equal((1581, 80), rig.Pointer.Clicks.Single()); // the icon, by itself
         obc = true;
-        Thread.Sleep(7000);
-        watcher.Look();
-        Thread.Sleep(2000);
-        Assert.Single(pointer.Clicks);                      // the blue heart rate tile is left alone: no request
-        cts.Cancel();
+        rig.Run(auto, HalfAMinute);
+        Assert.Single(rig.Pointer.Clicks);                 // the blue heart rate tile is left alone: no request
+    }
+
+    static bool At(Area a, (int X, int Y) p) => (a.Cx, a.Cy) == p;
+
+    /// <summary>
+    /// Asked for in the pause menu, the setup opens the device screen and presses Next there when done, also when the
+    /// rider held A once more on the device screen meanwhile (that hold used to make it forget the pause menu: nobody
+    /// pressed Next). It opens the device screen once.
+    /// </summary>
+    [Fact]
+    public void AskedForInThePauseMenuItGoesBackThereWhenDone()
+    {
+        var rig = new Rig(new FakeScreen(MenuScreens.Paused), (rig, p) =>
+        {
+            if (At(MenuScreens.Paused.HoldA!.Area, p)) rig.Clock.After(TimeSpan.FromMilliseconds(300), () => rig.Screen.Show(MenuScreens.DevicesInRide));
+            if (At(MenuScreens.DevicesInRide.Main!.Area, p)) rig.Clock.After(TimeSpan.FromMilliseconds(300), () => rig.Screen.Show(MenuScreens.Paused));
+        });
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["heart rate"], settle: TimeSpan.FromSeconds(3), automatic: false,
+            clock: rig.Clock);
+        rig.Menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
+
+        Assert.Equal("command auto setup", rig.Menus.Handle(MenuKey.HoldA));
+        rig.Run(auto, TimeSpan.FromSeconds(5), until: () => rig.Watcher.State.Menu?.Screen == MenuScreens.DevicesInRide);
+        Assert.Equal(MenuScreens.DevicesInRide, rig.Watcher.State.Menu?.Screen);
+        Assert.Equal("command auto setup", rig.Menus.Handle(MenuKey.HoldA));   // asked once more on the device screen
+        rig.Run(auto, TimeSpan.FromSeconds(10), until: () => rig.Watcher.State.Menu?.Screen == MenuScreens.Paused);
+        Assert.Equal(MenuScreens.Paused, rig.Watcher.State.Menu?.Screen);
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(2, rig.Clicks);                       // devices, then Next: the device screen is not opened again
+        Assert.True(At(MenuScreens.DevicesInRide.Main!.Area, rig.Pointer.Clicks[1]));
+    }
+
+    /// <summary>
+    /// The rider leaves the device screen while a setup waits there (Next by hand): the request ends then, not 20 s
+    /// later (it would open the device screen again from the pause menu, or tap a tile when the rider comes back).
+    /// </summary>
+    [Fact]
+    public void LeavingTheDeviceScreenEndsTheRequest()
+    {
+        var devices = NoPowerSourceScreen().Px;
+        var rig = new Rig(new FakeScreen(devices, new FakeScreen(MenuScreens.Paused).Px, devices));
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["power source"], settle: TimeSpan.FromSeconds(3), automatic: false,
+            clock: rig.Clock);
+        rig.Menus.CommandRequested += c => { if (c == MenuScreens.AutoSetup) auto.RunNow(); };
+
+        Assert.Equal("command auto setup", rig.Menus.Handle(MenuKey.HoldA));
+        rig.Run(auto, TimeSpan.FromSeconds(1));            // MyWhoosh may still be connecting: the blue tile waits
+        rig.Screen.Next();                                 // the pause menu
+        rig.Run(auto, TimeSpan.FromSeconds(5));
+        rig.Screen.Next();                                 // the device screen again, by hand
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(0, rig.Clicks);
     }
 
     /// <summary>The device screen of a ride (clean-up header) without a power source: what "Forget this device?" leaves.</summary>
-    static Screen NoPowerSourceScreen()
+    static FakeScreen NoPowerSourceScreen()
     {
-        var s = new Screen();
+        var s = new FakeScreen();
         s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
         foreach (var p in MenuScreens.DevicesInRideCleanUp.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
         s.Fill(373, 335, 572, 300, 0x3A58D2);   // Power Source: blue
@@ -186,22 +223,15 @@ public class AutoConnectTests
     [InlineData(5, false)]    // just connected: the tile may still be on its way to green
     public void AForgottenBridgeHasItsConnectionClosedSoThatMyWhooshListsItAgain(int connectedFor, bool closed)
     {
-        var screen = NoPowerSourceScreen();
-        var pointer = new Pointer();
-        var menus = new MenuNavigator(screen, pointer, new Front());
-        var watcher = new ScreenWatcher(menus, new JunctionChooser(screen, pointer, new Front()));
-        var since = DateTime.UtcNow - TimeSpan.FromSeconds(connectedFor);
+        var rig = new Rig(NoPowerSourceScreen());
+        var since = rig.Clock.UtcNow - TimeSpan.FromSeconds(connectedFor);
         int drops = 0;
-        var auto = new AutoConnect(menus, watcher, () => true, ["trainer", "power source"], settle: TimeSpan.Zero, automatic: false,
-            bridgeChanged: () => since, bridgeInUse: () => drops == 0, dropBridge: () => { drops++; return 1; });
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var run = auto.RunAsync(cts.Token);
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["trainer", "power source"], settle: TimeSpan.Zero, automatic: false,
+            bridgeChanged: () => since, bridgeInUse: () => drops == 0, dropBridge: () => { drops++; return 1; }, clock: rig.Clock);
 
-        watcher.Look();
-        SpinWait.SpinUntil(() => drops > 0, 5000);
+        rig.Run(auto, TimeSpan.FromSeconds(5), until: () => drops > 0);
         Assert.Equal(closed ? 1 : 0, drops);
-        Assert.Empty(pointer.Clicks);                       // nothing pressed for it
-        cts.Cancel();
+        Assert.Equal(0, rig.Clicks);                       // nothing pressed for it
     }
 
     static void AssertNear((int X, int Y) expected, (int X, int Y) actual) =>
@@ -211,20 +241,20 @@ public class AutoConnectTests
     public void TilesAreFoundInBothLayoutsOfTheDeviceScreen()
     {
         // with a power source: six tiles
-        var menus = new MenuNavigator(DevicesScreen(), new Pointer(), new Front());
+        var menus = new MenuNavigator(DevicesScreen(), new FakePointer(), new FakeForeground());
         var tiles = menus.Read(MenuScreens.FindDeviceTiles);
         Assert.Equal(["trainer", "secondary power", "heart rate", "cadence", "speed / control"], tiles.Select(t => t.Name));
         Assert.Equal([TileState.Connected, TileState.Optional, TileState.Unconnected, TileState.Connected, TileState.Connected],
             tiles.Select(t => t.State));
 
         // without one: Power Source and Speed Sensor in the middle, Skip instead of Ride
-        var s = new Screen();
+        var s = new FakeScreen();
         s.Fill(0, 0, 1920, 1080, 0xF3F4F6);
         foreach (var p in MenuScreens.Devices.Probes) s.Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
         s.Fill(373, 335, 572, 300, 0x3A58D2);
         s.Fill(470, 380, 160, 100, 0xFFFFFF);  // the white bike icon: a hole, not a gap
         s.Fill(975, 335, 572, 300, 0xDDE3F9);
-        menus = new MenuNavigator(s, new Pointer(), new Front());
+        menus = new MenuNavigator(s, new FakePointer(), new FakeForeground());
         tiles = menus.Read(MenuScreens.FindDeviceTiles);
         Assert.Equal(["power source", "speed sensor"], tiles.Select(t => t.Name));
         Assert.Equal([TileState.Unconnected, TileState.Optional], tiles.Select(t => t.State));

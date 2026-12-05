@@ -1,3 +1,5 @@
+using static TrainerBridge.Core.Menus.ScreenName;
+
 namespace TrainerBridge.Core.Menus;
 
 /// <summary>A screen the bridge saw: since when, and what was pressed to get there (null: MyWhoosh went there itself).</summary>
@@ -21,135 +23,140 @@ public sealed record ScreenEdge(string From, string Via, string[] To, bool Slow 
 /// How MyWhoosh's screens lead to each other (seen on MyWhoosh 6.3, 2026-11). The navigator uses it to know what to
 /// expect after a press: it prefers an expected screen when probes match more than one, and logs (with a screenshot)
 /// when a press leads somewhere else or to a screen it does not know, so new layouts show up at once.
-/// Screen names are <see cref="MenuScreen.Name"/>; "select" is MyWhoosh's own focus pressed with OpenBikeControl.
+/// Screen names are <see cref="MenuScreen.Name"/> (<see cref="ScreenName"/>); "select" is MyWhoosh's own focus pressed
+/// with OpenBikeControl.
 /// </summary>
 public static class ScreenGraph
 {
     /// <summary>The "screen" after MyWhoosh closed itself.</summary>
     public const string Closed = "(MyWhoosh closed)";
 
-    const string Tiles = "trainer|secondary power|heart rate|cadence|speed / control|steering|power source|speed sensor|device *";
-    static readonly string[] AnyDevices = ["devices", "devices (ride)"];
-    static readonly string[] Summaries = ["ride summary", "ride summary (secondary power)", "unsaved ride"];
+    const string Tiles = TileName.Trainer + "|" + TileName.SecondaryPower + "|" + TileName.HeartRate + "|" + TileName.Cadence
+        + "|" + TileName.SpeedControl + "|" + TileName.Steering + "|" + TileName.PowerSource + "|" + TileName.SpeedSensor
+        + "|" + TileName.OtherPrefix + "*";
+    static readonly string[] AnyDevices = [Devices, DevicesInRide];
+    static readonly string[] Summaries = [RideSummary, RideSummarySecondary, UnsavedRide];
     /// <summary>MyWhoosh's loading screens (they come and go by themselves between a press and what it leads to).</summary>
-    static readonly string[] Loadings = ["loading", "loading (logo)", "loading (map)"];
+    static readonly string[] Loadings = [Loading, LoadingLogo, LoadingMap];
 
     public static readonly IReadOnlyList<ScreenEdge> Edges =
     [
         // start: profile, devices
-        new("select profile", "profile *", ["devices", "home", "login", .. Loadings]),
-        new("select profile", "add profile", ["login"]),
-        new("select profile", "close MyWhoosh", [Closed]),
-        new("login", "Email|Password|show password|Remember Me", ["login"]),
-        new("login", "Login", ["devices", "home", "login"], Slow: true),   // a wrong password stays here
-        new("login", "back", ["select profile"]),
+        new(SelectProfile, "profile *", [Devices, Home, Login, .. Loadings]),
+        new(SelectProfile, "add profile", [Login]),
+        new(SelectProfile, "close MyWhoosh", [Closed]),
+        new(Login, "Email|Password|show password|Remember Me", [Login]),
+        new(Login, "Login", [Devices, Home, Login], Slow: true),   // a wrong password stays here
+        new(Login, "back", [SelectProfile]),
         // the password reset and the sign-up: not seen yet (where they lead is logged with a screenshot when they show)
-        new("login", "Forgot password?|Create an account", []),
-        new("devices", "Next", ["home", .. Loadings]),
-        new("devices", "OpenBikeControl icon", ["yes / no"]),
-        new("devices", "auto setup", ["devices", "yes / no", "available devices", "no device found"]),
+        new(Login, "Forgot password?|Create an account", []),
+        new(Devices, "Next", [Home, .. Loadings]),
+        new(Devices, "OpenBikeControl icon", [Question]),
+        new(Devices, "auto setup", [Devices, Question, AvailableDevices, NoDeviceFound]),
         // a connected tile asks "Forget this device?" (yes / no)
-        new("devices", Tiles, ["available devices", "no device found", "devices", "yes / no"]),
-        new("available devices", "Pair *|back", AnyDevices),
-        new("no device found", "Skip", AnyDevices),
-        new("no device found", "Re-Scan", ["available devices", "no device found"]),
-        new("yes / no", "Yes", ["home", .. Loadings, .. AnyDevices]),
-        new("yes / no", "No", [.. Summaries, .. AnyDevices]),
+        new(Devices, Tiles, [AvailableDevices, NoDeviceFound, Devices, Question]),
+        new(AvailableDevices, "Pair *|back", AnyDevices),
+        new(NoDeviceFound, "Skip", AnyDevices),
+        new(NoDeviceFound, "Re-Scan", [AvailableDevices, NoDeviceFound]),
+        // asked on a ride's summary (Discard), a device screen (the OpenBikeControl icon, a connected tile) or in the
+        // garage (an item to unlock: Yes claims it); No goes back where it was asked
+        new(Question, "Yes", [Home, .. Loadings, .. AnyDevices, ItemClaimed, Garage]),
+        new(Question, "No", [.. Summaries, .. AnyDevices, Garage]),
 
         // home and what it opens
-        new("home", "Free Ride", ["worlds"]),
-        new("home", "Workout", ["workouts"]),
-        new("home", "calendar", ["calendar"]),
-        new("home", "devices", ["devices"]),
-        new("home", "settings", ["settings"]),
-        new("home", "Events", ["events", "events (empty)"]),
-        new("home", "Garage", ["garage"]),
+        new(Home, "Free Ride", [Worlds]),
+        new(Home, "Workout", [Workouts]),
+        new(Home, "calendar", [Calendar]),
+        new(Home, "devices", [Devices]),
+        new(Home, "settings", [Settings]),
+        new(Home, "Events", [Events, EventsEmpty]),
+        new(Home, "Garage", [Garage]),
 
         // free ride
-        new("worlds", "back", ["home"]),
-        new("worlds", "select|world *", ["routes"]),
-        new("worlds", "scroll >|< scroll", ["worlds"]),
-        new("routes", "back", ["worlds"]),
-        new("routes", "Ride", [.. Loadings, "ride"], Slow: true),
-        new("routes", "select|route *|scroll down|scroll up", ["routes"]),
+        new(Worlds, "back", [Home]),
+        new(Worlds, "select|world *", [Routes]),
+        new(Worlds, "scroll >|< scroll", [Worlds]),
+        new(Routes, "back", [Worlds]),
+        new(Routes, "Ride", [.. Loadings, Ride], Slow: true),
+        new(Routes, "select|route *|scroll down|scroll up", [Routes]),
 
         // workouts
-        new("workouts", "back", ["home"]),
-        new("workouts", "ALL Workouts", ["workout list"]),
-        new("workouts", "Categories", ["workout categories"]),
-        new("workouts", "Favorite Workouts", ["favorites (empty)", "workout list"]),
-        new("favorites (empty)", "back", ["workouts"]),
-        new("workout categories", "back", ["workouts"]),
-        new("workout categories", "*", ["workout list"]),
-        new("workout list", "back", ["workouts", "workout categories"]),
-        new("workout list", "scroll >|< scroll", ["workout list"]),
-        new("workout list", "card *", ["workout"]),
-        new("workout", "back", ["workout list", "calendar day", "calendar"]),
-        new("workout", "Load", [.. Loadings, "ride"], Slow: true),
-        new("workout", "ERG|FTP +|FTP -", ["workout"]),
+        new(Workouts, "back", [Home]),
+        new(Workouts, "ALL Workouts", [WorkoutList]),
+        new(Workouts, "Categories", [WorkoutCategories]),
+        new(Workouts, "Favorite Workouts", [FavoritesEmpty, WorkoutList]),
+        new(FavoritesEmpty, "back", [Workouts]),
+        new(WorkoutCategories, "back", [Workouts]),
+        new(WorkoutCategories, "*", [WorkoutList]),
+        new(WorkoutList, "back", [Workouts, WorkoutCategories]),
+        new(WorkoutList, "scroll >|< scroll", [WorkoutList]),
+        new(WorkoutList, "card *", [Workout]),
+        new(Workout, "back", [WorkoutList, CalendarDay, Calendar]),
+        new(Workout, "Load", [.. Loadings, Ride], Slow: true),
+        new(Workout, "ERG|FTP +|FTP -", [Workout]),
 
         // calendar
-        new("calendar", "back", ["home"]),
-        new("calendar", "next month*|previous month*", ["calendar"]),
-        new("calendar", "*", ["calendar day"]),
-        new("calendar day", "back", ["calendar"]),
-        new("calendar day", "next day|previous day", ["calendar day"]),
-        new("calendar day", "Load", ["worlds", .. Loadings, "ride"], Slow: true), // a planned workout: its world first
+        new(Calendar, "back", [Home]),
+        new(Calendar, "next month*|previous month*", [Calendar]),
+        new(Calendar, "*", [CalendarDay]),
+        new(CalendarDay, "back", [Calendar]),
+        new(CalendarDay, "next day|previous day", [CalendarDay]),
+        new(CalendarDay, "Load", [Worlds, .. Loadings, Ride], Slow: true), // a planned workout: its world first
 
         // settings
-        new("settings", "Equipment", ["settings: equipment"]),
-        new("settings", "General", ["settings"]),
-        new("settings", "Save|Cancel", ["home", "paused", "ride"]),   // opened from the pause menu: back to the ride itself (seen 2026-11-26)
-        new("settings", "close MyWhoosh", [Closed]),
-        new("settings: equipment", "General", ["settings"]),
-        new("settings: equipment", "Equipment|Gradient*|Gear Step*", ["settings: equipment"]),
-        new("settings: equipment", "Save|Cancel", ["home", "paused", "ride"]),
-        new("settings: equipment", "close MyWhoosh", [Closed]),
+        new(Settings, "Equipment", [SettingsEquipment]),
+        new(Settings, "General", [Settings]),
+        new(Settings, "Save|Cancel", [Home, Paused, Ride]),   // opened from the pause menu: back to the ride itself (seen 2026-11-26)
+        new(Settings, "close MyWhoosh", [Closed]),
+        new(SettingsEquipment, "General", [Settings]),
+        new(SettingsEquipment, "Equipment|Gradient*|Gear Step*", [SettingsEquipment]),
+        new(SettingsEquipment, "Save|Cancel", [Home, Paused, Ride]),
+        new(SettingsEquipment, "close MyWhoosh", [Closed]),
 
         // events, garage
-        new("events", "back", ["home"]),
-        new("events", "event *", ["event"]),
-        new("events", "*", ["events", "events (empty)"]),
-        new("events (empty)", "back", ["home"]),
-        new("events (empty)", "*", ["events", "events (empty)"]),   // the other tabs may have events
-        new("event", "back", ["events", "events (empty)"]),
-        new("event", "Participate", [.. Loadings, "ride", "event"], Slow: true),
-        new("garage", "back|Done", ["home"]),
-        new("garage", "*", ["garage", "yes / no", "item claimed"]),   // Unlock: "Congratulations! …"
-        new("item claimed", "Okay|back", ["garage"]),
+        new(Events, "back", [Home]),
+        new(Events, "event *", [Event]),
+        new(Events, "*", [Events, EventsEmpty]),
+        new(EventsEmpty, "back", [Home]),
+        new(EventsEmpty, "*", [Events, EventsEmpty]),   // the other tabs may have events
+        new(Event, "back", [Events, EventsEmpty]),
+        new(Event, "Participate", [.. Loadings, Ride, Event], Slow: true),
+        new(Garage, "back|Done", [Home]),
+        new(Garage, "*", [Garage, Question, ItemClaimed]),   // Unlock: "Congratulations! …"
+        new(ItemClaimed, "Okay|back", [Garage]),
 
         // riding, pause, the end
-        new("ride", "Menu", ["paused"]),
-        new("paused", "Resume Ride", ["ride"]),
-        new("paused", "End Ride", Summaries),
-        new("paused", "devices|auto setup", ["devices (ride)"]),
-        new("paused", "settings", ["settings", "settings: equipment"]),
+        new(Ride, "Menu", [Paused]),
+        new(Paused, "Resume Ride", [Ride]),
+        new(Paused, "End Ride", Summaries),
+        new(Paused, "devices|auto setup", [DevicesInRide]),
+        new(Paused, "settings", [Settings, SettingsEquipment]),
         // save and exit: the bridge presses on by itself from there (RideFinisher)
-        new("paused", "save and exit", ["paused", .. Summaries]),
-        new("workout summary", "save and exit", ["workout summary", "ride", "paused"]),
-        new("ride summary", "save and exit", ["ride summary", .. Loadings, "ride reward", "level up", "home"], Slow: true),
-        new("ride summary (secondary power)", "save and exit", ["ride summary (secondary power)", .. Loadings, "ride reward", "level up", "home"], Slow: true),
-        new("devices (ride)", "Next", ["paused"]),
-        new("devices (ride)", "OpenBikeControl icon", ["yes / no"]),
-        new("devices (ride)", "auto setup", ["devices (ride)", "yes / no", "available devices", "no device found", "paused"]),
-        new("devices (ride)", Tiles, ["available devices", "no device found", "devices (ride)", "yes / no"]),
+        new(Paused, "save and exit", [Paused, .. Summaries]),
+        new(WorkoutSummary, "save and exit", [WorkoutSummary, Ride, Paused]),
+        new(RideSummary, "save and exit", [RideSummary, .. Loadings, RideReward, LevelUp, Home], Slow: true),
+        new(RideSummarySecondary, "save and exit", [RideSummarySecondary, .. Loadings, RideReward, LevelUp, Home], Slow: true),
+        new(DevicesInRide, "Next", [Paused]),
+        new(DevicesInRide, "OpenBikeControl icon", [Question]),
+        new(DevicesInRide, "auto setup", [DevicesInRide, Question, AvailableDevices, NoDeviceFound, Paused]),
+        new(DevicesInRide, Tiles, [AvailableDevices, NoDeviceFound, DevicesInRide, Question]),
         // a workout's result shows over the ride by itself when the workout ends
-        new("workout summary", "close|back", ["ride", "ride summary", "ride summary (secondary power)"]),
-        new("workout summary", "Power Distribution|HR & Power Zones|Intervals", ["workout summary"]),
-        new("ride summary", "Upload", [.. Loadings, "ride reward", "level up", "home"], Slow: true),
-        new("unsaved ride", "save and exit", ["unsaved ride", .. Loadings, "ride reward", "level up", "home"], Slow: true),
-        new("unsaved ride", "Upload", [.. Loadings, "ride reward", "level up", "home"], Slow: true),
-        new("unsaved ride", "Discard", ["yes / no"]),
-        new("level up", "Claim|back", ["home", "milestone", "level up"]),
-        new("ride summary", "Discard", ["yes / no"]),
-        new("ride summary (secondary power)", "Upload", [.. Loadings, "ride reward", "level up", "home"], Slow: true),
-        new("ride summary (secondary power)", "Discard", ["yes / no"]),
-        new("ride reward", "close", ["home", "milestone", "level up"]),
-        new("milestone", "Claim Rewards|back", ["home", "milestone", "streak intro", "my streak"]),
-        new("streak intro", "‹ page|page ›", ["streak intro"]),
-        new("streak intro", "close|back", ["my streak", "home"]),
-        new("my streak", "back", ["home"]),
-        new("my streak", "Info", ["streak intro"]),
+        new(WorkoutSummary, "close|back", [Ride, RideSummary, RideSummarySecondary]),
+        new(WorkoutSummary, "Power Distribution|HR & Power Zones|Intervals", [WorkoutSummary]),
+        new(RideSummary, "Upload", [.. Loadings, RideReward, LevelUp, Home], Slow: true),
+        new(UnsavedRide, "save and exit", [UnsavedRide, .. Loadings, RideReward, LevelUp, Home], Slow: true),
+        new(UnsavedRide, "Upload", [.. Loadings, RideReward, LevelUp, Home], Slow: true),
+        new(UnsavedRide, "Discard", [Question]),
+        new(LevelUp, "Claim|back", [Home, Milestone, LevelUp]),
+        new(RideSummary, "Discard", [Question]),
+        new(RideSummarySecondary, "Upload", [.. Loadings, RideReward, LevelUp, Home], Slow: true),
+        new(RideSummarySecondary, "Discard", [Question]),
+        new(RideReward, "close", [Home, Milestone, LevelUp]),
+        new(Milestone, "Claim Rewards|back", [Home, Milestone, StreakIntro, MyStreak]),
+        new(StreakIntro, "‹ page|page ›", [StreakIntro]),
+        new(StreakIntro, "close|back", [MyStreak, Home]),
+        new(MyStreak, "back", [Home]),
+        new(MyStreak, "Info", [StreakIntro]),
     ];
 
     /// <summary>The first edge for pressing <paramref name="via"/> on <paramref name="from"/>, or null.</summary>

@@ -1,76 +1,17 @@
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using TrainerBridge.Core;
 using TrainerBridge.Core.Menus;
-using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Tests;
 
-public class MenuTests
+public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    /// <summary>A 1920×1080 BGRA screen: grey, with the probe colours of a screen painted in (or a real screenshot).</summary>
-    sealed class FakeScreen : IScreen
+    /// <summary>A navigator on a fake screen; its clock moves only when it waits (a press waiting for the last one is instant).</summary>
+    static (MenuNavigator Nav, FakePointer Pointer, List<byte> Obc) Make(FakeScreen screen, string front = "MyWhoosh", Func<bool>? obcOn = null,
+        FakeClock? clock = null, Action<(int X, int Y)>? onClick = null)
     {
-        public const int W = 1920, H = 1080;
-        public readonly byte[] Px = new byte[W * H * 4];
-
-        public FakeScreen(MenuScreen? s = null)
-        {
-            Fill(0, 0, W, H, 0x777777);
-            if (s is not null) foreach (var p in s.Probes) Fill(p.X - 5, p.Y - 5, 11, 11, p.Rgb);
-        }
-
-        public void Fill(int x, int y, int w, int h, int rgb)
-        {
-            for (int yy = Math.Max(0, y); yy < Math.Min(H, y + h); yy++)
-                for (int xx = Math.Max(0, x); xx < Math.Min(W, x + w); xx++)
-                {
-                    int i = (yy * W + xx) * 4;
-                    Px[i] = (byte)rgb; Px[i + 1] = (byte)(rgb >> 8); Px[i + 2] = (byte)(rgb >> 16); Px[i + 3] = 255;
-                }
-        }
-
-        public static FakeScreen FromFile(string path)
-        {
-            var s = new FakeScreen();
-            using var src = new Bitmap(path);
-            using var bmp = new Bitmap(src, new Size(W, H));
-            var data = bmp.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try { for (int y = 0; y < H; y++) Marshal.Copy(data.Scan0 + y * data.Stride, s.Px, y * W * 4, W * 4); }
-            finally { bmp.UnlockBits(data); }
-            return s;
-        }
-
-        public (int Width, int Height) Size => (W, H);
-
-        public byte[] Capture(int x, int y, int width, int height, out int stride)
-        {
-            stride = width * 4;
-            var r = new byte[stride * height];
-            for (int row = 0; row < height; row++) Buffer.BlockCopy(Px, ((y + row) * W + x) * 4, r, row * stride, stride);
-            return r;
-        }
-
-        public string SaveJpeg(string dir, string tag) => throw new NotSupportedException();
-    }
-
-    sealed class FakePointer : IPointer
-    {
-        public List<(int X, int Y)> Clicks { get; } = [];
-        public List<string> Other { get; } = [];
-        public void Click(int x, int y) => Clicks.Add((x, y));
-        public void Wheel(int x, int y, int notches, bool horizontal = false) => Other.Add($"wheel {x},{y} {notches}{(horizontal ? " h" : "")}");
-        public void Drag(int x1, int y1, int x2, int y2, int ms = 300) => Other.Add($"drag {x1},{y1} {x2},{y2}");
-    }
-
-    sealed class Front(string name) : IForegroundApp { public string ProcessName { get; set; } = name; }
-
-    static (MenuNavigator Nav, FakePointer Pointer, List<byte> Obc) Make(FakeScreen screen, string front = "MyWhoosh", Func<bool>? obcOn = null)
-    {
-        var pointer = new FakePointer();
+        var pointer = new FakePointer(onClick);
         var obc = new List<byte>();
-        return (new MenuNavigator(screen, pointer, new Front(front), obc.Add, obcOn), pointer, obc);
+        return (new MenuNavigator(screen, pointer, new FakeForeground(front), obc.Add, obcOn, clock ?? new FakeClock()), pointer, obc);
     }
 
     [Fact]
@@ -105,7 +46,7 @@ public class MenuTests
         var s = nav.Recognize()!;
         Assert.Equal("devices (ride)", s.Screen.Name);
         Assert.True(MenuScreens.IsDevices(s.Screen) && MenuScreens.IsDevicesInRide(s.Screen));
-        Assert.Equal(new Area(1656, 55, 50, 50), MenuScreens.ObcIcon(s.Screen));   // OpenBikeControl at 1681
+        Assert.Equal(new Area(1656, 55, 50, 50), MenuScreens.ObcIcon(s.Screen).Area);   // OpenBikeControl at 1681
         Assert.Equal("Next", s.Screen.Back!.Name);
         // neither of the other two device headers matches it
         var cleanUp = new ProbeReader(new FakeScreen(MenuScreens.DevicesInRideCleanUp));
@@ -123,13 +64,13 @@ public class MenuTests
         screen.Fill(0, 100, 1920, 850, 0xF3F4F6);
         screen.Fill(975, 335, 572, 300, 0xDDE3F9);                 // Speed Sensor, full size
         var (nav, _, _) = Make(screen);
-        var first = nav.Recognize()!.Targets.First(t => t.Name == "speed sensor").Area;
+        var first = nav.Observe()!.Targets.First(t => t.Name == "speed sensor").Area;
         screen.Fill(975, 335, 572, 300, 0xF3F4F6);
         screen.Fill(990, 348, 542, 274, 0xDDE3F9);                 // a little smaller: the same place
-        Assert.Equal(first, nav.Recognize()!.Targets.First(t => t.Name == "speed sensor").Area);
+        Assert.Equal(first, nav.Observe()!.Targets.First(t => t.Name == "speed sensor").Area);
         screen.Fill(990, 348, 542, 274, 0xF3F4F6);
         screen.Fill(1200, 335, 572, 300, 0xDDE3F9);                // moved for real (an unknown place): the new place
-        Assert.Equal(1204, nav.Recognize()!.Targets.First(t => t.Name == "device 1").Area.X);
+        Assert.Equal(1204, nav.Observe()!.Targets.First(t => t.Name == "device 1").Area.X);
     }
 
     [Fact]
@@ -184,6 +125,21 @@ public class MenuTests
         Assert.Equal(["workouts"], ScreenGraph.Find("workout categories", "back")!.To);
     }
 
+    /// <summary>
+    /// The question (yes / no) is asked on several screens: No goes back to each of them, and the garage's Yes claims
+    /// the item (where it leads was missing: a press there logged an "unexpected" screen with a screenshot).
+    /// </summary>
+    [Fact]
+    public void AQuestionLeadsBackWhereItWasAsked()
+    {
+        var no = ScreenGraph.Find(MenuScreens.Discard.Name, "No")!;
+        foreach (var asked in ScreenGraph.Edges.Where(e => e.To.Contains(MenuScreens.Discard.Name) && e.From != MenuScreens.Discard.Name))
+            Assert.True(no.To.Contains(asked.From), $"No on the question asked on {asked.From} leads nowhere in the graph");
+        var yes = ScreenGraph.Find(MenuScreens.Discard.Name, "Yes")!;
+        Assert.Contains("item claimed", yes.To);
+        Assert.Contains("garage", yes.To);
+    }
+
     [Fact]
     public void GarageItemsShowOnPlusOnlyAndTheScrollStripsAreNoStop()
     {
@@ -230,17 +186,152 @@ public class MenuTests
         var (nav, _, _) = Make(screen);
         var shots = new List<string>();
         nav.Snapshot = shots.Add;
-        nav.Recognize();
+        nav.Observe();
         nav.Handle(MenuKey.Main);                        // Free Ride: worlds expected
         Assert.Contains("worlds", nav.Expecting);
-        var garage = new FakeScreen(MenuScreens.Garage);
-        Array.Copy(garage.Px, screen.Px, screen.Px.Length);
-        nav.Recognize();                                 // the garage instead
+        screen.Show(MenuScreens.Garage);
+        nav.Observe();                                   // the garage instead
         // the screenshot is taken on the thread pool: on a busy CI runner 2 s were not always enough (2026-12-04)
         Assert.True(SpinWait.SpinUntil(() => shots.Count > 0, 10_000), "no screenshot within 10 s");
         Assert.Equal(["unexpected"], shots);
         Assert.Null(nav.Expecting);
         Assert.Equal(["home", "garage"], nav.History.Select(v => v.Screen));
+    }
+
+    /// <summary>Only the looks that count (the watcher's, a press's) are remembered; Recognize is for the control port and tools.</summary>
+    [Fact]
+    public void RecognizeRemembersNothing()
+    {
+        var (nav, _, _) = Make(new FakeScreen(MenuScreens.Home));
+        Assert.Equal("home", nav.Recognize()?.Screen.Name);
+        Assert.Empty(nav.History);
+        Assert.Null(nav.Last);
+        nav.Observe();
+        Assert.Equal(["home"], nav.History.Select(v => v.Screen));
+        Assert.Equal("home", nav.Last?.Screen.Name);
+    }
+
+    /// <summary>
+    /// A toast or a fade hides the screen a moment (it is unknown for a frame or two): the screen is not entered anew
+    /// when it shows again, the frame stays. Unknown for longer, it was left: the frame starts on the first item.
+    /// </summary>
+    [Fact]
+    public void AShortUnknownScreenKeepsTheFrame()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.Home);
+        var (nav, _, _) = Make(screen, clock: clock);
+        nav.Observe();
+        nav.Handle(MenuKey.Next);
+        nav.Handle(MenuKey.Next);
+        Assert.Equal("calendar", nav.Last!.Current!.Name);
+        screen.Show(null);
+        nav.Observe();
+        clock.Advance(TimeSpan.FromMilliseconds(300));
+        screen.Show(MenuScreens.Home);
+        Assert.Equal("calendar", nav.Observe()!.Current!.Name);
+        screen.Show(null);
+        nav.Observe();
+        clock.Advance(MenuTiming.UnknownBlip);
+        screen.Show(MenuScreens.Home);
+        Assert.Equal("Free Ride", nav.Observe()!.Current!.Name);
+        Assert.Equal(["home", "unknown", "home", "unknown", "home"], nav.History.Select(v => v.Screen));
+    }
+
+    /// <summary>Settings' Cancel (like a dialog's No or Okay) goes back where they were opened: the frame is still there.</summary>
+    [Fact]
+    public void ABackLikeExitKeepsTheFrameWhereItWas()
+    {
+        var screen = new FakeScreen(MenuScreens.Home);
+        var (nav, _, _) = Make(screen);
+        nav.Observe();
+        for (int i = 0; i < 20 && nav.Last!.Current!.Name != "settings"; i++) nav.Handle(MenuKey.Next);
+        Assert.Contains("clicked settings", nav.Handle(MenuKey.Activate));
+        screen.Show(MenuScreens.Settings);
+        nav.Observe();
+        for (int i = 0; i < 20 && nav.Last!.Current!.Name != "Cancel"; i++) nav.Handle(MenuKey.Next);
+        Assert.Contains("clicked Cancel", nav.Handle(MenuKey.Activate));
+        screen.Show(MenuScreens.Home);
+        Assert.Equal("settings", nav.Observe()!.Current!.Name);
+        Assert.Equal(["home", "settings", "home"], nav.History.Select(v => v.Screen));
+        Assert.Equal("Cancel", nav.History[^1].Via);
+    }
+
+    /// <summary>
+    /// 2026-12-01 kind of wrong pairing: the auto setup pairs the second device of the list; the rider's "+" right
+    /// after it (the frame still on the first device, MyWhoosh still showing the list) waits until MyWhoosh has gone
+    /// back to the device screen and presses there, not the first device's Pair.
+    /// </summary>
+    [Fact]
+    public void APressRightAfterTheBridgesOwnWaitsUntilThatOneShows()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.AvailableDevices);
+        screen.Fill(1332, 300, 262, 70, 0x3B4252);      // two found devices: their Pair pills
+        screen.Fill(1332, 420, 262, 70, 0x3B4252);
+        // MyWhoosh pairs and goes back to the device screen 300 ms after the click on Pair 2
+        var (nav, pointer, _) = Make(screen, clock: clock, onClick: _ => clock.After(TimeSpan.FromMilliseconds(300), () => screen.Show(MenuScreens.Devices)));
+        var list = nav.Observe()!;
+        Assert.Equal(["Pair 1", "Pair 2"], list.Targets.Select(t => t.Name));
+        Assert.Equal("Pair 1", list.Current!.Name);
+        var pair1 = list.OnScreen(list.Targets[0]);
+        var pair2 = list.Targets[1];
+        var asked = clock.UtcNow;
+        using (nav.Busy("auto setup")) Assert.True(nav.ClickAt(pair2));
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal(2, pointer.Clicks.Count);
+        Assert.NotEqual((pair1.Cx, pair1.Cy), pointer.Clicks[1]);
+        Assert.True(clock.UtcNow - asked >= TimeSpan.FromMilliseconds(300), "the press did not wait for the device screen");
+        Assert.Equal(["available devices", "devices"], nav.History.Select(v => v.Screen));
+    }
+
+    /// <summary>A press that may stay on its screen (a scroll, a tab) holds the next one only a moment.</summary>
+    [Fact]
+    public void APressThatStaysOnItsScreenHoldsTheNextOneAMoment()
+    {
+        var clock = new FakeClock();
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Settings), clock: clock);
+        var start = clock.UtcNow;
+        nav.Handle(MenuKey.Activate);                    // the General tab: the settings stay
+        nav.Handle(MenuKey.Next);
+        Assert.InRange(clock.UtcNow - start, MenuTiming.PressSettle, MenuTiming.PressCap - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(2, pointer.Clicks.Count);           // (a tab is clicked twice)
+    }
+
+    /// <summary>A press that seems lost is pressed again as a press of its own: the next press looks at the screen anew.</summary>
+    [Fact]
+    public void ALostPressIsPressedAgainAndTheNextPressLooksAgain()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.Home);
+        var (nav, pointer, obc) = Make(screen, clock: clock);
+        int clicked = 0;
+        nav.Clicked += () => clicked++;
+        nav.Observe();
+        nav.Handle(MenuKey.Activate);                    // Free Ride; MyWhoosh drops the click
+        clock.Advance(TimeSpan.FromSeconds(3));
+        nav.Observe();                                   // still home: pressed again
+        Assert.Equal(2, pointer.Clicks.Count);
+        Assert.Equal(pointer.Clicks[0], pointer.Clicks[1]);
+        Assert.Equal(2, clicked);
+        screen.Show(MenuScreens.Worlds);                 // this time it went through
+        Assert.Contains("clicked back", nav.Handle(MenuKey.Back));
+        Assert.Equal((60, 60), pointer.Clicks[^1]);
+    }
+
+    /// <summary>The look a press takes finds the last press lost: that one is pressed again and shows before this one acts.</summary>
+    [Fact]
+    public void APressWhoseLookFindsTheLastOneLostWaitsForItToo()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.Home);
+        int clicks = 0;
+        var (nav, pointer, _) = Make(screen, clock: clock, onClick: _ => { if (++clicks == 2) screen.Show(MenuScreens.Worlds); });
+        nav.Observe();
+        nav.Handle(MenuKey.Activate);                    // Free Ride; MyWhoosh drops the click
+        clock.Advance(TimeSpan.FromSeconds(3));          // (no look of the watcher meanwhile)
+        Assert.Contains("clicked back", nav.Handle(MenuKey.Back)); // Free Ride again, then back on the worlds it opened
+        Assert.Equal(3, pointer.Clicks.Count);
     }
 
     [Fact]
@@ -277,7 +368,7 @@ public class MenuTests
     public void ArrowButtonsMoveTheFrameToTheNearestItemThatWay()
     {
         var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.Home));
-        Assert.Equal("Free Ride", nav.Recognize()!.Current!.Name);
+        Assert.Equal("Free Ride", nav.Observe()!.Current!.Name);
         Assert.Equal("Garage", nav.Last!.Neighbor(MenuKey.Right)?.Name); // MyBunch is left out
         Assert.Null(nav.Last!.Neighbor(MenuKey.Left));
         nav.Handle(MenuKey.Up);
@@ -333,6 +424,7 @@ public class MenuTests
         // Y held with the frame on a profile: that profile, not the first (2026-12-01)
         nav.Handle(MenuKey.Left);
         Assert.Equal("profile 2", nav.Last!.Current!.Name);
+        Assert.Equal("profile 2", nav.Last!.Screen.Main!.Name);   // the Y hint follows the frame at once
         Assert.Contains("clicked profile 2", nav.Handle(MenuKey.Main));
         // nothing found: the one-profile layout
         var (plain, _, _) = Make(new FakeScreen(MenuScreens.SelectProfile));
@@ -396,6 +488,55 @@ public class MenuTests
         Assert.Equal(new byte[] { 0x13, 0x12, 0x14 }, obc);
         nav.Handle(MenuKey.Back);
         Assert.Equal((60, 60), pointer.Clicks.Single());
+    }
+
+    /// <summary>A held Z, A or B on the worlds or routes does only that screen's hold: neither "select" nor Ride.</summary>
+    [Fact]
+    public void HeldButtonsOnMyWhooshFocusScreensDoNotSelect()
+    {
+        foreach (var s in new[] { MenuScreens.Worlds, MenuScreens.Routes })
+            foreach (var key in new[] { MenuKey.HoldZ, MenuKey.HoldA, MenuKey.HoldB })
+            {
+                var (nav, pointer, obc) = Make(new FakeScreen(s));
+                Assert.Equal("nothing on that hold here", nav.Handle(key));
+                Assert.Empty(obc);
+                Assert.Empty(pointer.Clicks);
+            }
+    }
+
+    /// <summary>
+    /// The engine fires a hold a while after the press: when another screen shows by then (Free Ride pressed just
+    /// before), the hold offered on the home screen is not done on the worlds.
+    /// </summary>
+    [Fact]
+    public void AHoldIsDoneOnlyOnTheScreenItWasOfferedOn()
+    {
+        var screen = new FakeScreen(MenuScreens.Worlds);
+        var (nav, pointer, obc) = Make(screen);
+        Assert.StartsWith("not done: held on home", nav.Handle(MenuKey.HoldB, heldOn: MenuScreens.Home));
+        Assert.Empty(obc);
+        Assert.Empty(pointer.Clicks);
+        screen.Show(MenuScreens.Home);
+        (nav, pointer, _) = Make(screen);
+        Assert.Contains("clicked settings", nav.Handle(MenuKey.HoldB, heldOn: MenuScreens.Home));
+    }
+
+    /// <summary>"select" through OpenBikeControl is a press like a click: the watcher looks often, the next press looks again.</summary>
+    [Fact]
+    public void SelectWithMyWhooshFocusIsAPress()
+    {
+        var screen = new FakeScreen(MenuScreens.Worlds);
+        var (nav, pointer, obc) = Make(screen);
+        int clicked = 0;
+        nav.Clicked += () => clicked++;
+        nav.Handle(MenuKey.Activate);
+        Assert.Equal(new byte[] { 0x14 }, obc);
+        Assert.Equal(1, clicked);
+        Assert.Contains("routes", nav.Expecting);
+        screen.Show(MenuScreens.Routes);                 // MyWhoosh opened the world
+        Assert.Contains("clicked Ride", nav.Handle(MenuKey.Main));
+        Assert.Equal((1710, 1025), pointer.Clicks.Single());
+        Assert.Single(obc);                              // not "select" again on the worlds it no longer shows
     }
 
     [Fact]
@@ -537,6 +678,42 @@ public class MenuTests
         }
     }
 
+    /// <summary>
+    /// A quick second press at the edge of a list: it waits until the first scroll had time to show before it tells
+    /// whether the list moved (it took a list still on its way for one at its end and went on past the scroll strip).
+    /// </summary>
+    [Fact]
+    public void AQuickSecondScrollWaitsForTheFirstToShow()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.WorkoutList);
+        foreach (int x in new[] { 69, 605, 1137 }) screen.Fill(x, 305, 500, 310, 0xFFFFFF);
+        var (nav, _, obc) = Make(screen, clock: clock);
+        nav.Handle(MenuKey.Right);
+        nav.Handle(MenuKey.Right);
+        Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));  // the last card: A scrolls
+        // MyWhoosh moves the list a moment after the scroll
+        clock.After(TimeSpan.FromMilliseconds(300), () => screen.Fill(1137, 400, 500, 100, 0xF0A000));
+        Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));  // pressed at once: the list moved, scroll on
+        Assert.Equal(6, obc.Count);
+    }
+
+    /// <summary>An arrow that scrolled the list pressed into MyWhoosh: the next press looks at the screen again.</summary>
+    [Fact]
+    public void AnArrowThatScrolledLooksAgainBeforeTheNextPress()
+    {
+        var screen = new FakeScreen(MenuScreens.WorkoutList);
+        foreach (int x in new[] { 69, 605, 1137 }) screen.Fill(x, 305, 500, 310, 0xFFFFFF);
+        var (nav, _, obc) = Make(screen);
+        nav.Handle(MenuKey.Right);
+        nav.Handle(MenuKey.Right);
+        Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));  // the last card: A scrolls
+        Assert.Equal(3, obc.Count);
+        screen.Fill(1660, 305, 230, 310, 0xFFFFFF);                          // a fourth card came into view
+        Assert.Equal("-> card 4", nav.Handle(MenuKey.Right));                // not the old look: no second scroll
+        Assert.Equal(3, obc.Count);
+    }
+
     [Fact]
     public void WithoutOpenBikeControlTheWorldsAndRoutesAreClicked()
     {
@@ -595,11 +772,11 @@ public class MenuTests
     }
 
     /// <summary>The probes against the real screenshots of the menu walk (only on the developer's PC: not in git).</summary>
-    [Fact]
+    [ScreenshotsFact]
     public void RealScreenshotsAreRecognised()
     {
-        var dir = FindScreenshots();
-        if (dir is null) return;
+        var dir = FindScreenshots()!;
+        int checkedFiles = 0;
         var expected = new Dictionary<string, string?>
         {
             ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
@@ -609,7 +786,8 @@ public class MenuTests
             ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
             ["50-select-profile"] = "select profile", ["50b-select-profile-two"] = "select profile", ["51-login"] = "login",
-            ["25b-settings-ride"] = "settings", ["26b-settings-equipment-ride"] = "settings: equipment",   // opened from the pause menu ["86-no-device-found"] = "no device found",
+            ["25b-settings-ride"] = "settings", ["26b-settings-equipment-ride"] = "settings: equipment",   // opened from the pause menu
+            ["86-no-device-found"] = "no device found",
             // dark night frames where the old milestone probes matched three of four (the white stats bar)
             ["ride-night-1"] = "ride", ["ride-night-2"] = "ride", ["ride-night-3"] = "ride", ["ride-night-4"] = "ride",
             ["54-devices-pairing"] = "devices", ["72-devices-connected"] = "devices", ["71-obc-question"] = "yes / no",
@@ -621,6 +799,7 @@ public class MenuTests
         {
             var file = Directory.GetFiles(dir, name + ".*").FirstOrDefault();
             if (file is null) continue;
+            checkedFiles++;
             if (name is "01-freeride" or "01b-worlds-workout" or "07-routes-select")
             {
                 // without OpenBikeControl: the cards are found (the bridge's window covers part of the old screenshots)
@@ -653,18 +832,19 @@ public class MenuTests
             if (name == "93-events") Assert.Equal(4, s!.Targets.Count(t => t.Name.StartsWith("event ")));
             if (name == "98-garage") Assert.True(s!.Targets.Count(t => t.Name.StartsWith("item ")) >= 4, "garage items");
         }
+        output.WriteLine($"{checkedFiles} of {expected.Count} screenshots checked in {dir}");
+        Assert.True(checkedFiles > 0, $"none of the screenshots is in {dir}");
     }
 
     /// <summary>
     /// Developer tool: every target's outline in every reference screenshot, to a TSV (TB_SHAPES_DUMP=path), to be
     /// drawn over the screenshots and looked at.
     /// </summary>
-    [Fact]
+    [ScreenshotsFact("TB_SHAPES_DUMP")]
     public void DumpShapes()
     {
-        var output = Environment.GetEnvironmentVariable("TB_SHAPES_DUMP");
-        var dir = FindScreenshots();
-        if (output is null || dir is null) return;
+        var dump = Environment.GetEnvironmentVariable("TB_SHAPES_DUMP")!;
+        var dir = FindScreenshots()!;
         var lines = new List<string>();
         foreach (var file in Directory.GetFiles(dir).Order())
         {
@@ -680,16 +860,30 @@ public class MenuTests
                           (shape is { } sh ? $"{sh.X},{sh.Y},{sh.W},{sh.H},{sh.TopLeft},{sh.TopRight},{sh.BottomRight},{sh.BottomLeft}" : "-"));
             }
         }
-        File.WriteAllLines(output, lines);
+        File.WriteAllLines(dump, lines);
     }
 
-    static string? FindScreenshots()
+    /// <summary>
+    /// screenshots\menus next to a TrainerBridge.sln up from the test's folder (not in git). The first checkout up that has
+    /// it wins: a git worktree nested in the main checkout (.claude\worktrees\…) uses the main checkout's screenshots.
+    /// </summary>
+    internal static string? FindScreenshots()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
         {
             var candidate = Path.Combine(d.FullName, "screenshots", "menus");
-            if (File.Exists(Path.Combine(d.FullName, "TrainerBridge.sln"))) return Directory.Exists(candidate) ? candidate : null;
+            if (File.Exists(Path.Combine(d.FullName, "TrainerBridge.sln")) && Directory.Exists(candidate)) return candidate;
         }
         return null;
+    }
+}
+
+/// <summary>A test on the real menu screenshots: skipped (not green) where there are none (CI, a fresh clone).</summary>
+public sealed class ScreenshotsFactAttribute : FactAttribute
+{
+    public ScreenshotsFactAttribute(string? env = null)
+    {
+        if (MenuTests.FindScreenshots() is null) Skip = "no screenshots\\menus folder next to TrainerBridge.sln";
+        else if (env is not null && Environment.GetEnvironmentVariable(env) is null) Skip = $"{env} is not set";
     }
 }
