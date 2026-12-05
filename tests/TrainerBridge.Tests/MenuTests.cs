@@ -424,6 +424,7 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         // Y held with the frame on a profile: that profile, not the first (2026-12-01)
         nav.Handle(MenuKey.Left);
         Assert.Equal("profile 2", nav.Last!.Current!.Name);
+        Assert.Equal("profile 2", nav.Last!.Screen.Main!.Name);   // the Y hint follows the frame at once
         Assert.Contains("clicked profile 2", nav.Handle(MenuKey.Main));
         // nothing found: the one-profile layout
         var (plain, _, _) = Make(new FakeScreen(MenuScreens.SelectProfile));

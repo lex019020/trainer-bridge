@@ -34,6 +34,10 @@ public sealed record MenuTarget(string Name, Area Area, bool Confirm = false, Ob
     /// goes on by itself when the edge card is selected and the arrow is pressed again).
     /// </summary>
     public bool IsScroll => Name is "scroll >" or "< scroll" or "scroll down" or "scroll up";
+
+    /// <summary>The name of the scroll strip that scrolls a list towards <paramref name="dir"/>.</summary>
+    public static string ScrollStrip(MenuKey dir) =>
+        dir switch { MenuKey.Right => "scroll >", MenuKey.Left => "< scroll", MenuKey.Down => "scroll down", _ => "scroll up" };
 }
 // Twice: clicked twice in a row (a tab: MyWhoosh drops the first click on a tab bar, and choosing a tab again does nothing)
 // NavArea: where the item counts as lying for the arrows, when that is more than the button itself (the garage's Equip at
@@ -150,12 +154,12 @@ public static class MenuScreens
         NoRetry: true,
         Legend: new(830, 817));            // left of No / Yes, past "Are you sure?"
 
+    static readonly MenuTarget WorkoutSummaryClose = T("close", 1802, 112, 76, 76);
+
     /// <summary>
     /// A workout's result, over the ride when the workout ends: the workout's name, distance, power, TSS, three tabs and a
     /// close cross. Probes away from the name and the active tab: the sheet icon, the cross, white between the rows.
     /// </summary>
-    static readonly MenuTarget WorkoutSummaryClose = T("close", 1802, 112, 76, 76);
-
     public static readonly MenuScreen WorkoutSummary = new(ScreenName.WorkoutSummary,
         [P(72, 150, 0x414954), P(50, 150, 0xCED5D8), P(1840, 150, 0x494D58), P(960, 300, 0xFFFFFF)],
         [Tab("Power Distribution", 120, 325, 560, 60), Tab("HR & Power Zones", 680, 325, 560, 60), Tab("Intervals", 1240, 325, 560, 60),
@@ -175,9 +179,9 @@ public static class MenuScreens
         HoldB: SummaryUpload with { Name = "save and exit", Command = SaveAndExit },
         Legend: new(420, 918));            // left of Discard / Upload
 
-    /// <summary>The ride summary with a secondary power source paired: a line about it under the buttons, which sit 48 px higher.</summary>
     static readonly MenuTarget SummarySecondaryUpload = T("Upload", 1296, 831, 423, 78);
 
+    /// <summary>The ride summary with a secondary power source paired: a line about it under the buttons, which sit 48 px higher.</summary>
     public static readonly MenuScreen SummarySecondary = new(ScreenName.RideSummarySecondary,
         [P(1600, 845, 0xE9BC07), P(960, 870, 0x9DA3AF), P(1839, 162, 0x404D5E), P(40, 150, 0xF3F4F6)],
         [SummarySecondaryUpload, T("Discard", 850, 831, 424, 78)],
@@ -217,14 +221,14 @@ public static class MenuScreens
     /// <summary>The loading screens: nothing to press, and not the ride.</summary>
     public static bool IsLoading(MenuScreen s) => s == Loading || s == LoadingLogo || s == LoadingMap;
 
+    static readonly MenuTarget UnsavedRideUpload = T("Upload", 1355, 845, 395, 73);
+
     /// <summary>
     /// "Save your Ride (Unsaved)" over the home screen (seen after rides on UCI 2025 – The Sprinter's Paradise): a taller
     /// sheet than the ride summary, no route map, "Rewards claimed" and the buttons 34 px lower. Probes on the orange "!"
     /// of the title, Upload's yellow, the close cross and the dimmed home above and below the sheet. The cross is left out
     /// (what it does to an unsaved ride is not known).
     /// </summary>
-    static readonly MenuTarget UnsavedRideUpload = T("Upload", 1355, 845, 395, 73);
-
     public static readonly MenuScreen UnsavedRide = new(ScreenName.UnsavedRide,
         [P(66, 200, 0xDE6B28), P(1590, 860, 0xF7C808), P(1842, 202, 0x444D5F), P(1500, 120, 0xC9C9C9), P(1500, 1000, 0xC5C5C5)],
         [UnsavedRideUpload, T("Discard", 942, 845, 393, 73)],
@@ -232,14 +236,14 @@ public static class MenuScreens
         HoldB: UnsavedRideUpload with { Name = "save and exit", Command = SaveAndExit },
         Legend: new(480, 882));            // left of Discard / Upload, over "Rewards claimed"
 
+    static readonly MenuTarget LevelUpClaim = new("Claim", new Area(760, 985, 400, 50), Obc: new ObcPress(0x14, 1));
+
     /// <summary>
     /// "LEVEL UP" after the ride reward: the new level in a white circle, the rewards (which differ by level) on the
     /// dimmed home screen, "Tap anywhere to Claim". Probes on the green arrow after the title, the white circle either
     /// side of the number and the dimmed home screen (the home screen itself is light grey there). It takes no mouse
     /// clicks at all (three were tried, anywhere): OpenBikeControl's select claims it.
     /// </summary>
-    static readonly MenuTarget LevelUpClaim = new("Claim", new Area(760, 985, 400, 50), Obc: new ObcPress(0x14, 1));
-
     public static readonly MenuScreen LevelUp = new(ScreenName.LevelUp,
         [P(1117, 355, 0x34C07D), P(900, 183, 0xFFFFFF), P(1020, 183, 0xFFFFFF), P(1700, 120, 0xB5B5B5)],
         [LevelUpClaim],                    // "Tap anywhere to Claim"
@@ -247,15 +251,14 @@ public static class MenuScreens
         Main: LevelUpClaim,
         Legend: new(1500, 1010));          // right of "Tap anywhere to Claim" (under it the legend hid the frame)
 
-    /// <summary>After an upload: the ride reward (XP, coins) over the home screen; a tap anywhere closes it.</summary>
+    static readonly MenuTarget MilestoneClaim = T("Claim Rewards", 843, 948, 234, 52);
+
     /// <summary>
     /// "Milestone Reached" (a streak of days and the like) after the ride reward: a badge and the rewards on the dimmed home
     /// screen, one button. Probes on the fixed title, the button's text and the dark around, not on the badge.
     /// </summary>
     // the title is white where the ride's white stats bar is: the dark (dimmed) background either side of the title
     // tells them apart (in the ride those two points are on the bar)
-    static readonly MenuTarget MilestoneClaim = T("Claim Rewards", 843, 948, 234, 52);
-
     public static readonly MenuScreen Milestone = new(ScreenName.Milestone,
         [P(820, 103, 0xFEFEFE), P(960, 103, 0xE9E8E8), P(720, 112, 0x353638), P(1200, 112, 0x353638), P(900, 974, 0x78797B),
          P(30, 500, 0x353638)],
@@ -287,6 +290,7 @@ public static class MenuScreens
 
     static readonly MenuTarget RideRewardClose = T("close", 760, 980, 400, 60);   // "Tap anywhere to close"
 
+    /// <summary>After an upload: the ride reward (XP, coins) over the home screen; a tap anywhere closes it.</summary>
     public static readonly MenuScreen RideReward = new(ScreenName.RideReward,
         [P(1200, 357, 0x4863D8), P(720, 350, 0x4863D8), P(400, 600, 0xFFFFFF), P(1500, 760, 0xF3F4F6)],
         [RideRewardClose],
@@ -294,11 +298,11 @@ public static class MenuScreens
         Main: RideRewardClose,
         Legend: new(960, 700));            // the empty part of the panel, above "Claimed rewards"
 
+    static readonly MenuTarget PausedResume = T("Resume Ride", 1395, 850, 423, 80);
+
     // the yellow Resume Ride, the white End Ride, the dark header and the blue "Current" row of the stats table, right
     // of the Calories column where no value reaches (the first probes also matched the turning 3D rider in the garage;
     // one on the distance value failed once the ride had covered some distance)
-    static readonly MenuTarget PausedResume = T("Resume Ride", 1395, 850, 423, 80);
-
     public static readonly MenuScreen Paused = new(ScreenName.Paused,
         [P(1780, 890, 0xE8BE2C), P(1132, 860, 0xF3F4F6), P(80, 640, 0x3B4254), P(1100, 700, 0x3C5CD7)],
         [PausedResume, PausedEndRide, PausedDevices, PausedSettings],
@@ -340,11 +344,6 @@ public static class MenuScreens
         Main: WorkoutLoad,
         Legend: new(1250, 60));            // above the title (Load and FTP / ERG are at the bottom)
 
-    /// <summary>
-    /// A grid of workout cards (all workouts, a category, favourites) that scrolls sideways. The mouse does not scroll
-    /// it; MyWhoosh scrolls it to follow its own (invisible) focus, so the scroll items press OpenBikeControl left/right.
-    /// The visible cards are found on the screen (<see cref="WorkoutCards"/>).
-    /// </summary>
     /// <summary>Favorite Workouts with none marked: the list header without search and "No Workouts Added Here".</summary>
     public static readonly MenuScreen FavoritesEmpty = new(ScreenName.FavoritesEmpty,
         [P(30, 30, 0x3B4254), P(700, 600, 0x3B4254), P(1100, 630, 0xBCC5CB), P(90, 180, 0xBABCC0)],
@@ -352,6 +351,11 @@ public static class MenuScreens
         Back: BackArrow,
         Legend: new(960, 1050));
 
+    /// <summary>
+    /// A grid of workout cards (all workouts, a category, favourites) that scrolls sideways. The mouse does not scroll
+    /// it; MyWhoosh scrolls it to follow its own (invisible) focus, so the scroll items press OpenBikeControl left/right.
+    /// The visible cards are found on the screen (<see cref="WorkoutCards"/>).
+    /// </summary>
     public static readonly MenuScreen WorkoutList = new(ScreenName.WorkoutList,
         [P(30, 30, 0x3B4254), P(1100, 180, 0xE3E3E3), P(90, 180, 0xBABCC0), P(330, 450, 0xFFFFFF), P(1515, 172, 0x9C9BA5)],
         // the wheel only while OpenBikeControl is off
@@ -470,13 +474,13 @@ public static class MenuScreens
         Main: EventParticipate,
         Legend: new(1920, 640, Column: true)); // the right edge of the map, under the compass
 
+    static readonly MenuTarget GarageDone = T("Done", 1567, 970, 320, 80);
+
     /// <summary>
     /// Garage: tabs Bike / Avatar / Apparel, the item cards (found on the screen, scroll with the wheel; choosing one puts
     /// it on at once), the parts of the tab along the bottom (they differ per tab), Unlock (buys the item for coins:
     /// a second press is needed) and Done. The probes do not depend on the tab.
     /// </summary>
-    static readonly MenuTarget GarageDone = T("Done", 1567, 970, 320, 80);
-
     public static readonly MenuScreen Garage = new(ScreenName.Garage,
         [P(30, 30, 0x3B4254), P(1600, 1010, 0x3B4254), P(1657, 70, 0xEEC804), P(1356, 70, 0xB8D90A)],
         [
@@ -490,13 +494,13 @@ public static class MenuScreens
         Dynamic: GarageDynamic,
         Legend: new(1920, 520, Column: true)); // the right side shows only the 3D rider
 
+    static readonly MenuTarget ItemClaimedOkay = T("Okay", 1344, 614, 328, 78);
+
     /// <summary>
     /// After Unlock in the garage: "Congratulations! You have successfully claimed the …" over the dimmed garage, the
     /// item on a coloured panel and Okay (it also closes by itself after about 3 s). Probes on Okay either side of its
     /// word, the white card and the dimmed garage; not on the panel (its colours may follow the item).
     /// </summary>
-    static readonly MenuTarget ItemClaimedOkay = T("Okay", 1344, 614, 328, 78);
-
     public static readonly MenuScreen ItemClaimed = new(ScreenName.ItemClaimed,
         [P(1380, 653, 0x394251), P(1600, 653, 0x394251), P(800, 650, 0xFFFFFF), P(1300, 560, 0xFFFFFF), P(100, 150, 0xB9B9B9)],
         [ItemClaimedOkay],
@@ -527,13 +531,13 @@ public static class MenuScreens
         NoRetry: true,
         Legend: new(960, 895));            // between the profile card and "Tap to enter your profile"
 
+    static readonly MenuTarget LoginButton = T("Login", 201, 558, 700, 80);
+
     /// <summary>
     /// MyWhoosh's login (the "+" card on the profile screen, or a profile whose sign-in ran out): the fields are only
     /// clicked, so the keyboard types into them; Login is the main button. Nothing on it is pressed twice by itself.
     /// The probes avoid the Login button (it turns blue once the fields are filled) and the fields' text.
     /// </summary>
-    static readonly MenuTarget LoginButton = T("Login", 201, 558, 700, 80);
-
     public static readonly MenuScreen Login = new(ScreenName.Login,
         [P(30, 30, 0x1D2530), P(100, 400, 0xF6F6F6), P(880, 806, 0x3C5CD7), P(1000, 150, 0xF6F6F6), P(880, 248, 0xFFFFFF)],
         [T("Email", 200, 214, 700, 70), T("Password", 200, 306, 610, 70), T("show password", 810, 306, 90, 70),
@@ -731,10 +735,6 @@ public static class MenuScreens
     }
 
     /// <summary>
-    /// The world carousel without OpenBikeControl: the cards (columns with white in the band of the name and the route
-    /// count, under the picture), at least 200 px of them on screen, then the wheel to scroll it.
-    /// </summary>
-    /// <summary>
     /// The profile screen's cards, left to right: each profile card by its blue Level bar (y 592–631; the row crosses
     /// "Level" and the number, so short gaps are bridged), the "+" card by its dark circle (y 466–550). The cards are
     /// centred as a group, so their places depend on how many there are. Nothing found: the one-profile layout.
@@ -757,6 +757,10 @@ public static class MenuScreens
         return list;
     }
 
+    /// <summary>
+    /// The world carousel without OpenBikeControl: the cards (columns with white in the band of the name and the route
+    /// count, under the picture), at least 200 px of them on screen, then the wheel to scroll it.
+    /// </summary>
     static IReadOnlyList<MenuTarget> WorldCards(ProbeReader r)
     {
         var white = new bool[Width];
@@ -861,9 +865,8 @@ public static class MenuScreens
         return list;
     }
 
-    /// <summary>"Pair" buttons of the devices MyWhoosh found: dark pills at x≈1463, one per row.</summary>
     /// <summary>
-    /// The Pair buttons of the found devices; a device on the network (the bridge itself, DirCon) is named "… LAN": its
+    /// The Pair buttons of the devices MyWhoosh found (dark pills at x≈1463, one per row); a device on the network (the bridge itself, DirCon) is named "… LAN": its
     /// row starts with the network port icon, a dark rounded square outline with solid top and bottom edges (a
     /// Bluetooth or ANT+ icon has no long horizontal lines).
     /// </summary>

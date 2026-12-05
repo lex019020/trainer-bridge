@@ -72,7 +72,6 @@ public sealed class ProbeReader(IScreen screen)
     }
 }
 
-/// <summary>The recognised screen, its items now, the selected one and a press waiting for confirmation.</summary>
 /// <summary>One capture of the screen, where the outlines of its buttons are found when asked for (once each).</summary>
 public sealed class ScreenPixels(byte[] px, int stride, int width, int height)
 {
@@ -90,6 +89,7 @@ public sealed class ScreenPixels(byte[] px, int stride, int width, int height)
     }
 }
 
+/// <summary>The recognised screen, its items now, the selected one and a press waiting for confirmation.</summary>
 public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targets, int Index, MenuTarget? Pending, double ScaleX, double ScaleY)
 {
     /// <summary>The capture the screen was recognised in: the buttons' outlines (null in tests that make states up).</summary>
@@ -99,17 +99,14 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
     /// <summary>A target's area in real screen pixels.</summary>
     public Area OnScreen(MenuTarget t) => t.Area.Scale(ScaleX, ScaleY);
 
+    /// <summary>Pressing that way scrolls the list (the frame stays): the nearest thing that way is the strip for it.</summary>
+    public bool Scrolls(MenuKey dir) =>
+        Current is { IsScroll: false } && Neighbor(dir, scrollStrips: true) is { } n && n.Name == MenuTarget.ScrollStrip(dir);
+
     /// <summary>
     /// The nearest item in a direction from the selected one (like the focus on a TV): it must lie that way, items
     /// in the same row (column) win, then the closest. Null when there is nothing that way.
     /// </summary>
-    /// <summary>Pressing that way scrolls the list (the frame stays): the nearest thing that way is the strip for it.</summary>
-    public bool Scrolls(MenuKey dir)
-    {
-        string strip = dir switch { MenuKey.Right => "scroll >", MenuKey.Left => "< scroll", MenuKey.Down => "scroll down", _ => "scroll up" };
-        return Current is { IsScroll: false } && Neighbor(dir, scrollStrips: true) is { } n && n.Name == strip;
-    }
-
     /// <param name="scrollStrips">Count a list's scroll strips too (to tell that a press scrolls); the frame never stops on one.</param>
     public MenuTarget? Neighbor(MenuKey dir, bool scrollStrips = false)
     {
@@ -288,11 +285,17 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             }
         }
         int at = targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1);
-        // choosing a profile: holding Y opens the framed one (the hints show it there too; see HandleTargets)
-        if (s.Name == ScreenName.SelectProfile && targets.Count > 0 && targets[at].Name.StartsWith("profile "))
-            s = s with { Main = targets[at] };
-        return new MenuState(s, targets, at, pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
+        return FramedProfileIsMain(new MenuState(s, targets, at, pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels });
     }
+
+    /// <summary>
+    /// Choosing a profile: Y (held or the main button) opens the framed one, and the hints show it there (Y held opened
+    /// the first profile while the frame was on the second, and MyWhoosh was closed and started again twice, 2026-12-01).
+    /// </summary>
+    static MenuState FramedProfileIsMain(MenuState st) =>
+        st.Screen.Name == ScreenName.SelectProfile && st.Current is { } framed && framed.Name.StartsWith("profile ")
+            ? st with { Screen = st.Screen with { Main = framed } }
+            : st;
 
     /// <summary>The item last pressed with "+" on each screen (the frame goes back to it when the item it is on vanishes).</summary>
     readonly Dictionary<string, string> _activated = [];
@@ -323,7 +326,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         Math.Abs(a.X - b.X) <= SteadyPx && Math.Abs(a.Y - b.Y) <= SteadyPx
         && Math.Abs(a.X + a.W - b.X - b.W) <= SteadyPx && Math.Abs(a.Y + a.H - b.Y - b.H) <= SteadyPx;
 
-    /// <summary>Does what <paramref name="key"/> means on the current screen; returns what happened, for the log.</summary>
+    /// <summary>Who presses through MyWhoosh by itself now (<see cref="Busy"/>), or null.</summary>
     volatile string? _busyWho;
 
     /// <summary>
@@ -342,6 +345,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         public void Dispose() => nav._busyWho = null;
     }
 
+    /// <summary>Does what <paramref name="key"/> means on the current screen; returns what happened, for the log.</summary>
     /// <param name="heldOn">
     /// The screen a held button was offered on: the engine fires a hold a while after the press, and when another screen
     /// shows by then the hold is not done there (a held B on the worlds opened a route).
@@ -387,7 +391,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     if (_via is { } via) Expect(s.Screen.Name, via);
                     if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
                     {
-                        Last = s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending };
+                        Last = FramedProfileIsMain(s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending });
                         _lastUtc = Now;
                     }
                     else ObserveLocked(out _);
@@ -706,10 +710,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 return "nothing asked here";   // (a question was answered above)
             default:
                 _pending = null;
-                // choosing a profile: the framed one (Y held opened the first profile while the frame was on the second,
-                // and MyWhoosh was closed and started again twice, 2026-12-01)
-                if (s.Screen.Name == ScreenName.SelectProfile && s.Current is { } framed && framed.Name.StartsWith("profile "))
-                    return Click(s, framed);
+                // (choosing a profile: the main button is the framed profile, FramedProfileIsMain)
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
         }
     }
@@ -778,11 +779,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     }
 
     /// <summary>The screen's scroll item for a direction ("scroll &gt;", "&lt; scroll", "scroll down", "scroll up"), or null.</summary>
-    static MenuTarget? ScrollItem(MenuState s, MenuKey key)
-    {
-        string name = key switch { MenuKey.Right => "scroll >", MenuKey.Left => "< scroll", MenuKey.Down => "scroll down", _ => "scroll up" };
-        return s.Targets.FirstOrDefault(t => t.Name == name);
-    }
+    static MenuTarget? ScrollItem(MenuState s, MenuKey key) => s.Targets.FirstOrDefault(t => t.Name == MenuTarget.ScrollStrip(key));
 
     static bool IsScroll(MenuTarget t) => t.IsScroll;
 
@@ -841,9 +838,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         if (t.Name == "close MyWhoosh") MyWhooshClosing?.Invoke();
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
     }
-
-    /// <summary>Colour 0xRRGGBB around a point (reference pixels).</summary>
-    public int ReadRgb(int x, int y) => new ProbeReader(screen).Rgb(x, y);
 
     /// <summary>Reads the screen now (one capture) with <paramref name="read"/>.</summary>
     public T Read<T>(Func<ProbeReader, T> read)
@@ -919,7 +913,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// <summary>Where the bridge was and what it expects, for the control port.</summary>
     string Trail()
     {
-        var past = History.Reverse().Skip(1).Take(5).Select(v => v.Via is null ? v.Screen : $"{v.Screen}");
+        var past = History.Reverse().Skip(1).Take(5).Select(v => v.Via is null ? v.Screen : $"{v.Screen} (after {v.Via})");
         var now = History.LastOrDefault();
         return $"\ncame from: {string.Join(" <- ", past)}{(now?.Via is { } via ? $" (here after {via})" : "")}" +
                $"\nexpecting: {Expecting ?? "-"}";
