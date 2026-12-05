@@ -79,6 +79,15 @@ static class Fluent
         if (border is { } c) using (var pen = new Pen(c, width)) g.DrawPath(pen, path);
     }
 
+    /// <summary>The keyboard focus: a rounded outline in the text colour, solid or dotted.</summary>
+    public static void DrawFocus(Graphics g, RectangleF r, float radius, bool dotted = false)
+    {
+        using var pen = new Pen(Text, 1.5f);
+        if (dotted) pen.DashStyle = DashStyle.Dot;
+        using var path = Round(r, radius);
+        g.DrawPath(pen, path);
+    }
+
     /// <summary>The title bar in the window's grey (Windows 11; ignored elsewhere).</summary>
     public static void BlendTitleBar(Form form)
     {
@@ -400,9 +409,11 @@ sealed class FluentButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Accent { get; set; }
 
-    protected override void OnHandleCreated(EventArgs e)
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); AutoFit(); }
+
+    /// <summary>As wide as its text needs (at least the standard width), in this screen's dpi.</summary>
+    void AutoFit()
     {
-        base.OnHandleCreated(e);
         using var g = CreateGraphics();
         int w = (int)g.MeasureString(Text, Font).Width + this.Px(40);
         Size = new Size(Math.Max(this.Px(Accent ? 120 : 96), w), this.Px(32));
@@ -412,7 +423,7 @@ sealed class FluentButton : Button
     protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
-    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (IsHandleCreated) OnHandleCreated(e); Invalidate(); }
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (IsHandleCreated) AutoFit(); Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -425,9 +436,7 @@ sealed class FluentButton : Button
         else (fill, text, border) = (_down ? Color.FromArgb(245, 245, 245) : _hover ? Color.FromArgb(249, 249, 249) : Color.White, Fluent.Text, Fluent.StrokeStrong);
         Fluent.FillRounded(g, r, this.PxF(4), fill, border == Color.Transparent ? null : border);
         TextRenderer.DrawText(g, Text, Font, Rectangle.Round(r), text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-        if (Focused && ShowFocusCues)
-            using (var pen = new Pen(Fluent.Text, 1.5f))
-                g.DrawPath(pen, Fluent.Round(RectangleF.Inflate(r, -1.5f, -1.5f), this.PxF(4)));
+        if (Focused && ShowFocusCues) Fluent.DrawFocus(g, RectangleF.Inflate(r, -1.5f, -1.5f), this.PxF(4));
     }
 }
 
@@ -546,8 +555,7 @@ sealed class SideMenu : Control
             TextRenderer.DrawText(g, _items[i].Text, sel ? strong : Font, tr, color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
         if (Focused && ShowFocusCues && _selected >= 0 && _selected < _items.Count)
-            using (var pen = new Pen(Fluent.Text, 1.5f))
-                g.DrawPath(pen, Fluent.Round(RectangleF.Inflate(ItemRect(_selected), -1, -1), this.PxF(4)));
+            Fluent.DrawFocus(g, RectangleF.Inflate(ItemRect(_selected), -1, -1), this.PxF(4));
     }
 }
 
@@ -624,9 +632,7 @@ sealed class OptionCard : Card
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         base.OnPaintBackground(e);
-        if (Focused && ShowFocusCues)
-            using (var pen = new Pen(Fluent.Text, 1.5f) { DashStyle = DashStyle.Dot })
-                e.Graphics.DrawPath(pen, Fluent.Round(new RectangleF(3, 3, Width - 6, Height - 6), this.PxF(4)));
+        if (Focused && ShowFocusCues) Fluent.DrawFocus(e.Graphics, new RectangleF(3, 3, Width - 6, Height - 6), this.PxF(4), dotted: true);
     }
 
     sealed class RadioMark : Control

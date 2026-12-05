@@ -733,6 +733,7 @@ sealed class HintForm : Form
             g.DrawRectangle(inner, i.X, i.Y, i.Width - 1, i.Height - 1);
         }
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        using var middle = new StringFormat { LineAlignment = StringAlignment.Center };
         foreach (var b in _badges)
         {
             var r = new RectangleF(b.X - b.Diameter / 2 - Left, b.Y - b.Diameter / 2 - Top, b.Diameter, b.Diameter);
@@ -751,7 +752,7 @@ sealed class HintForm : Form
                     var wr = LabelRect(b); wr.Offset(-Left, -Top);
                     using var wf = LabelFont(b.Diameter);
                     using var wb = new SolidBrush(Color.White);
-                    g.DrawString(word, wf, wb, new RectangleF(wr.X + 8, wr.Y, wr.Width - 8, wr.Height), new StringFormat { LineAlignment = StringAlignment.Center });
+                    g.DrawString(word, wf, wb, new RectangleF(wr.X + 8, wr.Y, wr.Width - 8, wr.Height), middle);
                 }
                 continue;
             }
@@ -769,7 +770,7 @@ sealed class HintForm : Form
                 var lr = LabelRect(b); lr.Offset(-Left, -Top);
                 using var lf = LabelFont(b.Diameter);
                 using var white = new SolidBrush(Color.White);
-                g.DrawString(label, lf, white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), new StringFormat { LineAlignment = StringAlignment.Center });
+                g.DrawString(label, lf, white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), middle);
             }
             PaintHold(g, b);
         }

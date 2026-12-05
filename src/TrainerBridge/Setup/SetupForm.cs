@@ -646,7 +646,7 @@ public sealed class SetupForm : Form
 
     void AddRole(TableLayoutPanel page, string title, DeviceIcon.Shape shape, ComboBox box, DeviceKind kind, string wakeHint, bool canSkip)
     {
-        var glyph = new Glyph { Kind = GlyphKind.Pending, Size = new Size(14, 14), Margin = new Padding(0, 3, 6, 0) };
+        var glyph = new Glyph { Kind = GlyphKind.Pending, Margin = new Padding(0, 3, 6, 0) };
         var pill = Fluent.Label("", Fluent.Caption, Fluent.TextSecondary, new Padding(0, 2, 0, 0));
         var trailing = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = Padding.Empty };
         trailing.Controls.Add(glyph);
