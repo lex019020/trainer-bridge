@@ -22,7 +22,10 @@ sealed class OverlayForm : Form
     // B held for the switch: its progress, and how it ended
     HoldProgress? _hold;
     DateTime _holdEndUtc;
-    /// <summary>A press of B shorter than this is a shift: nothing shows (the engine takes the step back after it too).</summary>
+    /// <summary>
+    /// A press of B shorter than QuietMs is a shift: nothing shows (the engine takes the step back after it too). The ring
+    /// flashes for FlashMs when the switch fires and empties in FadeMs when B is let go early.
+    /// </summary>
     const int QuietMs = 400, FlashMs = 500, FadeMs = 220;
 
     // the highlight slides between SIM (0) and ERG (1)
@@ -64,7 +67,6 @@ sealed class OverlayForm : Form
         if (h.Letter != "B" || h.What != "ERG / SIM") return;
         if (h.Stage != HoldStage.Started && _hold is { } was && was.StartUtc != h.StartUtc) return;
         _hold = h;
-        _holdSeconds = (h.DurationMs / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
         _holdEndUtc = DateTime.UtcNow;
         _anim.Start();
         Invalidate();
@@ -225,9 +227,6 @@ sealed class OverlayForm : Form
         using var line = new Pen(color, 1.5f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawLine(line, a, b);
     }
-
-    /// <summary>How long B is held for the switch, as the engine said with the last hold (shown in the caption).</summary>
-    string _holdSeconds = "3";
 
     /// <summary>A Click button's badge: a coloured circle with its letter (dimmed while it does nothing).</summary>
     static void Badge(Graphics g, float s, float cx0, float cy0, float d0, string letter, Color color, bool live)

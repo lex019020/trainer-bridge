@@ -6,7 +6,6 @@ using TrainerBridge.Core.Platform;
 
 namespace TrainerBridge.Ui;
 
-/// <summary>A round badge with a Click letter, in screen pixels; optional text next to it.</summary>
 /// <summary>A round badge with a Click letter, in screen pixels; optional text next to it; <see cref="Hold"/>: the
 /// button must be held (an arc around the badge).</summary>
 readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Dim, string? Label = null, bool Hold = false)
@@ -528,7 +527,10 @@ sealed class HintForm : Form
     HoldProgress? _hold;
     DateTime _holdEndUtc;
     readonly System.Windows.Forms.Timer _holdTimer = new() { Interval = 16 };
-    /// <summary>Nothing shows for a short press (most presses of a button that can also be held).</summary>
+    /// <summary>
+    /// Nothing shows for a press shorter than HoldQuietMs (most presses of a button that can also be held); the ring
+    /// flashes for HoldFlashMs when the action fires and empties in HoldFadeMs when the button is let go early.
+    /// </summary>
     const int HoldQuietMs = 220, HoldFlashMs = 380, HoldFadeMs = 200;
 
     public void SetHold(HoldProgress h)

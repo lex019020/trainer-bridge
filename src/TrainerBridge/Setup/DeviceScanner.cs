@@ -10,18 +10,13 @@ public sealed class DeviceScanner : IDisposable
 {
     readonly BluetoothLEAdvertisementWatcher _watcher = new() { ScanningMode = BluetoothLEScanningMode.Active };
 
+    /// <summary>What was seen so far (filled on a Bluetooth thread; the setup window reads it twice a second).</summary>
     public DeviceScan Scan { get; } = new();
-
-    /// <summary>An advertisement arrived (on a Bluetooth thread).</summary>
-    public event Action? Changed;
 
     public DeviceScanner()
     {
         _watcher.Received += (_, e) =>
-        {
             Scan.Seen(e.BluetoothAddress, e.Advertisement.LocalName, Kind(e.Advertisement), e.RawSignalStrengthInDBm, DateTime.UtcNow);
-            Changed?.Invoke();
-        };
     }
 
     public void Start()
