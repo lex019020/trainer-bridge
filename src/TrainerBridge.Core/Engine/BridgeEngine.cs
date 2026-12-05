@@ -717,7 +717,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     if (Watcher.State.InMenu || puck is not { IsConnected: true }) return;
                     lock (_gate)
                     {
-                        if (token.IsCancellationRequested || !_ride.Step(button, $"{who} held")) return;
+                        if (token.IsCancellationRequested || !_ride.RepeatStep(button, $"{who} held")) return;
                     }
                     await Task.Delay(_cfg.GearRepeatMs, token);
                 }

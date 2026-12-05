@@ -215,6 +215,23 @@ public class RideControllerTests
     }
 
     [Fact]
+    public void TheRepeatsStepsArePressesTheHoldDoesNotTakeThemBack()
+    {
+        // review 2026-12-04: "+" held, then B held: B's take-back wiped the steps the repeat made since B went down
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Sim(2);
+        ride.Pedal(1);
+        ride.Press(ClickButtons.Plus);                                          // "+" down: 13, held...
+        ride.R.RepeatStep(ClickButtons.Plus, "click + held");                   // 14
+        var b = ride.Press(ClickButtons.B);                                     // B down meanwhile: 13
+        Assert.True(ride.R.RepeatStep(ClickButtons.Plus, "click + held"));      // the repeat goes on: 14, 15
+        Assert.True(ride.R.RepeatStep(ClickButtons.Plus, "click + held"));
+        Assert.False(ride.R.TakeBack(b));                                       // B held past a press
+        Assert.Equal(15, ride.R.Gear);
+    }
+
+    [Fact]
     public void ARestoredFlatGearIsFlatsAgainOnceFlatRides()
     {
         // SIM: Climbing (up to 3.50); the rider was in FLAT 27 of FlatRoad (4.44) 10 min before the restart

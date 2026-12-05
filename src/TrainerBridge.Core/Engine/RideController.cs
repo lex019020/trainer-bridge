@@ -363,6 +363,16 @@ sealed class RideController
     }
 
     /// <summary>
+    /// A step of "+" / "−" held (the repeat), counted as a press: uncounted, "+" held and then B held had B's take-back
+    /// wipe the steps the repeat made meanwhile (review 2026-12-04).
+    /// </summary>
+    public bool RepeatStep(ClickButtons button, string who)
+    {
+        _ridePresses++;
+        return Step(button, who);
+    }
+
+    /// <summary>
     /// The switch's B was a hold, not a step: its gear / intensity / power step is taken back, when nothing was pressed
     /// since (true then).
     /// </summary>
