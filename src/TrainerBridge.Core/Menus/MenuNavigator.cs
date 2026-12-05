@@ -147,8 +147,11 @@ public sealed record MenuState(MenuScreen Screen, IReadOnlyList<MenuTarget> Targ
 /// OpenBikeControl buttons on the screens that show it).
 /// </summary>
 public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundApp foreground, Action<byte>? obcTap = null,
-    Func<bool>? obcConnected = null)
+    Func<bool>? obcConnected = null, MenuClock? clock = null)
 {
+    readonly MenuClock _clock = clock ?? MenuClock.System;
+    DateTime Now => _clock.UtcNow;
+
     /// <summary>MyWhoosh listens to the OpenBikeControl remote (off until it is turned on on the device screen).</summary>
     bool ObcOn => obcTap is not null && (obcConnected?.Invoke() ?? true);
 
@@ -160,9 +163,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     string? _pendingScreen;
     DateTime _pendingUtc;
 
-    /// <summary>A press of a <see cref="MenuTarget.Confirm"/> target waits this long for the second press.</summary>
-    public static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(4);
-
     /// <summary>
     /// A held button asked first (<see cref="MenuTarget.ConfirmWith"/>: closing MyWhoosh, save and exit) and waits for
     /// its answer. Read on a press without the lock (a screen capture may hold it): a reference and a time, read once.
@@ -172,7 +172,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         get
         {
             var held = _pending;
-            return held is { ConfirmWith: not null } && DateTime.UtcNow - _pendingUtc <= ConfirmWindow;
+            return held is { ConfirmWith: not null } && Now - _pendingUtc <= MenuTiming.ConfirmWindow;
         }
     }
 
@@ -222,7 +222,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 // a main button among the found items (the first profile card) is pressed where it was found
                 if (s.Main is { } fixedMain && targets.FirstOrDefault(t => t.Name == fixedMain.Name) is { } found && found != fixedMain)
                     s = s with { Main = found };
-                if (_pending is not null && (_pendingScreen != s.Name || DateTime.UtcNow - _pendingUtc > ConfirmWindow)) _pending = null;
+                if (_pending is not null && (_pendingScreen != s.Name || Now - _pendingUtc > MenuTiming.ConfirmWindow)) _pending = null;
                 int i = _index.GetValueOrDefault(s.Name);
                 if (_selected.TryGetValue(s.Name, out var sel) && targets.Select(t => t.Name).ToList().IndexOf(sel) is var byName and >= 0) i = byName;
                 // the framed item is gone (Equip after putting the item on): the frame goes back to the item pressed
@@ -247,7 +247,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 state = new MenuState(s, targets, at, _pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
             }
             Last = state;
-            _lastUtc = DateTime.UtcNow;
+            _lastUtc = Now;
             return state;
         }
     }
@@ -308,7 +308,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             // moving the frame needs no new look at the screen when the last one is fresh: instant
             bool move = key is MenuKey.Up or MenuKey.Down or MenuKey.Left or MenuKey.Right or MenuKey.Next or MenuKey.Prev;
             // the last look is fresh (the watcher looks 4 times a second, and right after every click): no new capture
-            var s = Last is { Screen.IsMenu: true } && DateTime.UtcNow - _lastUtc < TimeSpan.FromMilliseconds(600)
+            var s = Last is { Screen.IsMenu: true } && Now - _lastUtc < MenuTiming.Fresh
                 ? Last : Recognize();
             if (s is null || !s.Screen.IsMenu) return "not in a menu";
             if (!MyWhooshInFront) return $"not done: {foreground.ProcessName} is in front";
@@ -322,7 +322,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
             {
                 Last = s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending };
-                _lastUtc = DateTime.UtcNow;
+                _lastUtc = Now;
             }
             else if (!clicked) Recognize();
             else
@@ -346,7 +346,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     string? _via;
     DateTime _unknownSince = DateTime.MaxValue, _lastShot = DateTime.MinValue;
     bool _unknownShot;
-    static readonly TimeSpan Wait = TimeSpan.FromSeconds(6), SlowWait = TimeSpan.FromSeconds(45);
 
     /// <summary>Saves a screenshot with a tag (set by the engine): a press led somewhere unexpected or unknown.</summary>
     public Action<string>? Snapshot { get; set; }
@@ -371,8 +370,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             _expect = null;
             _unknownSince = DateTime.MaxValue;
             if (_history.Count == 0 || _history[^1].Screen == Away) return;
-            _history.Add(new ScreenVisit(Away, DateTime.UtcNow, null));
-            if (_history.Count > 30) _history.RemoveAt(0);
+            _history.Add(new ScreenVisit(Away, Now, null));
+            if (_history.Count > MenuTiming.HistoryLength) _history.RemoveAt(0);
         }
     }
 
@@ -382,19 +381,19 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         if (from is null) return;
         var edge = ScreenGraph.Find(from, via);
         if (edge is null) { Log.Info($"screen graph: no edge for {via} on {from}"); _expect = null; return; }
-        _expect = edge.To.Contains(ScreenGraph.Closed) ? null : new Expectation(edge, from, via, DateTime.UtcNow);
+        _expect = edge.To.Contains(ScreenGraph.Closed) ? null : new Expectation(edge, from, via, Now);
     }
 
     void Track(string? name)
     {
-        var now = DateTime.UtcNow;
+        var now = Now;
         string shown = name ?? "unknown";
         string? prev = _history.Count > 0 ? _history[^1].Screen : null;
         if (shown != prev)
         {
             string? via = _expect is { } x && x.From == prev ? x.Via : null;
             _history.Add(new ScreenVisit(shown, now, via));
-            if (_history.Count > 30) _history.RemoveAt(0);
+            if (_history.Count > MenuTiming.HistoryLength) _history.RemoveAt(0);
             Log.Info($"screen: {prev ?? "-"} -> {shown}{(via is null ? "" : $" (after {via})")}");
             _unknownSince = name is null ? now : DateTime.MaxValue;
             _unknownShot = false;
@@ -409,7 +408,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (!e.Edge.To.Contains(name)) Unexpected($"{e.Via} on {e.From} led to {name}, expected {string.Join(" / ", e.Edge.To)}", "unexpected");
                 _expect = null;
             }
-            else if (name == e.From && !_retried && !e.Edge.Slow && !e.Edge.To.Contains(e.From) && now - e.Utc > LostPress
+            else if (name == e.From && !_retried && !e.Edge.Slow && !e.Edge.To.Contains(e.From) && now - e.Utc > MenuTiming.LostPress
                      && _lastPress is { } lp && lp.Screen == e.From && !NoRetry.Contains(e.From) && MyWhooshInFront)
             {
                 // MyWhoosh drops a click now and then (right after a screen change, or the first one after a pause)
@@ -417,7 +416,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 pointer.Click(lp.X, lp.Y);
                 Log.Info($"screen graph: {e.Via} on {e.From} seems lost: pressed again");
             }
-            else if (now - e.Utc > (e.Edge.Slow ? SlowWait : Wait))
+            else if (now - e.Utc > (e.Edge.Slow ? MenuTiming.ExpectSlowWait : MenuTiming.ExpectWait))
             {
                 if (name is null) Unexpected($"{e.Via} on {e.From} led to a screen the bridge does not know (expected {string.Join(" / ", e.Edge.To)})", "unknown");
                 else if (!e.Edge.To.Contains(e.From)) Log.Info($"screen graph: {e.Via} on {e.From}: still on it");
@@ -425,7 +424,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             }
         }
         // a screen the bridge does not know right after a menu (a new popup or layout): one screenshot for it
-        else if (name is null && !_unknownShot && now - _unknownSince > TimeSpan.FromSeconds(3) && _history.Count >= 2
+        else if (name is null && !_unknownShot && now - _unknownSince > MenuTiming.UnknownShotAfter && _history.Count >= 2
                  && MenuScreens.All.FirstOrDefault(m => m.Name == _history[^2].Screen) is { IsMenu: true } before)
         {
             _unknownShot = true;
@@ -436,8 +435,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     void Unexpected(string what, string tag)
     {
         Log.Warn($"screen graph: {what}");
-        if (Snapshot is not { } shoot || DateTime.UtcNow - _lastShot < TimeSpan.FromSeconds(30)) return;
-        _lastShot = DateTime.UtcNow;
+        if (Snapshot is not { } shoot || Now - _lastShot < MenuTiming.ShotGap) return;
+        _lastShot = Now;
         _ = Task.Run(() =>
         {
             try { shoot(tag); }
@@ -477,7 +476,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         if (_pending is { ConfirmWith: { } confirmKey } held)
         {
             _pending = null;
-            bool valid = _pendingScreen == name && DateTime.UtcNow - _pendingUtc <= ConfirmWindow;
+            bool valid = _pendingScreen == name && Now - _pendingUtc <= MenuTiming.ConfirmWindow;
             if (valid && key == confirmKey)
             {
                 if (held.Command is not { } confirmed) return Click(s, held);
@@ -500,7 +499,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     // the last press scrolled the same way and the list did not move: it is at its end, go on past the
                     // scroll strip (the tabs above the event list and the garage)
                     string look = ListLook(s, scroll);
-                    if (_lastScroll is { } ls && ls.Screen == name && ls.Item == scroll.Name && DateTime.UtcNow - ls.Utc < TimeSpan.FromSeconds(4)
+                    if (_lastScroll is { } ls && ls.Screen == name && ls.Item == scroll.Name && Now - ls.Utc < MenuTiming.ScrollWindow
                         && SameLook(ls.Look, look))
                     {
                         _lastScroll = null;
@@ -510,7 +509,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                         _selected[name] = beyond.Name;
                         return $"-> {beyond.Name} (the list is at its end)";
                     }
-                    _lastScroll = (name, scroll.Name, DateTime.UtcNow, look);
+                    _lastScroll = (name, scroll.Name, Now, look);
                     _via = scroll.Name;
                     return $"{Act(s, scroll)} (frame stays on {edge.Name})";
                 }
@@ -532,7 +531,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 if (s.Current is not { } cur) return "no items here";
                 if (cur.Confirm && _pending != cur)
                 {
-                    _pending = cur; _pendingScreen = name; _pendingUtc = DateTime.UtcNow;
+                    _pending = cur; _pendingScreen = name; _pendingUtc = Now;
                     return $"press again to {cur.Name}";
                 }
                 _pending = null;
@@ -548,7 +547,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 // a held button that asks first (closing MyWhoosh, save and exit): its other button confirms
                 if (shortcut.ConfirmWith is { } other)
                 {
-                    _pendingScreen = name; _pendingUtc = DateTime.UtcNow; _pending = shortcut;   // the time first: AwaitsConfirm reads them without the lock
+                    _pendingScreen = name; _pendingUtc = Now; _pending = shortcut;   // the time first: AwaitsConfirm reads them without the lock
                     string letter = other switch { MenuKey.Up => "Y", MenuKey.Left => "Z", MenuKey.Right => "A", MenuKey.Down => "B", _ => "+" };
                     return $"{shortcut.Name}: press {letter} to confirm";
                 }
@@ -629,7 +628,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         for (int i = 0; i < press.Times; i++)
         {
             obcTap(press.Id);
-            Thread.Sleep(150);
+            _clock.Sleep(MenuTiming.ObcTapGap);
         }
         _clicks++;
         // (MyWhoosh drops its OpenBikeControl connection when the bridge restarts: pause, hold A brings it back)
@@ -651,7 +650,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         double target = slider.To is { } pct ? MenuScreens.SliderLeft + pct * perPercent : from + slider.Step * perPercent;
         int to = Math.Clamp((int)Math.Round(target), MenuScreens.SliderLeft, MenuScreens.SliderRight);
         int y = (int)Math.Round(slider.Y * s.ScaleY);
-        pointer.Drag((int)Math.Round(from * s.ScaleX), y, (int)Math.Round(to * s.ScaleX), y, 250);
+        pointer.Drag((int)Math.Round(from * s.ScaleX), y, (int)Math.Round(to * s.ScaleX), y, (int)MenuTiming.SliderDrag.TotalMilliseconds);
         _clicks++;
         int before = (int)Math.Round((from - MenuScreens.SliderLeft) / perPercent), after = (int)Math.Round((to - MenuScreens.SliderLeft) / perPercent);
         return $"{t.Name}: {before} -> {after} %";
@@ -662,7 +661,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// <summary>The last click into MyWhoosh (screen pixels), to press it again when it seems lost.</summary>
     (string Screen, int X, int Y)? _lastPress;
     bool _retried;
-    static readonly TimeSpan LostPress = TimeSpan.FromSeconds(2.5);
     /// <summary>Screens where a second press could undo or confirm something: never pressed again by itself.</summary>
     static readonly HashSet<string> NoRetry = ["devices", "devices (ride)", "available devices", "no device found", "yes / no",
         "settings", "settings: equipment", "select profile", "login"];
@@ -673,7 +671,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     {
         var a = s.OnScreen(t);
         pointer.Click(a.Cx, a.Cy);
-        if (t.Twice) { Thread.Sleep(120); pointer.Click(a.Cx, a.Cy); }
+        if (t.Twice) { _clock.Sleep(MenuTiming.TabClickGap); pointer.Click(a.Cx, a.Cy); }
         Pressed(s.Screen.Name, a);
         _clicks++;
         _via = t.Name;
@@ -763,7 +761,7 @@ public sealed record ScreenState(MenuState? Menu, IReadOnlyList<JunctionTile> Ti
     public static readonly ScreenState Empty = new(null, [], false, DateTime.MinValue);
     public bool InMenu => MyWhooshInFront && Menu?.Screen.IsMenu == true;
     public bool InRide => MyWhooshInFront && Menu?.Screen == MenuScreens.Ride;
-    public bool Fresh => DateTime.UtcNow - Utc < TimeSpan.FromSeconds(1.5);
+    public bool Fresh => DateTime.UtcNow - Utc < MenuTiming.StateFresh;
 }
 
 /// <summary>
@@ -780,7 +778,7 @@ public sealed class ScreenWatcher
     {
         _menus = menus;
         _junctions = junctions;
-        _period = period ?? TimeSpan.FromMilliseconds(250);
+        _period = period ?? MenuTiming.WatchPeriod;
         _menus.Changed += m => Publish(State with { Menu = m, Utc = DateTime.UtcNow });
         // after a click MyWhoosh animates to the next screen: look often while it does, until the same screen (and
         // item) has shown four times running, for at most 1.5 s (a newer click starts over)
@@ -789,19 +787,19 @@ public sealed class ScreenWatcher
             int burst = Interlocked.Increment(ref _burst);
             _ = Task.Run(async () =>
             {
-                var until = DateTime.UtcNow + TimeSpan.FromSeconds(1.5);
+                var until = DateTime.UtcNow + MenuTiming.BurstFor;
                 string? last = null;
                 int same = 0;
                 while (DateTime.UtcNow < until && burst == Volatile.Read(ref _burst))
                 {
-                    await Task.Delay(40);
+                    await Task.Delay(MenuTiming.BurstStep);
                     try
                     {
                         var st = Look();
                         string now = $"{st.Menu?.Screen.Name}|{st.Menu?.Current?.Name}|{st.Menu?.Targets.Count}";
                         same = now == last && st.Menu is not null ? same + 1 : 0;
                         last = now;
-                        if (same >= 3) break;
+                        if (same >= MenuTiming.BurstSame) break;
                     }
                     catch (Exception ex) { Log.Warn($"screen watcher: {ex.Message}"); break; }
                 }

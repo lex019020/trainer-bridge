@@ -17,8 +17,19 @@ namespace TrainerBridge.Core.Menus;
 /// </summary>
 public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func<bool> obcConnected, IReadOnlyCollection<string> tiles,
     TimeSpan? settle = null, bool automatic = true, Func<DateTime>? bridgeChanged = null, Func<bool>? bridgeInUse = null,
-    TimeSpan? bridgeTileWait = null, bool obcAutomatic = true, Func<int>? dropBridge = null)
+    TimeSpan? bridgeTileWait = null, bool obcAutomatic = true, Func<int>? dropBridge = null, MenuClock? clock = null)
 {
+    readonly MenuClock _clock = clock ?? MenuClock.System;
+    DateTime Now => _clock.UtcNow;
+    // one look (and at most one thing done) per StepPeriod
+    static readonly TimeSpan StepPeriod = TimeSpan.FromSeconds(1);
+    // the device screen left this long (pairing and the OpenBikeControl question visit other screens for a while): the
+    // request ends; a new session within NewSessionQuiet of the last action does not try everything again
+    static readonly TimeSpan OffDevicesFor = TimeSpan.FromSeconds(20), NewSessionQuiet = TimeSpan.FromSeconds(60);
+    // a blue tile is tapped only if still blue StillBlue later; the list of found devices is looked at every ListPoll
+    // and taken ListSettle after its first device showed; the OpenBikeControl question is waited for QuestionWait
+    static readonly TimeSpan StillBlue = TimeSpan.FromMilliseconds(1500), ListPoll = TimeSpan.FromMilliseconds(700),
+        ListSettle = TimeSpan.FromSeconds(3), QuestionWait = TimeSpan.FromSeconds(4), QuestionPoll = TimeSpan.FromMilliseconds(400);
     // a connection at least this old while the screen shows no power source: MyWhoosh forgot the bridge (a newer one may
     // still be on its way to the green tile)
     static readonly TimeSpan ForgottenAfter = TimeSpan.FromSeconds(20), NoSourceFor = TimeSpan.FromSeconds(1.5);
@@ -69,7 +80,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     /// </summary>
     public void NewSession()
     {
-        if (_requested || DateTime.UtcNow - _lastAction < TimeSpan.FromSeconds(60)) return;
+        if (_requested || Now - _lastAction < NewSessionQuiet) return;
         lock (_gate) { _tried.Clear(); _obcTried = false; _obcAutoTried = false; }
     }
 
@@ -77,13 +88,14 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { return; }
+            try { await _clock.Delay(StepPeriod, ct); } catch (OperationCanceledException) { return; }
             try { Step(ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"auto connect: {ex.Message}"); }
         }
     }
 
-    void Step(CancellationToken ct)
+    /// <summary>One look at the watcher's last state and at most one thing done (also called by tests).</summary>
+    public void Step(CancellationToken ct = default)
     {
         var st = watcher.State;
         // asked for in the pause menu: open the device screen first
@@ -91,15 +103,15 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         {
             _fromPause = true;
             menus.ClickAt(MenuScreens.Paused.HoldA!.Area, "devices");
-            _offDevicesSince = DateTime.UtcNow;
+            _offDevicesSince = Now;
             return;
         }
         if (!st.InMenu || !MenuScreens.IsDevices(st.Menu?.Screen))
         {
             // the device screen left for good (pairing and the OpenBikeControl question visit other screens for a while):
             // the request ends and the screen's timer starts again next time
-            if (_offDevicesSince == DateTime.MaxValue) _offDevicesSince = DateTime.UtcNow;
-            else if (DateTime.UtcNow - _offDevicesSince > TimeSpan.FromSeconds(20))
+            if (_offDevicesSince == DateTime.MaxValue) _offDevicesSince = Now;
+            else if (Now - _offDevicesSince > OffDevicesFor)
             {
                 _devicesSince = DateTime.MaxValue;
                 _obcAutoTried = false;
@@ -108,23 +120,23 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             return;
         }
         _offDevicesSince = DateTime.MaxValue;
-        if (_devicesSince == DateTime.MaxValue) _devicesSince = DateTime.UtcNow;
+        if (_devicesSince == DateTime.MaxValue) _devicesSince = Now;
         if (ForgotBridge()) return;
         // OpenBikeControl does not wait for a request (the devices set up by hand left it off: no steering, no world list)
-        if (!_requested && obcAutomatic && !_obcAutoTried && DateTime.UtcNow - _devicesSince >= ObcDelay
-            && DateTime.UtcNow >= _quietUntil && !obcConnected())
+        if (!_requested && obcAutomatic && !_obcAutoTried && Now - _devicesSince >= ObcDelay
+            && Now >= _quietUntil && !obcConnected())
         {
             lock (_gate)
             {
                 _obcAutoTried = true;
                 Log.Info($"auto connect: OpenBikeControl is off, icon by itself: {TurnOnObc(st.Menu!.Screen, ct)}");
-                _lastAction = DateTime.UtcNow;
+                _lastAction = Now;
                 _quietUntil = _lastAction + AfterObc;
             }
             return;
         }
-        if (!_requested && (!automatic || DateTime.UtcNow - _devicesSince < _settle)) return;
-        if (DateTime.UtcNow < _quietUntil) return;
+        if (!_requested && (!automatic || Now - _devicesSince < _settle)) return;
+        if (Now < _quietUntil) return;
 
         lock (_gate)
         {
@@ -133,12 +145,12 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             {
                 _obcTried = true;
                 Log.Info($"auto connect: OpenBikeControl icon: {TurnOnObc(st.Menu!.Screen, ct)}");
-                _lastAction = DateTime.UtcNow;
+                _lastAction = Now;
                 _quietUntil = _lastAction + AfterObc;
                 return;
             }
             // tiles only once MyWhoosh is done reconnecting its saved devices (a tap on a connecting tile cancels it)
-            var now = DateTime.UtcNow;
+            var now = Now;
             var settleHere = MenuScreens.IsDevicesInRide(st.Menu!.Screen) ? _settleInRide : _settle;
             var quietFor = bridgeChanged is null ? TimeSpan.MaxValue : now - bridgeChanged();
             if (now - _devicesSince < settleHere || quietFor < BridgeQuiet)
@@ -155,13 +167,13 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             if (tile is not null)
             {
                 // still unconnected a moment later (a tile that is connecting shows blue for a second or two)
-                ct.WaitHandle.WaitOne(1500);
+                _clock.Sleep(StillBlue, ct);
                 if (NextTile(allowBridge: !bridgeBusy)?.Name != tile.Name) return;
                 foreach (var group in SameTile.Where(g => g.Contains(tile.Name, StringComparer.OrdinalIgnoreCase)).DefaultIfEmpty([tile.Name]))
                     foreach (var name in group) _tried.Add(name);
                 string result = PairTile(tile, ct);
                 Log.Info($"auto connect: {tile.Name}: {result}");
-                _lastAction = DateTime.UtcNow;
+                _lastAction = Now;
                 // a pairing makes MyWhoosh reconnect (passing states for a few seconds); nothing found changes nothing
                 _quietUntil = _lastAction + (result.StartsWith("paired") ? AfterPairing : AfterNothing);
                 return; // one thing per pass: the screen changed
@@ -194,7 +206,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     /// </summary>
     bool ForgotBridge()
     {
-        var now = DateTime.UtcNow;
+        var now = Now;
         bool forgotten = dropBridge is not null && bridgeInUse?.Invoke() == true && now >= _quietUntil
             && (bridgeChanged is null || now - bridgeChanged() >= ForgottenAfter)
             && Tiles().Any(t => t.Name == "power source" && t.State is TileState.Unconnected or TileState.Optional);
@@ -226,7 +238,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     {
         using var busy = menus.Busy("auto setup");   // a press now would answer the question before the bridge
         if (!menus.ClickAt(MenuScreens.ObcIcon(screen), "OpenBikeControl icon")) return "not clicked";
-        if (WaitFor(MenuScreens.Discard, TimeSpan.FromSeconds(4), ct) is not { } dialog) return "no question appeared";
+        if (WaitFor(MenuScreens.Discard, QuestionWait, ct) is not { } dialog) return "no question appeared";
         menus.ClickAt(dialog.Screen.Targets[1].Area, "Yes");
         return "Yes";
     }
@@ -243,18 +255,18 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         if (!menus.ClickAt(tile.Area, tile.Name)) return "not clicked";
         // MyWhoosh searches: wait for devices to show up in the list, then a little more for the rest
         // the bridge (network) shows at once, an awake Bluetooth sensor within a few seconds
-        var until = DateTime.UtcNow + ListWait;
+        var until = Now + ListWait;
         DateTime? firstSeen = null;
-        while (DateTime.UtcNow < until)
+        while (Now < until)
         {
-            ct.WaitHandle.WaitOne(700);
+            _clock.Sleep(ListPoll, ct);
             var s = menus.Recognize();
             if (s?.Screen == MenuScreens.NoDeviceFound) { menus.ClickAt(MenuScreens.NoDeviceFound.Back!.Area, "Skip"); return "nothing found"; }
             if (s?.Screen != MenuScreens.AvailableDevices) continue;
             var pairs = s.Targets.Where(t => t.Name.StartsWith("Pair")).ToList();
             if (pairs.Count == 0) continue;
-            firstSeen ??= DateTime.UtcNow;
-            if (DateTime.UtcNow - firstSeen < TimeSpan.FromSeconds(3) && DateTime.UtcNow < until) continue;
+            firstSeen ??= Now;
+            if (Now - firstSeen < ListSettle && Now < until) continue;
             bool lan(MenuTarget t) => t.Name.EndsWith(" LAN");
             var fit = BridgeTiles.Contains(tile.Name) ? pairs.Where(lan).ToList()
                 : SensorOnlyTiles.Contains(tile.Name) ? pairs.Where(t => !lan(t)).ToList()
@@ -279,10 +291,10 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
 
     MenuState? WaitFor(MenuScreen screen, TimeSpan timeout, CancellationToken ct)
     {
-        var until = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < until && !ct.IsCancellationRequested)
+        var until = Now + timeout;
+        while (Now < until && !ct.IsCancellationRequested)
         {
-            ct.WaitHandle.WaitOne(400);
+            _clock.Sleep(QuestionPoll, ct);
             if (menus.Recognize() is { } s && s.Screen == screen) return s;
         }
         return null;

@@ -101,3 +101,49 @@ sealed class FakeForeground(string name = "MyWhoosh") : IForegroundApp
 {
     public string ProcessName { get; set; } = name;
 }
+
+/// <summary>
+/// A clock that moves on only when something waits on it or the test moves it: every wait is instant, and what the
+/// fake MyWhoosh does after a while (<see cref="After"/>) happens on the way.
+/// </summary>
+sealed class FakeClock : MenuClock
+{
+    readonly object _gate = new();
+    readonly List<(DateTime At, Action Do)> _planned = [];
+    DateTime _now = new(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+
+    public override DateTime UtcNow { get { lock (_gate) return _now; } }
+
+    public override void Sleep(TimeSpan time, CancellationToken ct = default) => Advance(time);
+
+    public override Task Delay(TimeSpan time, CancellationToken ct)
+    {
+        Advance(time);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Moves the time on by <paramref name="time"/>; what was planned until then happens in its order.</summary>
+    public void Advance(TimeSpan time)
+    {
+        DateTime until;
+        lock (_gate) until = _now + time;
+        for (;;)
+        {
+            Action next;
+            lock (_gate)
+            {
+                int i = _planned.FindIndex(p => p.At <= until);
+                if (i < 0) { if (until > _now) _now = until; return; }
+                for (int j = i + 1; j < _planned.Count; j++) if (_planned[j].At < _planned[i].At) i = j;
+                var due = _planned[i];
+                _planned.RemoveAt(i);
+                if (due.At > _now) _now = due.At;
+                next = due.Do;
+            }
+            next();
+        }
+    }
+
+    /// <summary>Does <paramref name="what"/> once the time has moved on by <paramref name="after"/>.</summary>
+    public void After(TimeSpan after, Action what) { lock (_gate) _planned.Add((_now + after, what)); }
+}
