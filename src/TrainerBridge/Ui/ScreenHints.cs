@@ -370,7 +370,7 @@ sealed class ScreenHints : IDisposable
         int ld = Math.Max(30, d);
         int ds = Math.Max(24, ld * 7 / 10);                // diamond badge
         const int Gap = 18, Pad = 14, RowGap = 8;
-        using var font = HintForm.LabelFont(ld);
+        var font = _form.LabelFont(ld);
         int TextW(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(t, font).Width + 14;
         int ItemW((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds + 6 + TextW(l.Text)
             : l.Letter.Length == 0 ? TextW(l.Text)
@@ -612,13 +612,17 @@ sealed class HintForm : ClickThroughForm
         if (Visible) ReassertTopMost();
     }
 
-    public static Font LabelFont(int d) => new("Segoe UI Semibold", d * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+    // the fonts of the badges and labels by size (several badges and a legend repainted every 16 ms while a button is held)
+    readonly FontCache _fonts = new();
+    const string Semibold = "Segoe UI Semibold";
 
-    static Rectangle LabelRect(HintBadge b)
+    /// <summary>The words' font next to a badge <paramref name="d"/> pixels wide; the window's: never dispose it.</summary>
+    public Font LabelFont(int d) => _fonts.Get(Semibold, d * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+
+    Rectangle LabelRect(HintBadge b)
     {
         if (b.Label is null) return Rectangle.Empty;
-        using var f = LabelFont(b.Diameter);
-        var size = TextRenderer.MeasureText(b.Label, f);
+        var size = TextRenderer.MeasureText(b.Label, LabelFont(b.Diameter));
         return new Rectangle(b.X + b.Outer + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
     }
 
@@ -631,6 +635,7 @@ sealed class HintForm : ClickThroughForm
     /// </summary>
     protected override void OnDisplayChanged()
     {
+        _fonts.Clear();   // (the badges' sizes follow the screen's: the old ones are not drawn again)
         if (!_placed.IsEmpty && Bounds != _placed) Bounds = _placed;
     }
 
@@ -693,6 +698,7 @@ sealed class HintForm : ClickThroughForm
         {
             _holdTimer.Dispose();
             _alertTimer.Dispose();
+            _fonts.Dispose();
             var region = Region;
             Region = null;
             region?.Dispose();
@@ -743,24 +749,22 @@ sealed class HintForm : ClickThroughForm
                 if (b.Label is { } word)
                 {
                     var wr = LabelRect(b); wr.Offset(-Left, -Top);
-                    using var wf = LabelFont(b.Diameter);
                     using var wb = new SolidBrush(Color.White);
-                    g.DrawString(word, wf, wb, new RectangleF(wr.X + 8, wr.Y, wr.Width - 8, wr.Height), middle);
+                    g.DrawString(word, LabelFont(b.Diameter), wb, new RectangleF(wr.X + 8, wr.Y, wr.Width - 8, wr.Height), middle);
                 }
                 continue;
             }
             // a dimmed badge (a tile already chosen): its colour faded into the panel's, a grey ring and grey letter
             var fill = b.Dim ? Draw.Mix(b.Color, BackColor, 0.55) : b.Color;
             using var ring = new Pen(b.Dim ? Color.FromArgb(110, 110, 120) : Color.White, Math.Max(1.5f, b.Diameter / 16f));
-            using var font = new Font("Segoe UI Semibold", b.Diameter * (b.Letter == "−" ? 0.7f : 0.5f), FontStyle.Bold, GraphicsUnit.Pixel);
+            var font = _fonts.Get(Semibold, b.Diameter * (b.Letter == "−" ? 0.7f : 0.5f), FontStyle.Bold, GraphicsUnit.Pixel);
             Draw.Badge(g, r, 1, fill, ring, b.Letter, font, b.Diameter * 0.03f, Color.FromArgb(25, 25, 30),
                 b.Dim ? Color.FromArgb(185, 185, 195) : Color.White, fmt);
             if (b.Label is { } label)
             {
                 var lr = LabelRect(b); lr.Offset(-Left, -Top);
-                using var lf = LabelFont(b.Diameter);
                 using var white = new SolidBrush(Color.White);
-                g.DrawString(label, lf, white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), middle);
+                g.DrawString(label, LabelFont(b.Diameter), white, new RectangleF(lr.X + 8, lr.Y, lr.Width - 8, lr.Height), middle);
             }
             PaintHold(g, b);
         }

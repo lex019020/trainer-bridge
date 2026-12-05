@@ -17,6 +17,7 @@ sealed class OverlayForm : ClickThroughForm
     readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
     OverlayState? _last;
     int _topMostTick;
+    readonly FontCache _fonts = new();
 
     // B held for the switch: its progress, and how it ended
     HoldProgress? _hold;
@@ -92,7 +93,11 @@ sealed class OverlayForm : ClickThroughForm
         old?.Dispose();
     }
 
-    protected override void OnDisplayChanged() => Place();
+    protected override void OnDisplayChanged()
+    {
+        _fonts.Clear();   // (the badges' sizes in pixels follow the dpi)
+        Place();
+    }
 
     void Tick()
     {
@@ -132,9 +137,9 @@ sealed class OverlayForm : ClickThroughForm
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         float s = DeviceDpi / 96f;
 
-        using var mid = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Point);
-        using var seg = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold, GraphicsUnit.Point);
-        using var small = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+        var mid = _fonts.Get(Regular, 13, FontStyle.Regular, GraphicsUnit.Point);
+        var seg = _fonts.Get(Semibold, 10.5f, FontStyle.Bold, GraphicsUnit.Point);
+        var small = _fonts.Get(Regular, 9.5f, FontStyle.Regular, GraphicsUnit.Point);
         using var white = new SolidBrush(Color.White);
         using var grey = new SolidBrush(Color.FromArgb(170, 170, 180));
         using var amber = new SolidBrush(Color.FromArgb(255, 190, 60));
@@ -142,16 +147,8 @@ sealed class OverlayForm : ClickThroughForm
         // the big number: what "+" / B change now (the gear; the workout's intensity in ERG; the own ERG's power),
         // smaller when it has three digits, its unit under it, and the two buttons beside it
         string value = st.BigText;
-        float pt = 46;
-        Font big = new("Segoe UI Semibold", pt, FontStyle.Bold, GraphicsUnit.Point);
-        while (pt > 26 && g.MeasureString(value, big).Width > 92 * s)
-        {
-            big.Dispose();
-            big = new Font("Segoe UI Semibold", pt -= 4, FontStyle.Bold, GraphicsUnit.Point);
-        }
-        var bigSize = g.MeasureString(value, big);
-        g.DrawString(value, big, white, 6 * s, (8 * s) + (78 * s - bigSize.Height) / 2);
-        big.Dispose();
+        var big = BigFont(g, value, s);
+        g.DrawString(value, big, white, 6 * s, (8 * s) + (78 * s - _bigSize.Height) / 2);
         g.DrawString(st.UnitText, small, grey, 12 * s, 86 * s);
         bool live = st.App == LinkDot.On;
         Badge(g, s, 112, 32, 20, "+", _upColor, live);
@@ -191,6 +188,26 @@ sealed class OverlayForm : ClickThroughForm
         }
     }
 
+    const string Regular = "Segoe UI", Semibold = "Segoe UI Semibold";
+
+    // the big number's size in points and its measure, for its text at this dpi: measured again only when they change
+    string? _bigText;
+    float _bigScale, _bigPt;
+    SizeF _bigSize;
+
+    /// <summary>The big number's font: 46 pt, smaller (4 pt at a time, down to 26) until it fits beside the buttons.</summary>
+    Font BigFont(Graphics g, string value, float s)
+    {
+        if (value != _bigText || s != _bigScale)
+        {
+            float pt = 46;
+            var font = _fonts.Get(Semibold, pt, FontStyle.Bold, GraphicsUnit.Point);
+            while (pt > 26 && g.MeasureString(value, font).Width > 92 * s) font = _fonts.Get(Semibold, pt -= 4, FontStyle.Bold, GraphicsUnit.Point);
+            (_bigText, _bigScale, _bigPt, _bigSize) = (value, s, pt, g.MeasureString(value, font));
+        }
+        return _fonts.Get(Semibold, _bigPt, FontStyle.Bold, GraphicsUnit.Point);
+    }
+
     /// <summary>The size of a link's drawing and the gap between two, at 96 dpi.</summary>
     const float LinkSize = 20, LinkGap = 8;
 
@@ -217,11 +234,11 @@ sealed class OverlayForm : ClickThroughForm
     }
 
     /// <summary>A Click button's badge: a coloured circle with its letter (dimmed while it does nothing).</summary>
-    static void Badge(Graphics g, float s, float cx0, float cy0, float d0, string letter, Color color, bool live)
+    void Badge(Graphics g, float s, float cx0, float cy0, float d0, string letter, Color color, bool live)
     {
         float cx = cx0 * s, cy = cy0 * s, d = d0 * s;
         int alpha = live ? 255 : 90;
-        using var font = new Font("Segoe UI Semibold", d * (letter is "+" or "−" ? 0.85f : 0.58f), FontStyle.Bold, GraphicsUnit.Pixel);
+        var font = _fonts.Get(Semibold, d * (letter is "+" or "−" ? 0.85f : 0.58f), FontStyle.Bold, GraphicsUnit.Pixel);
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         Draw.Badge(g, new RectangleF(cx - d / 2, cy - d / 2, d, d), 0, Color.FromArgb(alpha, color), null, letter, font,
             letter is "+" or "−" ? -d * 0.06f : d * 0.03f, Color.FromArgb(alpha, Dark), Color.FromArgb(alpha, Color.White), fmt);
@@ -264,7 +281,7 @@ sealed class OverlayForm : ClickThroughForm
         using var dark = new SolidBrush(Dark);
         using var dim = new SolidBrush(Color.FromArgb(150, 150, 160));
         using var off = new SolidBrush(Color.FromArgb(85, 85, 95));
-        using var small = new Font(font.FontFamily, font.Size * 0.86f, font.Style, font.Unit);
+        var small = _fonts.Get(font.FontFamily.Name, font.Size * 0.86f, font.Style, font.Unit);
         string[] names = ["SIM", "FLAT", "ERG"];
         for (int i = 0; i < 3; i++)
         {
@@ -276,9 +293,8 @@ sealed class OverlayForm : ClickThroughForm
         // the B badge: what switches it, a ring around it like the other "hold" badges
         float cx = (Col + 136) * s, cy = 24 * s, d = 22 * s, ringR = 14.5f * s;
         int alpha = st.CanSwitch ? 255 : 90;
-        using (var lf = new Font("Segoe UI Semibold", d * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel))
-            Draw.Badge(g, new RectangleF(cx - d / 2, cy - d / 2, d, d), 0, Color.FromArgb(alpha, _switchColor), null, "B", lf, d * 0.03f,
-                Color.FromArgb(alpha, Dark), Color.FromArgb(alpha, Color.White), fmt);
+        Draw.Badge(g, new RectangleF(cx - d / 2, cy - d / 2, d, d), 0, Color.FromArgb(alpha, _switchColor), null, "B",
+            _fonts.Get(Semibold, d * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel), d * 0.03f, Color.FromArgb(alpha, Dark), Color.FromArgb(alpha, Color.White), fmt);
         using (var ring = new Pen(Color.FromArgb(alpha * 140 / 255, 255, 255, 255), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawArc(ring, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -60, 300);
 
@@ -337,6 +353,7 @@ sealed class OverlayForm : ClickThroughForm
         {
             _timer.Dispose();
             _anim.Dispose();
+            _fonts.Dispose();
             var region = Region;
             Region = null;
             region?.Dispose();
