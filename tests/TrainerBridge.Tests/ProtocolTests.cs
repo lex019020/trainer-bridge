@@ -91,6 +91,38 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void ACadenceSensorsCrankTurns()
+    {
+        // crank data only: flags 0x02, 16-bit revolutions, 16-bit event time (1/1024 s)
+        Assert.Equal(new CscMeasurement(100, 2048), CscMeasurement.Parse([0x02, 100, 0, 0x00, 0x08]));
+        // wheel data first (32-bit revolutions, 16-bit time), then the crank's
+        Assert.Equal(new CscMeasurement(0x0201, 0x0403), CscMeasurement.Parse([0x03, 9, 9, 9, 9, 9, 9, 0x01, 0x02, 0x03, 0x04]));
+        Assert.Equal(new CscMeasurement(null, null), CscMeasurement.Parse([0x01, 9, 9, 9, 9, 9, 9]));   // a speed sensor
+        Assert.Null(CscMeasurement.Parse([]));
+    }
+
+    /// <summary>A power meter or cadence sensor on the bike, as the engine sees it.</summary>
+    sealed class FakeCadence(bool ready, double? rpm, bool fresh) : TrainerBridge.Core.Platform.ICadenceDevice
+    {
+        public bool IsReady => ready;
+        public double? LastCadence => rpm;
+        public bool IsFresh => fresh;
+        public event Action<bool>? ReadyChanged { add { } remove { } }
+        public Task RunAsync(CancellationToken ct) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public void TheBikesCadenceDeviceIsUsedWhileItCounts()
+    {
+        Assert.Null(BridgeEngine.DeviceCadence(null));                                  // none: the trainer's
+        Assert.Null(BridgeEngine.DeviceCadence(new FakeCadence(false, 90, false)));     // not connected: the trainer's
+        Assert.Null(BridgeEngine.DeviceCadence(new FakeCadence(true, null, true)));     // no crank turns from it yet
+        Assert.Equal(88, BridgeEngine.DeviceCadence(new FakeCadence(true, 88, true)));
+        Assert.Equal(0, BridgeEngine.DeviceCadence(new FakeCadence(true, 88, false)));  // quiet: the cranks stopped
+    }
+
+    [Fact]
     public void ACadenceAfterAGapOrACounterThatJumpedIsNoSpike()
     {
         var c = new CrankCadence();

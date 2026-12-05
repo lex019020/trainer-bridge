@@ -65,6 +65,9 @@ public class SetupTests
         Assert.Equal(DeviceKind.ClickLeft, DeviceScan.Classify([(0x094A, [0x0B])], ftms: false, power: false));
         Assert.Equal(DeviceKind.Trainer, DeviceScan.Classify([(0x0059, [0x01])], ftms: true, power: true));
         Assert.Equal(DeviceKind.PowerMeter, DeviceScan.Classify([], ftms: false, power: true));
+        Assert.Equal(DeviceKind.CadenceSensor, DeviceScan.Classify([], ftms: false, power: false, csc: true));
+        Assert.Equal(DeviceKind.PowerMeter, DeviceScan.Classify([], ftms: false, power: true, csc: true));
+        Assert.Equal(DeviceKind.Trainer, DeviceScan.Classify([], ftms: true, power: true, csc: true));
         Assert.Equal(DeviceKind.Other, DeviceScan.Classify([], ftms: false, power: false));
 
         var scan = new DeviceScan();

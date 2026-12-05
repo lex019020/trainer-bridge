@@ -3,7 +3,7 @@ using System.Globalization;
 namespace TrainerBridge.Core.Setup;
 
 /// <summary>What a Bluetooth advertisement says the device is.</summary>
-public enum DeviceKind { Other, Trainer, PowerMeter, ClickRight, ClickLeft, Click, Play, Ride, Zwift }
+public enum DeviceKind { Other, Trainer, PowerMeter, ClickRight, ClickLeft, Click, Play, Ride, Zwift, CadenceSensor }
 
 /// <summary>
 /// A device seen during a scan: its signal averaged over the recent advertisements (see <see cref="DeviceScan.Seen"/>)
@@ -26,6 +26,7 @@ public sealed class DeviceScan
     {
         DeviceKind.Trainer => "FTMS trainer",
         DeviceKind.PowerMeter => "power meter",
+        DeviceKind.CadenceSensor => "cadence sensor",
         DeviceKind.ClickRight => "Zwift Click v2 right",
         DeviceKind.ClickLeft => "Zwift Click v2 left",
         DeviceKind.Click => "Zwift Click",
@@ -47,7 +48,7 @@ public sealed class DeviceScan
     /// The kind from an advertisement: a Zwift controller by its manufacturer data, else an FTMS trainer (service
     /// 0x1826) or a power meter (0x1818).
     /// </summary>
-    public static DeviceKind Classify(IEnumerable<(ushort Company, byte[] Data)> manufacturer, bool ftms, bool power)
+    public static DeviceKind Classify(IEnumerable<(ushort Company, byte[] Data)> manufacturer, bool ftms, bool power, bool csc = false)
     {
         foreach (var (company, data) in manufacturer)
         {
@@ -64,6 +65,7 @@ public sealed class DeviceScan
         }
         if (ftms) return DeviceKind.Trainer;
         if (power) return DeviceKind.PowerMeter;
+        if (csc) return DeviceKind.CadenceSensor;
         return DeviceKind.Other;
     }
 

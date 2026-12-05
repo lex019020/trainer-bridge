@@ -15,6 +15,8 @@ public interface IPlatform
     IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, ClickSide side = ClickSide.Right);
     /// <summary>A Cycling Power meter on the bike.</summary>
     IPowerMeterDevice CreatePowerMeter(string address);
+    /// <summary>The crank's turns from a power meter or a cadence sensor on the bike (<see cref="BridgeConfig.CadenceAddress"/>).</summary>
+    ICadenceDevice CreateCadenceSensor(string address);
     /// <summary>Bonjour/mDNS registration of the DirCon and OpenBikeControl services.</summary>
     IMdnsAdvertiser CreateMdns();
 
@@ -130,13 +132,19 @@ public interface IClickDevice : IDeviceLink
     event Action<ClickButtons>? Released;
 }
 
-/// <summary>Cycling Power meter on the bike (power and crank cadence).</summary>
-public interface IPowerMeterDevice : IDeviceLink
+/// <summary>A device on the bike that counts the crank's turns: a power meter, or a cadence sensor.</summary>
+public interface ICadenceDevice : IDeviceLink
 {
-    int? LastPowerW { get; }
+    /// <summary>The cadence from its last counters; null before its first ones since it connected.</summary>
     double? LastCadence { get; }
     /// <summary>Delivered data within the last few seconds.</summary>
     bool IsFresh { get; }
+}
+
+/// <summary>Cycling Power meter on the bike (power and crank cadence).</summary>
+public interface IPowerMeterDevice : ICadenceDevice
+{
+    int? LastPowerW { get; }
 }
 
 /// <summary>

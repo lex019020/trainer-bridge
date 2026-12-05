@@ -28,6 +28,9 @@ public static class Uuids
     public static readonly Guid CyclingPowerMeasurement = Short(0x2A63);
     public static readonly Guid CyclingPowerFeature = Short(0x2A65);
     public static readonly Guid SensorLocation = Short(0x2A5D);
+
+    public static readonly Guid CscService = Short(0x1816);
+    public static readonly Guid CscMeasurement = Short(0x2A5B);
 }
 
 /// <summary>FTMS Control Point opcodes (FTMS spec 4.16).</summary>
