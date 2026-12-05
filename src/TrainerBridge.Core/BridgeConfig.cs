@@ -65,6 +65,13 @@ public sealed class BridgeConfig
     /// Auto = power meter while it delivers data, otherwise the trainer; Meter = power meter only.
     /// </summary>
     public PowerSource PowerSource { get; set; } = PowerSource.Trainer;
+    /// <summary>
+    /// The cadence sent to MyWhoosh and used by the gears: empty = the trainer's (checked against its flywheel speed), or
+    /// the address of a power meter (its crank turns, Cycling Power) or a cadence sensor (Cycling Speed and Cadence) on
+    /// the bike. MyWhoosh may stay connected to it: Windows shares the connection. While it is not connected, or has sent
+    /// no crank turns yet, the trainer's cadence is used.
+    /// </summary>
+    public string CadenceAddress { get; set; } = "";
 
     /// <summary>Rider plus bike, kg, until the rider's weight is read from MyWhoosh (then see <see cref="BikeMassKg"/>).</summary>
     public double RiderMassKg { get; set; } = 75;

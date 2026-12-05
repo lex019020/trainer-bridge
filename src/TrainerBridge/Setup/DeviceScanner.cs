@@ -33,7 +33,8 @@ public sealed class DeviceScanner : IDisposable
     public static DeviceKind Kind(BluetoothLEAdvertisement ad) => DeviceScan.Classify(
         ad.ManufacturerData.Select(m => (m.CompanyId, m.Data.ToArray())),
         ftms: ad.ServiceUuids.Contains(Uuids.Short(0x1826)),
-        power: ad.ServiceUuids.Contains(Uuids.Short(0x1818)));
+        power: ad.ServiceUuids.Contains(Uuids.Short(0x1818)),
+        csc: ad.ServiceUuids.Contains(Uuids.Short(0x1816)));
 
     public void Dispose() => Stop();
 }

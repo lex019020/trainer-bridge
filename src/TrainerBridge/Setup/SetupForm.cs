@@ -54,6 +54,8 @@ public sealed class SetupForm : Form
     readonly ListView _list;
     readonly Dictionary<ulong, ListViewItem> _rows = new();
     readonly ComboBox _trainer, _click, _leftClick;
+    /// <summary>Where the cadence comes from: the trainer, or a power meter or cadence sensor found (never chosen by itself).</summary>
+    readonly ComboBox _cadence;
     readonly CheckBox _showAll;
     readonly System.Windows.Forms.Timer _scanTimer = new() { Interval = 500 };
     bool _trainerTouched, _clickTouched, _leftTouched, _syncing, _leftShown;
@@ -278,6 +280,15 @@ public sealed class SetupForm : Form
         };
         _wrapped.Add((_unlockText, 330));
         p2.Controls.Add(_unlockGroup);
+        _cadence = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 280, Font = Fluent.Body };
+        _cadence.Items.Add(new Choice("", "From the trainer"));
+        if (cfg.CadenceAddress.Length > 0) Select(_cadence, new Choice(Norm(cfg.CadenceAddress), $"{Norm(cfg.CadenceAddress)}  (chosen earlier)"));
+        else _cadence.SelectedIndex = 0;
+        var cadenceGroup = new SettingsGroup { Margin = new Padding(0, 0, 0, 8) };
+        var cadenceRow = cadenceGroup.AddRow("Cadence", "for MyWhoosh and the gears: the trainer's, or the crank turns of a power meter or a cadence " +
+            "sensor on the bike: found when it is awake, or type its address (MyWhoosh may stay connected to it)", _cadence);
+        _wrapped.Add((cadenceRow.Description!, 350));
+        p2.Controls.Add(cadenceGroup);
         _unlock.SelectedIndexChanged += (_, _) => { ExplainUnlock(); Wrap(); };
         ExplainUnlock();
         p2.Controls.Add(Wrapped(running
@@ -549,6 +560,7 @@ public sealed class SetupForm : Form
             ["TrainerAddress"] = Address(_trainer) ?? "",
             ["ClickAddress"] = Address(_click) ?? "",
             ["LeftClickAddress"] = Address(_leftClick) ?? "",
+            ["CadenceAddress"] = Address(_cadence) ?? "",
             ["RiderMassKg"] = (double)_mass.Value,
             ["BikeMassKg"] = (double)_bike.Value,
             ["OverlayCorner"] = Corners[Math.Max(0, _corner.SelectedIndex)].Value,
@@ -910,7 +922,18 @@ public sealed class SetupForm : Form
         Offer(_trainer, DeviceKind.Trainer, _trainerTouched);
         Offer(_click, DeviceKind.ClickRight, _clickTouched);
         Offer(_leftClick, DeviceKind.ClickLeft, _leftTouched);
+        OfferCadence();
         UpdateRoles();
+    }
+
+    /// <summary>The power meters and cadence sensors found go into the cadence's box (none is chosen by itself).</summary>
+    void OfferCadence()
+    {
+        foreach (var d in _scan.OfKind(DeviceKind.PowerMeter).Concat(_scan.OfKind(DeviceKind.CadenceSensor)))
+        {
+            if (_cadence.Items.Cast<Choice>().Any(c => c.Address.Equals(d.AddressText, StringComparison.OrdinalIgnoreCase))) continue;
+            _cadence.Items.Add(new Choice(d.AddressText, d.Name.Length > 0 ? $"{d.Name}  ({d.KindText})" : $"{d.KindText}  ({d.AddressText})"));
+        }
     }
 
     /// <summary>Devices of the kind go into the box; the strongest is chosen while nothing was chosen by hand.</summary>
@@ -934,6 +957,13 @@ public sealed class SetupForm : Form
     void TakeFromList()
     {
         if (_list.SelectedItems.Count == 0 || _list.SelectedItems[0].Tag is not SeenDevice d) return;
+        if (d.Kind is DeviceKind.PowerMeter or DeviceKind.CadenceSensor)
+        {
+            OfferCadence();
+            if (_cadence.Items.Cast<Choice>().FirstOrDefault(c => c.Address.Equals(d.AddressText, StringComparison.OrdinalIgnoreCase)) is { } found)
+                _cadence.SelectedItem = found;
+            return;
+        }
         var box = d.Kind switch { DeviceKind.Trainer => _trainer, DeviceKind.ClickRight => _click, DeviceKind.ClickLeft => _leftClick, _ => null };
         if (box is null) return;
         var choice = box.Items.Cast<Choice>().FirstOrDefault(c => c.Address.Equals(d.AddressText, StringComparison.OrdinalIgnoreCase))
@@ -1042,6 +1072,7 @@ public sealed class SetupForm : Form
         _scan.Seen(0xF8E4E9000001, "D500 V2 12345", DeviceKind.Trainer, -62, now);
         _scan.Seen(0xCC0ADF000001, "Zwift Click", DeviceKind.ClickRight, -55, now);
         _scan.Seen(0xD0A1B2000003, "Power meter 12345", DeviceKind.PowerMeter, -71, now);
+        _scan.Seen(0xD0A1B2000004, "Cadence 54321", DeviceKind.CadenceSensor, -75, now);
         _scan.Seen(0x112233445566, "[TV] Living room", DeviceKind.Other, -48, now);
         RefreshDevices();
     }

@@ -30,9 +30,10 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
   The trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its parameters
   for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single command
   to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly linked
-  to the pedals through the Zwift Cog. If you want accurate cadence in MyWhoosh, connect Cadence there to your
-  power meter. Otherwise the cadence MyWhoosh gets is the trainer's, checked against its flywheel speed (the D500
-  gets it wrong for seconds when an interval changes), and 0 about 3 s after you stop pedalling.
+  to the pedals through the Zwift Cog. The cadence MyWhoosh gets is the trainer's, checked against its flywheel speed
+  (the D500 gets it wrong for seconds when an interval changes), and 0 about 3 s after you stop pedalling. For an exact
+  one, Settings → Trainer and Clicks → Cadence takes it from a power meter or a cadence sensor on the bike (MyWhoosh
+  may stay connected to it), or connect Cadence in MyWhoosh to your power meter.
 - **Turns at junctions**: Z — left, Y — straight, A — right; with the left Click, its ←, ↑ and → (the bridge clicks the
   MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
@@ -362,6 +363,9 @@ Then, with the bridge running, in the device connection window:
   `Custom` (`FlatGearEasiest`, `FlatGearHardest`, `FlatGearCount`).
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`.
+- `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
+  and Cadence) at this address; empty (default): the trainer's. MyWhoosh may stay connected to the device (Windows
+  shares it). While it is not connected the trainer's cadence is used, and 0 while it sends nothing (the cranks stopped).
 - `GearMode`: `TrainerSim` (default: the trainer is in simulation mode, the bridge computes the full force on the
   virtual bike in the gear — rolling, grade and air — at the current flywheel speed and passes it to the trainer as a
   grade, several times per second and immediately on each shift), `Power` (the bridge sets the trainer's power — it
