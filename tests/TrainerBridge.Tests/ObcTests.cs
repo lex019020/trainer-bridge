@@ -17,8 +17,8 @@ public class ObcTests
         msg.Add((byte)ver.Length);
         msg.AddRange(ver);
         msg.AddRange([0x03, 0x01, 0x18, 0x19]);
-        Assert.Null(ObcServer.ParseAppInfo(msg.Take(10).ToList(), out _));
-        Assert.Equal("MyWhoosh 6.3.0, buttons 0x01 0x18 0x19", ObcServer.ParseAppInfo(msg, out int used));
+        Assert.Null(ObcServer.ParseAppInfo(msg.Take(10).ToArray(), out _));
+        Assert.Equal("MyWhoosh 6.3.0, buttons 0x01 0x18 0x19", ObcServer.ParseAppInfo(msg.ToArray(), out int used));
         Assert.Equal(msg.Count, used);
     }
 
