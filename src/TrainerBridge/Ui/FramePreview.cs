@@ -42,6 +42,48 @@ static class FramePreview
         return 0;
     }
 
+    /// <summary>
+    /// Developer tool: "hints-preview shot.jpg out.png [left] [flat] [ahead] [at=X,Y]" draws the hints the bridge would
+    /// show over a MyWhoosh screenshot (a menu's frame, badges and legend, or the junction tiles' badges), stretched to
+    /// the main screen. left: the left Click in use; flat: workouts start in FLAT; ahead: a workout starts from here (the
+    /// start switch); at: where a crop goes on the 1920×1080 screen (the junction tests' crops: at=480,594).
+    /// </summary>
+    public static int Hints(string[] args)
+    {
+        if (args.Length < 2) { Console.WriteLine("usage: hints-preview <screenshot> <out.png> [left] [flat] [ahead] [at=X,Y]"); return 2; }
+        var opts = args.Skip(2).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var at = opts.FirstOrDefault(o => o.StartsWith("at=", StringComparison.OrdinalIgnoreCase))?[3..].Split(',').Select(int.Parse).ToArray();
+        using var src = new Bitmap(args[0]);
+        using var full = new Bitmap(MenuScreens.Width, MenuScreens.Height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(full))
+        {
+            g.Clear(Color.Black);
+            if (at is [var x, var y]) g.DrawImage(src, x, y, src.Width, src.Height);
+            else g.DrawImage(src, 0, 0, full.Width, full.Height);
+        }
+        var bounds = Screen.PrimaryScreen!.Bounds;
+        using var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(full, 0, 0, bmp.Width, bmp.Height);
+        }
+        var screen = new BitmapScreen(bmp);
+        var menu = new MenuNavigator(screen, new NoPointer(), new MyWhooshInFront(), obcConnected: () => false).Recognize();
+        IReadOnlyList<JunctionTile> tiles = menu is { Screen.IsMenu: true } ? [] : new JunctionChooser(screen, new NoPointer(), new MyWhooshInFront(), 0).Find();
+        using var hints = new ScreenHints(new BridgeConfig())
+        {
+            LeftInUse = () => opts.Contains("left"),
+            WorkoutStart = () => opts.Contains("flat") ? RideMode.Flat : RideMode.Erg,
+        };
+        hints.Show(new ScreenState(menu, tiles, true, DateTime.UtcNow) { WorkoutAhead = opts.Contains("ahead") });
+        Application.DoEvents();
+        using var shot = hints.Composite(bmp);
+        shot.Save(args[1], ImageFormat.Png);
+        Console.WriteLine($"screen: {menu?.Screen.Name ?? "unknown"}, tiles: {(tiles.Count == 0 ? "none" : JunctionChooser.List(tiles))} -> {args[1]}");
+        return 0;
+    }
+
     sealed class BitmapScreen : IScreen
     {
         readonly byte[] _px;

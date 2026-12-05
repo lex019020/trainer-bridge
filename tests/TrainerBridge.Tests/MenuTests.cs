@@ -140,6 +140,39 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Contains("garage", yes.To);
     }
 
+    /// <summary>
+    /// The switch of the mode a workout starts in shows where a workout starts from: its own screen, a calendar day with
+    /// one, and the world and route choice after their Load (2026-12-05: calendar day, Load, worlds, routes, Ride), not
+    /// after Free Ride.
+    /// </summary>
+    [Fact]
+    public void AWorkoutIsAheadOnItsScreensAndOnTheWorldAndRouteAfterItsLoad()
+    {
+        static MenuState On(MenuScreen s) => new(s, s.Targets, 0, null, 1, 1);
+        static List<ScreenVisit> Seen(params string[] screens) =>
+            [.. screens.Select((s, i) => new ScreenVisit(s, DateTime.UnixEpoch.AddSeconds(i), null))];
+
+        Assert.True(ScreenGraph.WorkoutAhead(On(MenuScreens.WorkoutDetail), Seen("workout list", "workout")));
+        Assert.True(ScreenGraph.WorkoutAhead(On(MenuScreens.CalendarPanel), Seen("calendar", "calendar day")));
+        // a day without a workout (no Load) starts nothing
+        Assert.False(ScreenGraph.WorkoutAhead(On(MenuScreens.CalendarPanel with { Main = null }), Seen("calendar", "calendar day")));
+
+        // the calendar's way, as ridden: loadings, unknown frames and MyWhoosh behind another window in between
+        var calendar = Seen("home", "calendar", "calendar day", MenuNavigator.Unknown, "worlds");
+        Assert.True(ScreenGraph.WorkoutAhead(On(MenuScreens.Worlds), calendar));
+        calendar.AddRange(Seen("routes", MenuNavigator.Away, "routes", "worlds", "loading", "routes"));
+        Assert.True(ScreenGraph.WorkoutAhead(On(MenuScreens.Routes), calendar));
+        Assert.True(ScreenGraph.WorkoutAhead(On(MenuScreens.Routes), Seen("workout", "loading (logo)", "worlds", "routes")));
+
+        // Free Ride from home: no workout; nor back on home, nor once the ride is on
+        Assert.False(ScreenGraph.WorkoutAhead(On(MenuScreens.Worlds), Seen("calendar day", "home", "worlds")));
+        Assert.False(ScreenGraph.WorkoutAhead(On(MenuScreens.Routes), Seen("home", "worlds", "routes")));
+        Assert.False(ScreenGraph.WorkoutAhead(On(MenuScreens.Home), Seen("calendar day", "worlds", "home")));
+        Assert.False(ScreenGraph.WorkoutAhead(On(MenuScreens.Ride), Seen("calendar day", "worlds", "routes", "ride")));
+        Assert.False(ScreenGraph.WorkoutAhead(null, Seen("workout")));
+        Assert.False(ScreenGraph.WorkoutAhead(On(MenuScreens.Worlds), Seen("worlds")));
+    }
+
     [Fact]
     public void GarageItemsShowOnPlusOnlyAndTheScrollStripsAreNoStop()
     {

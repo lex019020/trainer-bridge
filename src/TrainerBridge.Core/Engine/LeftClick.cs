@@ -23,12 +23,13 @@ public static class ClickNotices
 }
 
 /// <summary>What a button of the left Click v2 does.</summary>
-public enum LeftAction { None, MenuUp, MenuDown, MenuLeft, MenuRight, MenuBack, SteerLeft, SteerRight, GearDown }
+public enum LeftAction { None, MenuUp, MenuDown, MenuLeft, MenuRight, MenuBack, SteerLeft, SteerRight, Straight, GearDown }
 
 /// <summary>
 /// The left Click v2 (four arrows and "−") next to the right one: in a MyWhoosh menu the arrows move the frame and
-/// "−" goes back; in a ride ← and → steer (or pick the junction tile on that side, like Z and A) and "−" shifts down
-/// like B (the gear, the ERG intensity or the own ERG power); ↑ and ↓ are free.
+/// "−" goes back; in a ride ← and → steer, at a junction ←, ↑ and → pick the tile that way (with the left Click in use
+/// only they do: the right one's letters keep their ride actions), and "−" shifts down like B (the gear, the ERG
+/// intensity or the own ERG power); ↓ is free.
 /// </summary>
 public static class LeftClick
 {
@@ -44,6 +45,7 @@ public static class LeftClick
         (ClickButtons.Minus, true) => LeftAction.MenuBack,
         (ClickButtons.Left, false) => LeftAction.SteerLeft,
         (ClickButtons.Right, false) => LeftAction.SteerRight,
+        (ClickButtons.Up, false) => LeftAction.Straight,
         (ClickButtons.Minus, false) => LeftAction.GearDown,
         _ => LeftAction.None,
     };
@@ -81,15 +83,24 @@ public static class LeftClick
         _ => null,
     };
 
-    /// <summary>The name a steering button has among the letter buttons (ClickJunction, ClickObcButtons keys).</summary>
+    /// <summary>The name a ride button of the left puck has among the letter buttons (ClickJunction, ClickObcButtons keys).</summary>
     public static string? SteerName(LeftAction action) => action switch
     {
         LeftAction.SteerLeft => "Left",
         LeftAction.SteerRight => "Right",
+        LeftAction.Straight => "Up",
         _ => null,
     };
 
-    /// <summary>Built-in junction direction and OpenBikeControl button of the left puck's ← and → (config can override).</summary>
-    public static string? DefaultJunction(string name) => name is "Left" or "Right" ? name : null;
+    /// <summary>The left puck's ride buttons by their names among the letter buttons, with their arrows on the hints.</summary>
+    public static readonly (string Name, string Arrow)[] RideArrows = [("Left", "←"), ("Up", "↑"), ("Right", "→")];
+
+    /// <summary>A name among the letter buttons that is one of the left puck's arrows (not a letter of the right one).</summary>
+    public static bool IsArrow(string name) => name is "Left" or "Up" or "Right";
+
+    /// <summary>Built-in junction direction of the left puck's ←, ↑ and → (config can override).</summary>
+    public static string? DefaultJunction(string name) => name switch { "Left" => "Left", "Up" => "Straight", "Right" => "Right", _ => null };
+
+    /// <summary>Built-in OpenBikeControl button of the left puck's ← and → in a ride: steering (config can override).</summary>
     public static string? DefaultObc(string name) => name switch { "Left" => "0x18", "Right" => "0x19", _ => null };
 }

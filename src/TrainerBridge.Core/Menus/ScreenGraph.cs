@@ -161,4 +161,30 @@ public static class ScreenGraph
 
     /// <summary>The first edge for pressing <paramref name="via"/> on <paramref name="from"/>, or null.</summary>
     public static ScreenEdge? Find(string from, string via) => Edges.FirstOrDefault(e => e.Matches(from, via));
+
+    /// <summary>
+    /// A workout starts from the screen now: the workout's own (Load), a calendar day with one (Load shown), or the
+    /// world and route choice after a calendar day's or a workout's Load (Ride then starts the workout; after Free Ride
+    /// on home it is a free ride). There the hints show the mode the workout starts in, and B held switches it.
+    /// </summary>
+    /// <param name="history">The screens seen lately, the one now last (<see cref="MenuNavigator.History"/>).</param>
+    public static bool WorkoutAhead(MenuState? now, IReadOnlyList<ScreenVisit> history)
+    {
+        switch (now?.Screen.Name)
+        {
+            case Workout: return true;
+            case CalendarDay: return now.Screen.Main is not null;
+            case Worlds or Routes:
+                // the screen before the world and route choice: loadings, unknown frames in between and MyWhoosh behind
+                // another window do not count
+                for (int i = history.Count - 1; i >= 0; i--)
+                {
+                    string s = history[i].Screen;
+                    if (s is Worlds or Routes or MenuNavigator.Unknown or MenuNavigator.Away || Loadings.Contains(s)) continue;
+                    return s is CalendarDay or Workout;
+                }
+                return false;
+            default: return false;
+        }
+    }
 }

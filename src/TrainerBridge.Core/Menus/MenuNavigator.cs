@@ -927,6 +927,8 @@ public sealed record ScreenState(MenuState? Menu, IReadOnlyList<JunctionTile> Ti
     public bool InMenu => MyWhooshInFront && Menu?.Screen.IsMenu == true;
     public bool InRide => MyWhooshInFront && Menu?.Screen == MenuScreens.Ride;
     public bool Fresh => DateTime.UtcNow - Utc < MenuTiming.StateFresh;
+    /// <summary>A workout starts from this menu screen (<see cref="ScreenGraph.WorkoutAhead"/>): the hints show its start mode.</summary>
+    public bool WorkoutAhead { get; init; }
 }
 
 /// <summary>
@@ -977,7 +979,12 @@ public sealed class ScreenWatcher
     public ScreenState State { get; private set; } = ScreenState.Empty;
     public event Action<ScreenState>? Changed;
 
-    void Publish(ScreenState s) { State = s; Changed?.Invoke(s); }
+    void Publish(ScreenState s)
+    {
+        s = s with { WorkoutAhead = s.InMenu && ScreenGraph.WorkoutAhead(s.Menu, _menus.History) };
+        State = s;
+        Changed?.Invoke(s);
+    }
 
     /// <summary>One look at the screen (also used right before acting on a button).</summary>
     public ScreenState Look()
