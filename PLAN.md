@@ -731,7 +731,7 @@ that ERG drop), a coast 5–10 s or more with the speed falling steadily.
 
 ### The review of 2026-12-04, and 0.5.0
 
-A review of the whole repository (subagents per area) found bugs and duplication; fixed in PRs #18–#22:
+A review of the whole repository (subagents per area) found bugs and duplication; fixed in PRs #18–#23:
 - #18: an update ready before a ride no longer installs during it (`InstallResult`: checked again right before the
   swap); the Click's protobuf reader can no longer loop on a garbled frame; a power meter's cadence ignores samples
   more than 5 s apart; gears are kept by ratio across tables (`GearBox.Chosen`); `ZwiftFirst` always ends its step;
@@ -744,3 +744,8 @@ A review of the whole repository (subagents per area) found bugs and duplication
   `BridgeEngine` keeps the devices, the Clicks' routing, the menus and the riders. On top: ERG silence goes to the
   after-workout mode, a reconnect within a workout keeps the intensity (`ResumesWorkout`: ERG targets on the last
   connection and gone less than 30 s), closing stops the Clicks and the tick before releasing the trainer.
+- #23 (menus): every press goes through `MenuNavigator.Pressed()`, and the next click waits until the screen has left
+  (400 ms for one that may stay, 2 s at most; on the device list "Pair 2" then "+" clicked Pair 1); holds run only on
+  the screen they were offered on; a screen keeps its frame after a toast or a back-like exit; the garage's question
+  leads back to the garage (graph); screens and buttons have names (`ScreenName`, `MenuTarget`), the timings live in
+  `MenuTiming` with an injectable clock (the menu tests take 2 s, not 49).
