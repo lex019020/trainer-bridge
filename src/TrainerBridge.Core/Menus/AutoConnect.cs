@@ -55,19 +55,20 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     // a device screen showed for this request: a screen out of the device flow after it means the rider left
     volatile bool _sawDevices;
     /// <summary>The screens a setup visits (the lists, the questions); any other known screen after a device screen ends the request.</summary>
-    static readonly HashSet<string> DeviceFlow = ["devices", "devices (ride)", "available devices", "no device found", "yes / no"];
+    static readonly HashSet<string> DeviceFlow =
+        [ScreenName.Devices, ScreenName.DevicesInRide, ScreenName.AvailableDevices, ScreenName.NoDeviceFound, ScreenName.Question];
     // after a pairing MyWhoosh reconnects and the tiles show passing states for a few seconds: nothing is tapped then
     DateTime _quietUntil = DateTime.MinValue, _lastAction = DateTime.MinValue;
     static readonly TimeSpan AfterPairing = TimeSpan.FromSeconds(8), AfterObc = TimeSpan.FromSeconds(3),
         AfterNothing = TimeSpan.FromSeconds(1.5), ListWait = TimeSpan.FromSeconds(7);
 
     /// <summary>Names of the same tile in the two layouts: trying one tries both.</summary>
-    static readonly string[][] SameTile = [["trainer", "power source"]];
+    static readonly string[][] SameTile = [[TileName.Trainer, TileName.PowerSource]];
 
     /// <summary>Tiles whose device is the bridge itself (on the network): only a "LAN" device is paired there.</summary>
-    static readonly HashSet<string> BridgeTiles = new(StringComparer.OrdinalIgnoreCase) { "trainer", "power source" };
+    static readonly HashSet<string> BridgeTiles = new(StringComparer.OrdinalIgnoreCase) { TileName.Trainer, TileName.PowerSource };
     /// <summary>Tiles for a separate sensor (the bike's power meter): never the bridge.</summary>
-    static readonly HashSet<string> SensorOnlyTiles = new(StringComparer.OrdinalIgnoreCase) { "secondary power" };
+    static readonly HashSet<string> SensorOnlyTiles = new(StringComparer.OrdinalIgnoreCase) { TileName.SecondaryPower };
 
     /// <summary>
     /// Holding A on the device screen or in the pause menu: try everything (again) now, without waiting. Asked again
@@ -124,7 +125,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         if (_requested && _fromPause && !_opened && st.InMenu && st.Menu?.Screen == MenuScreens.Paused)
         {
             _opened = true;
-            menus.ClickAt(MenuScreens.Paused.HoldA!.Area, "devices");
+            menus.ClickAt(MenuScreens.PausedDevices);
             _offDevicesSince = Now;
             return;
         }
@@ -217,9 +218,9 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 bool fromPause = _fromPause;
                 EndRequest("done");
                 if (fromPause && MenuScreens.IsDevicesInRide(st.Menu!.Screen))
-                    menus.ClickAt(st.Menu!.Screen.Main!.Area, "Next"); // back to the pause menu
+                    menus.ClickAt(st.Menu!.Screen.Main!); // Next: back to the pause menu
                 else if (st.Menu!.Screen == MenuScreens.Devices && TrainerConnected())
-                    menus.ClickAt(MenuScreens.Devices.Main!.Area, "Next");      // Ride: on to the home screen
+                    menus.ClickAt(MenuScreens.Devices.Main!);      // Next (Ride): on to the home screen
             }
         }
     }
@@ -235,7 +236,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         var now = Now;
         bool forgotten = dropBridge is not null && bridgeInUse?.Invoke() == true && now >= _quietUntil
             && (bridgeChanged is null || now - bridgeChanged() >= ForgottenAfter)
-            && Tiles().Any(t => t.Name == "power source" && t.State is TileState.Unconnected or TileState.Optional);
+            && Tiles().Any(t => t.Name == TileName.PowerSource && t.State is TileState.Unconnected or TileState.Optional);
         if (!forgotten) { _noSourceSince = DateTime.MaxValue; return false; }
         if (_noSourceSince == DateTime.MaxValue) { _noSourceSince = now; return true; }
         if (now - _noSourceSince < NoSourceFor) return true;
@@ -243,7 +244,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         int closed = dropBridge!();
         Log.Info($"auto connect: no power source on the screen while MyWhoosh is connected to the bridge (it forgot it): " +
                  $"closed {closed} connection(s), so that MyWhoosh lists the bridge again");
-        lock (_gate) { _tried.Remove("power source"); _tried.Remove("trainer"); }
+        lock (_gate) { _tried.Remove(TileName.PowerSource); _tried.Remove(TileName.Trainer); }
         _lastAction = now;
         _quietUntil = now + AfterNothing;
         return true;
@@ -258,14 +259,14 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             && (allowBridge || !BridgeTiles.Contains(t.Name)) && t.State is TileState.Unconnected or TileState.Optional);
 
     /// <summary>The trainer tile is green (the six-tile layout: a power source is connected).</summary>
-    bool TrainerConnected() => Tiles().Any(t => t.Name == "trainer" && t.State == TileState.Connected);
+    bool TrainerConnected() => Tiles().Any(t => t.Name == TileName.Trainer && t.State == TileState.Connected);
 
     string TurnOnObc(MenuScreen screen, CancellationToken ct)
     {
         using var busy = menus.Busy("auto setup");   // a press now would answer the question before the bridge
-        if (!menus.ClickAt(MenuScreens.ObcIcon(screen), "OpenBikeControl icon")) return "not clicked";
+        if (!menus.ClickAt(MenuScreens.ObcIcon(screen))) return "not clicked";
         if (WaitFor(MenuScreens.Discard, QuestionWait, ct) is null) return "no question appeared";
-        menus.ClickAt(MenuScreens.DiscardYes.Area, MenuScreens.DiscardYes.Name);
+        menus.ClickAt(MenuScreens.DiscardYes);
         return "Yes";
     }
 
@@ -278,7 +279,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     string PairTile(DeviceTile tile, CancellationToken ct)
     {
         using var busy = menus.Busy("auto setup");
-        if (!menus.ClickAt(tile.Area, tile.Name)) return "not clicked";
+        if (!menus.ClickAt(tile.ToTarget())) return "not clicked";
         // MyWhoosh searches: wait for devices to show up in the list, then a little more for the rest
         // the bridge (network) shows at once, an awake Bluetooth sensor within a few seconds
         var until = Now + ListWait;
@@ -287,7 +288,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
         {
             _clock.Sleep(ListPoll, ct);
             var s = menus.Recognize();
-            if (s?.Screen == MenuScreens.NoDeviceFound) { menus.ClickAt(MenuScreens.NoDeviceFound.Back!.Area, "Skip"); return "nothing found"; }
+            if (s?.Screen == MenuScreens.NoDeviceFound) { menus.ClickAt(MenuScreens.NoDeviceFound.Back!); return "nothing found"; }
             if (s?.Screen != MenuScreens.AvailableDevices) continue;
             var pairs = s.Targets.Where(t => t.Name.StartsWith("Pair")).ToList();
             if (pairs.Count == 0) continue;
@@ -299,19 +300,19 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 : pairs;
             if (fit.Count == 1)
             {
-                menus.ClickAt(fit[0].Area, fit[0].Name);
+                menus.ClickAt(fit[0]);
                 return $"paired {fit[0].Name} of {pairs.Count}";
             }
             if (fit.Count > 1)
             {
-                menus.ClickAt(MenuScreens.AvailableDevices.Back!.Area, "back");
+                menus.ClickAt(MenuScreens.AvailableDevices.Back!);
                 return $"{fit.Count} devices fit: none paired (the rider pairs one by hand)";
             }
-            menus.ClickAt(MenuScreens.AvailableDevices.Back!.Area, "back");
+            menus.ClickAt(MenuScreens.AvailableDevices.Back!);
             return $"none of the {pairs.Count} found fits";
         }
         var last = menus.Recognize()?.Screen;
-        if (last == MenuScreens.AvailableDevices || last == MenuScreens.NoDeviceFound) menus.ClickAt(last.Back!.Area, last.Back.Name);
+        if (last == MenuScreens.AvailableDevices || last == MenuScreens.NoDeviceFound) menus.ClickAt(last.Back!);
         return "nothing found";
     }
 

@@ -43,7 +43,7 @@ public sealed class RideFinisher(MenuNavigator menus, ScreenWatcher watcher, Tim
         var st = watcher.Look();
         if (!st.MyWhooshInFront || st.Menu?.Screen is not { } screen) return;   // unknown: loading, a popup
         if (screen == MenuScreens.Home) { _requested = false; Log.Info("save and exit: done, home screen"); return; }
-        var wait = screen == MenuScreens.Summary || screen == MenuScreens.SummarySecondary || screen == MenuScreens.UnsavedRide ? _retry * 4 : _retry;
+        var wait = Uploads.Contains(screen.Name) ? _retry * 4 : _retry;
         if (_pressedOn == screen.Name && DateTime.UtcNow - _pressed < wait) return;  // its press is on the way
         string? what = Press(screen);
         if (what is null) return;
@@ -52,14 +52,28 @@ public sealed class RideFinisher(MenuNavigator menus, ScreenWatcher watcher, Tim
         Log.Info($"save and exit: {screen.Name}: {what}");
     }
 
+    /// <summary>What is pressed on each screen on the way home (the riding view: its Menu button); any other is waited out.</summary>
+    static readonly Dictionary<string, Func<MenuScreen, MenuTarget?>> Presses = new()
+    {
+        [ScreenName.Paused] = _ => MenuScreens.PausedEndRide,
+        [ScreenName.WorkoutSummary] = s => s.Main,          // close
+        [ScreenName.RideSummary] = s => s.Main,             // Upload
+        [ScreenName.RideSummarySecondary] = s => s.Main,
+        [ScreenName.UnsavedRide] = s => s.Main,
+        [ScreenName.RideReward] = s => s.Main,              // close
+        [ScreenName.LevelUp] = s => s.Main,                 // Claim
+        [ScreenName.Milestone] = s => s.Main,               // Claim Rewards
+        [ScreenName.StreakIntro] = s => s.Main,             // close
+        [ScreenName.MyStreak] = s => s.Back,
+    };
+
+    /// <summary>The screens whose press uploads the ride: it takes longer before the press counts as lost.</summary>
+    static readonly HashSet<string> Uploads = [ScreenName.RideSummary, ScreenName.RideSummarySecondary, ScreenName.UnsavedRide];
+
     string? Press(MenuScreen s)
     {
         if (s == MenuScreens.Ride) return menus.OpenRideMenu() ? "Menu" : null;
-        var target = s == MenuScreens.Paused ? MenuScreens.PausedEndRide
-            : s == MenuScreens.WorkoutSummary || s == MenuScreens.Summary || s == MenuScreens.SummarySecondary || s == MenuScreens.UnsavedRide
-              || s == MenuScreens.RideReward || s == MenuScreens.LevelUp || s == MenuScreens.Milestone || s == MenuScreens.StreakIntro ? s.Main
-            : s == MenuScreens.MyStreak ? s.Back
-            : null;
+        var target = Presses.TryGetValue(s.Name, out var press) ? press(s) : null;
         return target is not null && menus.PressItem(target) ? target.Name : null;
     }
 }

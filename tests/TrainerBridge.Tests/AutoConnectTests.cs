@@ -79,7 +79,7 @@ public class AutoConnectTests
     [Fact]
     public void TheOpenBikeControlQuestionIsAnsweredYes()
     {
-        var icon = MenuScreens.ObcIcon(MenuScreens.Devices);
+        var icon = MenuScreens.ObcIcon(MenuScreens.Devices).Area;
         var rig = new Rig(DevicesScreen(), (rig, p) =>
         {
             if (At(icon, p)) rig.Clock.After(TimeSpan.FromMilliseconds(500), () => rig.Screen.Show(MenuScreens.Discard));

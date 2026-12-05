@@ -289,7 +289,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         }
         int at = targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1);
         // choosing a profile: holding Y opens the framed one (the hints show it there too; see HandleTargets)
-        if (s.Name == MenuScreens.SelectProfile.Name && targets.Count > 0 && targets[at].Name.StartsWith("profile "))
+        if (s.Name == ScreenName.SelectProfile && targets.Count > 0 && targets[at].Name.StartsWith("profile "))
             s = s with { Main = targets[at] };
         return new MenuState(s, targets, at, pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels };
     }
@@ -484,7 +484,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// <summary>Saves a screenshot with a tag (set by the engine): a press led somewhere unexpected or unknown.</summary>
     public Action<string>? Snapshot { get; set; }
 
-    /// <summary>The screens seen lately, oldest first ("unknown" for one the bridge does not know).</summary>
+    /// <summary>The screens seen lately, oldest first (<see cref="Unknown"/> for one the bridge does not know).</summary>
     public IReadOnlyList<ScreenVisit> History { get { lock (_gate) return [.. _history]; } }
 
     /// <summary>What the last press should lead to, or null.</summary>
@@ -492,6 +492,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
 
     /// <summary>The history's mark for "MyWhoosh closed or behind another window".</summary>
     public const string Away = "(MyWhoosh not in front)";
+
+    /// <summary>The history's mark for a screen the bridge does not know.</summary>
+    public const string Unknown = "unknown";
 
     /// <summary>
     /// MyWhoosh is not in front (closed, or another window): what was seen before does not lead to what comes next
@@ -522,7 +525,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     bool Track(string? name)
     {
         var now = Now;
-        string shown = name ?? "unknown";
+        string shown = name ?? Unknown;
         string? prev = _history.Count > 0 ? _history[^1].Screen : null;
         if (shown != prev)
         {
@@ -544,7 +547,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 _expect = null;
             }
             else if (name == e.From && !_retried && !e.Edge.Slow && !e.Edge.To.Contains(e.From) && now - e.Utc > MenuTiming.LostPress
-                     && _lastPress is { } lp && lp.Screen == e.From && !NoRetry.Contains(e.From) && MyWhooshInFront)
+                     && _lastPress is { } lp && lp.Screen == e.From && MenuScreens.Named(e.From) is not { NoRetry: true } && MyWhooshInFront)
             {
                 // MyWhoosh drops a click now and then (right after a screen change, or the first one after a pause)
                 _retried = true;
@@ -562,7 +565,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         }
         // a screen the bridge does not know right after a menu (a new popup or layout): one screenshot for it
         else if (name is null && !_unknownShot && now - _unknownSince > MenuTiming.UnknownShotAfter && _history.Count >= 2
-                 && MenuScreens.All.FirstOrDefault(m => m.Name == _history[^2].Screen) is { IsMenu: true } before)
+                 && MenuScreens.Named(_history[^2].Screen) is { IsMenu: true } before)
         {
             _unknownShot = true;
             Unexpected($"a screen the bridge does not know after {before.Name}", "unknown");
@@ -580,8 +583,8 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// toast over it, a fade). Asked before the new screen joins the history.
     /// </summary>
     bool CameBack(string name, string? prev, string? via, DateTime now) =>
-        via is not null && (BackLike.Contains(via) || MenuScreens.All.FirstOrDefault(m => m.Name == prev)?.Back?.Name == via)
-        || prev == "unknown" && _history.Count >= 2 && _history[^2].Screen == name && now - _history[^1].Utc < MenuTiming.UnknownBlip;
+        via is not null && (BackLike.Contains(via) || MenuScreens.Named(prev)?.Back?.Name == via)
+        || prev == Unknown && _history.Count >= 2 && _history[^2].Screen == name && now - _history[^1].Utc < MenuTiming.UnknownBlip;
 
     void Unexpected(string what, string tag)
     {
@@ -705,7 +708,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 _pending = null;
                 // choosing a profile: the framed one (Y held opened the first profile while the frame was on the second,
                 // and MyWhoosh was closed and started again twice, 2026-12-01)
-                if (s.Screen.Name == MenuScreens.SelectProfile.Name && s.Current is { } framed && framed.Name.StartsWith("profile "))
+                if (s.Screen.Name == ScreenName.SelectProfile && s.Current is { } framed && framed.Name.StartsWith("profile "))
                     return Click(s, framed);
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
         }
@@ -823,9 +826,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// <summary>The last click into MyWhoosh (screen pixels), to press it again when it seems lost.</summary>
     (string Screen, int X, int Y)? _lastPress;
     bool _retried;
-    /// <summary>Screens where a second press could undo or confirm something: never pressed again by itself.</summary>
-    static readonly HashSet<string> NoRetry = ["devices", "devices (ride)", "available devices", "no device found", "yes / no",
-        "settings", "settings: equipment", "select profile", "login"];
 
     string Click(MenuState s, MenuTarget t)
     {
@@ -851,18 +851,18 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// <summary>The screen the bridge last saw (where a press of its own is pressed), or null.</summary>
     string? Here => _history.Count > 0 ? _history[^1].Screen : null;
 
-    /// <summary>Clicks the centre of an area (reference pixels) if MyWhoosh is in front (after the last press has shown).</summary>
-    public bool ClickAt(Area area, string what)
+    /// <summary>Clicks the middle of <paramref name="t"/> if MyWhoosh is in front (after the last press has shown).</summary>
+    public bool ClickAt(MenuTarget t)
     {
         AwaitSettled();
         lock (_gate)
         {
             if (!MyWhooshInFront) return false;
             var r = new ProbeReader(screen);
-            var a = area.Scale(r.ScaleX, r.ScaleY);
+            var a = t.Area.Scale(r.ScaleX, r.ScaleY);
             pointer.Click(a.Cx, a.Cy);
-            Log.Info($"menu: clicked {what} at {a.Cx},{a.Cy}");
-            Pressed(Here, what, (a.Cx, a.Cy));
+            Log.Info($"menu: clicked {t.Name} at {a.Cx},{a.Cy}");
+            Pressed(Here, t.Name, (a.Cx, a.Cy));
         }
         RaiseClicked();
         return true;
@@ -874,7 +874,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     /// </summary>
     public bool PressItem(MenuTarget t)
     {
-        if (t.Obc is not { } obc) return ClickAt(t.Area, t.Name);
+        if (t.Obc is not { } obc) return ClickAt(t);
         AwaitSettled();
         lock (_gate)
         {

@@ -46,7 +46,7 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         var s = nav.Recognize()!;
         Assert.Equal("devices (ride)", s.Screen.Name);
         Assert.True(MenuScreens.IsDevices(s.Screen) && MenuScreens.IsDevicesInRide(s.Screen));
-        Assert.Equal(new Area(1656, 55, 50, 50), MenuScreens.ObcIcon(s.Screen));   // OpenBikeControl at 1681
+        Assert.Equal(new Area(1656, 55, 50, 50), MenuScreens.ObcIcon(s.Screen).Area);   // OpenBikeControl at 1681
         Assert.Equal("Next", s.Screen.Back!.Name);
         // neither of the other two device headers matches it
         var cleanUp = new ProbeReader(new FakeScreen(MenuScreens.DevicesInRideCleanUp));
@@ -277,7 +277,7 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         var pair1 = list.OnScreen(list.Targets[0]);
         var pair2 = list.Targets[1];
         var asked = clock.UtcNow;
-        using (nav.Busy("auto setup")) Assert.True(nav.ClickAt(pair2.Area, pair2.Name));
+        using (nav.Busy("auto setup")) Assert.True(nav.ClickAt(pair2));
         nav.Handle(MenuKey.Activate);
         Assert.Equal(2, pointer.Clicks.Count);
         Assert.NotEqual((pair1.Cx, pair1.Cy), pointer.Clicks[1]);
