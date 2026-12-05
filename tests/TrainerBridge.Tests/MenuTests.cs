@@ -197,6 +197,52 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A toast or a fade hides the screen a moment (it is unknown for a frame or two): the screen is not entered anew
+    /// when it shows again, the frame stays. Unknown for longer, it was left: the frame starts on the first item.
+    /// </summary>
+    [Fact]
+    public void AShortUnknownScreenKeepsTheFrame()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen(MenuScreens.Home);
+        var (nav, _, _) = Make(screen, clock: clock);
+        nav.Observe();
+        nav.Handle(MenuKey.Next);
+        nav.Handle(MenuKey.Next);
+        Assert.Equal("calendar", nav.Last!.Current!.Name);
+        screen.Show(null);
+        nav.Observe();
+        clock.Advance(TimeSpan.FromMilliseconds(300));
+        screen.Show(MenuScreens.Home);
+        Assert.Equal("calendar", nav.Observe()!.Current!.Name);
+        screen.Show(null);
+        nav.Observe();
+        clock.Advance(MenuTiming.UnknownBlip);
+        screen.Show(MenuScreens.Home);
+        Assert.Equal("Free Ride", nav.Observe()!.Current!.Name);
+        Assert.Equal(["home", "unknown", "home", "unknown", "home"], nav.History.Select(v => v.Screen));
+    }
+
+    /// <summary>Settings' Cancel (like a dialog's No or Okay) goes back where they were opened: the frame is still there.</summary>
+    [Fact]
+    public void ABackLikeExitKeepsTheFrameWhereItWas()
+    {
+        var screen = new FakeScreen(MenuScreens.Home);
+        var (nav, _, _) = Make(screen);
+        nav.Observe();
+        for (int i = 0; i < 20 && nav.Last!.Current!.Name != "settings"; i++) nav.Handle(MenuKey.Next);
+        Assert.Contains("clicked settings", nav.Handle(MenuKey.Activate));
+        screen.Show(MenuScreens.Settings);
+        nav.Observe();
+        for (int i = 0; i < 20 && nav.Last!.Current!.Name != "Cancel"; i++) nav.Handle(MenuKey.Next);
+        Assert.Contains("clicked Cancel", nav.Handle(MenuKey.Activate));
+        screen.Show(MenuScreens.Home);
+        Assert.Equal("settings", nav.Observe()!.Current!.Name);
+        Assert.Equal(["home", "settings", "home"], nav.History.Select(v => v.Screen));
+        Assert.Equal("Cancel", nav.History[^1].Via);
+    }
+
+    /// <summary>
     /// 2026-12-01 kind of wrong pairing: the auto setup pairs the second device of the list; the rider's "+" right
     /// after it (the frame still on the first device, MyWhoosh still showing the list) waits until MyWhoosh has gone
     /// back to the device screen and presses there, not the first device's Pair.

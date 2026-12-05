@@ -527,14 +527,14 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         if (shown != prev)
         {
             string? via = _expect is { } x && x.From == prev ? x.Via : null;
+            // entered anew: the frame starts on the first item, not where it was the last time (two lists share a
+            // screen name, a tab is another screen); come back to, it stays (asked before the history moves on)
+            if (name is not null && !CameBack(name, prev, via, now)) { _index.Remove(name); _selected.Remove(name); }
             _history.Add(new ScreenVisit(shown, now, via));
             if (_history.Count > MenuTiming.HistoryLength) _history.RemoveAt(0);
             Log.Info($"screen: {prev ?? "-"} -> {shown}{(via is null ? "" : $" (after {via})")}");
             _unknownSince = name is null ? now : DateTime.MaxValue;
             _unknownShot = false;
-            // entered anew (not come back to with back / close): the frame starts on the first item, not where it was
-            // the last time (two lists share a screen name, a tab is another screen)
-            if (name is not null && via is not ("back" or "close")) { _index.Remove(name); _selected.Remove(name); }
         }
         if (_expect is { } e)
         {
@@ -569,6 +569,19 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         }
         return false;
     }
+
+    /// <summary>Exits that go back to the screen the one left was opened from (a dialog's, settings', the device screen's).</summary>
+    static readonly HashSet<string> BackLike = new(StringComparer.OrdinalIgnoreCase)
+        { "back", "close", "Cancel", "Save", "Done", "Skip", "No", "Okay", "Next" };
+
+    /// <summary>
+    /// <paramref name="name"/> shows again rather than anew: <paramref name="prev"/> was left with a back-like exit (or
+    /// its own back button), or <paramref name="name"/> showed a moment ago with only a short unknown screen since (a
+    /// toast over it, a fade). Asked before the new screen joins the history.
+    /// </summary>
+    bool CameBack(string name, string? prev, string? via, DateTime now) =>
+        via is not null && (BackLike.Contains(via) || MenuScreens.All.FirstOrDefault(m => m.Name == prev)?.Back?.Name == via)
+        || prev == "unknown" && _history.Count >= 2 && _history[^2].Screen == name && now - _history[^1].Utc < MenuTiming.UnknownBlip;
 
     void Unexpected(string what, string tag)
     {

@@ -59,10 +59,16 @@ public static class MenuTiming
     public const int HistoryLength = 30;
 
     /// <summary>
-    /// A screen the bridge does not know right after a menu is photographed once it has shown for
-    /// <see cref="UnknownShotAfter"/> (not a fade between two screens); one photo per <see cref="ShotGap"/> at most.
+    /// A screen the bridge does not know that shows shorter than this is a fade between two screens or a toast over
+    /// one: the screen before it, showing again, was not left (its frame stays).
     /// </summary>
-    public static readonly TimeSpan UnknownShotAfter = TimeSpan.FromSeconds(3), ShotGap = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan UnknownBlip = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// A screen the bridge does not know right after a menu is photographed once it has shown for
+    /// <see cref="UnknownShotAfter"/> (longer than a <see cref="UnknownBlip"/>); one photo per <see cref="ShotGap"/> at most.
+    /// </summary>
+    public static readonly TimeSpan UnknownShotAfter = UnknownBlip, ShotGap = TimeSpan.FromSeconds(30);
 
     /// <summary>Between the repeated OpenBikeControl presses of one press (a scroll item presses an arrow three times).</summary>
     public static readonly TimeSpan ObcTapGap = TimeSpan.FromMilliseconds(150);
