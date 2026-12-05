@@ -319,18 +319,19 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             result = s.Screen.Obc is { } obc ? HandleObc(s, obc, key) : HandleTargets(s, key);
             if (_via is { } via) Expect(s.Screen.Name, via);
             clicked = _clicks > 0;
-            if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
-            {
-                Last = s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending };
-                _lastUtc = Now;
-            }
-            else if (!clicked) Recognize();
-            else
+            // (a click first: an arrow may have pressed something too, a scroll strip or A confirming a question)
+            if (clicked)
             {
                 // the screen is changing: the next press must look again
                 Last = Last is null ? null : Last with { Pending = _pending };
                 _lastUtc = DateTime.MinValue;
             }
+            else if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
+            {
+                Last = s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending };
+                _lastUtc = Now;
+            }
+            else Recognize();
         }
         Changed?.Invoke(Last);
         if (clicked) Clicked?.Invoke();

@@ -476,6 +476,22 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    /// <summary>An arrow that scrolled the list pressed into MyWhoosh: the next press looks at the screen again.</summary>
+    [Fact]
+    public void AnArrowThatScrolledLooksAgainBeforeTheNextPress()
+    {
+        var screen = new FakeScreen(MenuScreens.WorkoutList);
+        foreach (int x in new[] { 69, 605, 1137 }) screen.Fill(x, 305, 500, 310, 0xFFFFFF);
+        var (nav, _, obc) = Make(screen);
+        nav.Handle(MenuKey.Right);
+        nav.Handle(MenuKey.Right);
+        Assert.Contains("frame stays on card 3", nav.Handle(MenuKey.Right));  // the last card: A scrolls
+        Assert.Equal(3, obc.Count);
+        screen.Fill(1660, 305, 230, 310, 0xFFFFFF);                          // a fourth card came into view
+        Assert.Equal("-> card 4", nav.Handle(MenuKey.Right));                // not the old look: no second scroll
+        Assert.Equal(3, obc.Count);
+    }
+
     [Fact]
     public void WithoutOpenBikeControlTheWorldsAndRoutesAreClicked()
     {
