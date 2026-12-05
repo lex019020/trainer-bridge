@@ -119,7 +119,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
    them a RESET: both work without a break. Used alone, the right Click keeps its RESET. The Click reports
    its battery charge in steps of 12.5 %; at 25 % and below the window shows a warning.
 5. In a workout (ERG), "+" and "B" change the intensity by ±5 % (from 50 to 150 %); the window shows
-   "105 %  target … W". A new workout starts at 100 %. The gear and the intensity survive a restart of the bridge.
+   "105 %  target … W". A new workout starts at 100 %; MyWhoosh reconnecting within the workout (a Wi-Fi drop of
+   less than 30 seconds) keeps it. The gear and the intensity survive a restart of the bridge.
    **The gear window** shows what the buttons do: the big number is what "+" and B change now (the gear "12 / 24"; in
    a workout with ERG its intensity "100 %"; in the own ERG its power "185 W"), with the "+" and B badges beside it.
    **Ride modes: SIM, FLAT, ERG — hold B for 3 seconds in a ride for the next one.** The window shows the switch
