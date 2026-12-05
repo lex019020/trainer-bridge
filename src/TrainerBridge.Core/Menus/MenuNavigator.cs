@@ -800,6 +800,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         return $"OpenBikeControl 0x{press.Id:X2} x{press.Times}{(ObcOn ? "" : " (MyWhoosh is not connected to OpenBikeControl: it does not hear it)")}";
     }
 
+    /// <summary>The filled part of a slider's track, up to the handle.</summary>
+    const int SliderTrackDark = 100;
+
     /// <summary>Finds the slider's handle (the dark run on its track ends at the handle's right edge) and drags it by the step.</summary>
     string MoveSlider(MenuState s, MenuTarget t, SliderMove slider)
     {
@@ -808,7 +811,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         var row = r.Row(slider.Y, x0, x1);
         int right = -1;
         for (int i = 0; i < row.Length; i++)
-            if (Math.Max((row[i] >> 16) & 0xFF, Math.Max((row[i] >> 8) & 0xFF, row[i] & 0xFF)) < 100) right = x0 + i;
+            if (Rgb.IsDark(row[i], SliderTrackDark)) right = x0 + i;
         if (right < 0) return $"{t.Name}: slider handle not found";
         double perPercent = (MenuScreens.SliderRight - MenuScreens.SliderLeft) / 100.0;
         int from = right - MenuScreens.SliderHandleHalf;

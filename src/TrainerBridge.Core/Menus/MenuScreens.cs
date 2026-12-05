@@ -635,6 +635,50 @@ public static class MenuScreens
         Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, DevicesInRideCleanUp, Home, Ride,
     ];
 
+    // How light or dark each UI element the finders look for is (measured on the screenshots): Rgb.IsWhite is every
+    // channel at least the value, Rgb.IsDark every channel under it; the others say their comparison where used
+    /// <summary>A planned workout's card above its icon (the day cell around is ~245), and beside and under it.</summary>
+    const int CalendarCardPure = 250, CalendarCardWhite = 240;
+    /// <summary>A card's icon: every channel at most this (or today's blue).</summary>
+    const int CalendarIconMax = 110;
+    const int WorkoutCardWhite = 246, WorldNameWhite = 249, EventCardWhite = 245, GarageCardWhite = 245;
+    /// <summary>The "+" card's dark circle on the profile screen: every channel at most this.</summary>
+    const int AddProfileMax = 0x60;
+    /// <summary>The garage's open tab (dark), and an item option's button (lighter than the description in red or blue).</summary>
+    const int GarageTabDark = 110, GarageOptionLight = 246;
+    /// <summary>A found device's Pair pill (#3B4252), and the lines of the network port icon in its row.</summary>
+    const int PairPillDark = 100, PortIconDark = 110;
+    /// <summary>White icons and words inside a device tile: every channel above this.</summary>
+    const int TileWordsOver = 240;
+
+    /// <summary>The middle of a run (its first and last index averaged).</summary>
+    static int Mid(int start, int length) => (start + start + length - 1) / 2;
+
+    /// <summary>
+    /// The runs of indices 0 to <paramref name="n"/> - 1 that pass <paramref name="hit"/>, gaps of up to
+    /// <paramref name="gap"/> misses bridged, at least <paramref name="minLength"/> long: (start, length), in order.
+    /// </summary>
+    static List<(int Start, int Length)> Runs(int n, Func<int, bool> hit, int gap = 0, int minLength = 1)
+    {
+        var runs = new List<(int, int)>();
+        int start = -1, last = -1;
+        for (int i = 0; i <= n; i++)
+        {
+            if (i < n && hit(i))
+            {
+                if (start < 0) start = i;
+                last = i;
+                continue;
+            }
+            if (start >= 0 && (i == n || i - last > gap))
+            {
+                if (last - start + 1 >= minLength) runs.Add((start, last - start + 1));
+                start = -1;
+            }
+        }
+        return runs;
+    }
+
     /// <summary>Planned workouts in the month view: a card with a dark icon in a day cell, a blue one on today's (4 full weeks are visible).</summary>
     static IReadOnlyList<MenuTarget> CalendarCards(ProbeReader r)
     {
@@ -649,11 +693,11 @@ public static class MenuScreens
             {
                 if (!Icon(r.Rgb(x, y, 1))) continue;
                 // the card is pure white above it (the day cell around is ~245: a dark day number there is no card)
-                if (!White(r.Rgb(x, y - 14, 1), 250)) continue;
+                if (!Rgb.IsWhite(r.Rgb(x, y - 14, 1), CalendarCardPure)) continue;
                 // a ~26 px square on the card: white left of it, its solid left margin goes down, white under it (not
                 // the top edge of today's blue cell, nor the blue strip under today's card)
-                if (!White(r.Rgb(x - 8, y + 12, 1), 240) || !Icon(r.Rgb(x - 2, y + 20, 0))) continue;
-                if (y + 34 < Height && !White(r.Rgb(x, y + 32, 1), 240)) continue;
+                if (!Rgb.IsWhite(r.Rgb(x - 8, y + 12, 1), CalendarCardWhite) || !Icon(r.Rgb(x - 2, y + 20, 0))) continue;
+                if (y + 34 < Height && !Rgb.IsWhite(r.Rgb(x, y + 32, 1), CalendarCardWhite)) continue;
                 int top = y;
                 while (top > y - 3 && Icon(r.Rgb(x, top - 1, 0))) top--;          // the exact top edge
                 // the icon's top is 84 px into the cell, the card's 63; a card cut off by the bottom edge is pressed in
@@ -663,12 +707,8 @@ public static class MenuScreens
                 y += 150;   // the next card is at least a row further down
             }
         }
-        static bool White(int rgb, int min) => Math.Min((rgb >> 16) & 0xFF, Math.Min((rgb >> 8) & 0xFF, rgb & 0xFF)) >= min;
-        static bool Icon(int rgb)
-        {
-            int red = (rgb >> 16) & 0xFF, green = (rgb >> 8) & 0xFF, blue = rgb & 0xFF;
-            return Math.Max(red, Math.Max(green, blue)) <= 110 || (red <= 110 && green <= 130 && blue >= 170);   // dark, or today's blue
-        }
+        static bool Icon(int c) =>   // dark, or today's blue
+            Rgb.Max(c) <= CalendarIconMax || (Rgb.R(c) <= 110 && Rgb.G(c) <= 130 && Rgb.B(c) >= 170);
         // named by row (top to bottom) and day of the week
         var rows = cards.Select(k => k.Row).Distinct().OrderBy(y => y).ToList();
         var merged = new List<int>();
@@ -684,15 +724,8 @@ public static class MenuScreens
         foreach (int top in new[] { 305, 642 })
         {
             var row = r.Row(top + 6, 30, 1890);
-            int start = -1;
-            for (int i = 0; i <= row.Length; i++)
-            {
-                bool white = i < row.Length && Math.Min((row[i] >> 16) & 0xFF, Math.Min((row[i] >> 8) & 0xFF, row[i] & 0xFF)) >= 246;
-                if (white && start < 0) start = i;
-                if (white || start < 0) continue;
-                if (i - start >= 200) cards.Add(new MenuTarget($"card {cards.Count + 1}", new Area(30 + start, top, i - start, 310)));
-                start = -1;
-            }
+            foreach (var (start, length) in Runs(row.Length, i => Rgb.IsWhite(row[i], WorkoutCardWhite), minLength: 200))
+                cards.Add(new MenuTarget($"card {cards.Count + 1}", new Area(30 + start, top, length, 310)));
         }
         return cards;
     }
@@ -708,12 +741,13 @@ public static class MenuScreens
     /// </summary>
     static IReadOnlyList<MenuTarget> ProfileCards(ProbeReader r)
     {
-        static bool Blue(int c) => Math.Abs(((c >> 16) & 0xFF) - 0x3C) <= 40 && Math.Abs(((c >> 8) & 0xFF) - 0x5C) <= 40
-                                   && Math.Abs((c & 0xFF) - 0xD7) <= 40;
-        static bool Dark(int c) => Math.Max((c >> 16) & 0xFF, Math.Max((c >> 8) & 0xFF, c & 0xFF)) <= 0x60;
+        static bool Blue(int c) => Math.Abs(Rgb.R(c) - 0x3C) <= 40 && Math.Abs(Rgb.G(c) - 0x5C) <= 40 && Math.Abs(Rgb.B(c) - 0xD7) <= 40;
         var cards = new List<(int Cx, bool Add)>();
-        foreach (var (cx, w) in Runs(r.Row(612, 0, Width), Blue, gap: 70)) if (w >= 200) cards.Add((cx, false));
-        foreach (var (cx, w) in Runs(r.Row(490, 0, Width), Dark, gap: 12)) if (w is >= 50 and <= 100) cards.Add((cx, true));
+        var level = r.Row(612, 0, Width);
+        foreach (var (start, w) in Runs(level.Length, x => Blue(level[x]), gap: 70)) if (w >= 200) cards.Add((Mid(start, w), false));
+        var circle = r.Row(490, 0, Width);
+        foreach (var (start, w) in Runs(circle.Length, x => Rgb.Max(circle[x]) <= AddProfileMax, gap: 12))
+            if (w is >= 50 and <= 100) cards.Add((Mid(start, w), true));
         if (!cards.Any(c => !c.Add)) cards.Add((763, false));
         var list = new List<MenuTarget>();
         int n = 0;
@@ -723,27 +757,6 @@ public static class MenuScreens
         return list;
     }
 
-    /// <summary>Runs of pixels along a row that pass <paramref name="test"/>, gaps up to <paramref name="gap"/> bridged: (centre, width).</summary>
-    static IEnumerable<(int Cx, int W)> Runs(int[] row, Func<int, bool> test, int gap)
-    {
-        int start = -1, last = -1;
-        for (int x = 0; x <= row.Length; x++)
-        {
-            bool hit = x < row.Length && test(row[x]);
-            if (hit)
-            {
-                if (start < 0) start = x;
-                last = x;
-                continue;
-            }
-            if (start >= 0 && (x == row.Length || x - last > gap))
-            {
-                yield return ((start + last) / 2, last - start + 1);
-                start = -1;
-            }
-        }
-    }
-
     static IReadOnlyList<MenuTarget> WorldCards(ProbeReader r)
     {
         var white = new bool[Width];
@@ -751,18 +764,11 @@ public static class MenuScreens
         {
             var row = r.Row(y, 0, Width);
             for (int x = 0; x < Width; x++)
-                if (Math.Min((row[x] >> 16) & 0xFF, Math.Min((row[x] >> 8) & 0xFF, row[x] & 0xFF)) >= 249) white[x] = true;
+                if (Rgb.IsWhite(row[x], WorldNameWhite)) white[x] = true;
         }
         var list = new List<MenuTarget>();
-        int start = -1;
-        for (int x = 0; x <= Width; x++)
-        {
-            bool w = x < Width && white[x];
-            if (w && start < 0) start = x;
-            if (w || start < 0) continue;
-            if (x - start >= 200) list.Add(new MenuTarget($"world {list.Count + 1}", new Area(start, 200, x - start, 600)));
-            start = -1;
-        }
+        foreach (var (start, length) in Runs(Width, x => white[x], minLength: 200))
+            list.Add(new MenuTarget($"world {list.Count + 1}", new Area(start, 200, length, 600)));
         // wheel down moves the carousel on to the right (seen live)
         list.Add(new MenuTarget("scroll >", new Area(1860, 200, 56, 600), Wheel: -3, WheelAt: new Area(860, 420, 200, 60)));
         list.Add(new MenuTarget("< scroll", new Area(4, 200, 56, 600), Wheel: +3, WheelAt: new Area(860, 420, 200, 60)));
@@ -775,41 +781,22 @@ public static class MenuScreens
     /// </summary>
     static IReadOnlyList<MenuTarget> RouteCards(ProbeReader r)
     {
-        static bool Blue(int c)
-        {
-            int red = (c >> 16) & 0xFF, green = (c >> 8) & 0xFF, blue = c & 0xFF;
-            return red <= 72 && green is >= 60 and <= 100 && blue >= 165 && blue - red >= 110;
-        }
+        static bool Blue(int c) => Rgb.R(c) <= 72 && Rgb.G(c) is >= 60 and <= 100 && Rgb.B(c) >= 165 && Rgb.B(c) - Rgb.R(c) >= 110;
         int[][] cols = [.. new[] { 110, 250, 374, 500, 640 }.Select(x => Column(r, x, 215, Height))];
         var list = new List<MenuTarget>();
-        int start = -1;
-        for (int i = 0; i <= Height - 215; i++)
-        {
-            bool card = i < Height - 215 && !cols.All(c => Blue(c[i]));
-            if (card && start < 0) start = i;
-            if (card || start < 0) continue;
-            if (i - start >= 150) list.Add(new MenuTarget($"route {list.Count + 1}", new Area(79, 215 + start, 590, i - start)));
-            start = -1;
-        }
+        // a card: a row where not every column shows the list's blue
+        foreach (var (start, length) in Runs(Height - 215, i => !cols.All(c => Blue(c[i])), minLength: 150))
+            list.Add(new MenuTarget($"route {list.Count + 1}", new Area(79, 215 + start, 590, length)));
         list.Add(new MenuTarget("scroll down", new Area(79, 1062, 590, 14), Wheel: -4, WheelAt: new Area(274, 600, 200, 60)));
         list.Add(new MenuTarget("scroll up", new Area(79, 206, 590, 8), Wheel: +4, WheelAt: new Area(274, 600, 200, 60)));
         return list;
     }
 
-    /// <summary>Runs of "card" pixels down a column (min length), as (top, height).</summary>
-    static List<(int Top, int Height)> Runs(int[] column, int y0, Func<int, bool> isCard, int minLength)
+    /// <summary>Runs of "card" pixels down the column at <paramref name="x"/> from y0 to y1 (min length), as (top, height).</summary>
+    static List<(int Top, int Height)> RunsDown(ProbeReader r, int x, int y0, int y1, Func<int, bool> isCard, int minLength)
     {
-        var runs = new List<(int, int)>();
-        int start = -1;
-        for (int i = 0; i <= column.Length; i++)
-        {
-            bool card = i < column.Length && isCard(column[i]);
-            if (card && start < 0) start = i;
-            if (card || start < 0) continue;
-            if (i - start >= minLength) runs.Add((y0 + start, i - start));
-            start = -1;
-        }
-        return runs;
+        var column = Column(r, x, y0, y1);
+        return [.. Runs(column.Length, i => isCard(column[i]), minLength: minLength).Select(run => (y0 + run.Start, run.Length))];
     }
 
     static int[] Column(ProbeReader r, int x, int y0, int y1)
@@ -819,26 +806,21 @@ public static class MenuScreens
         return col;
     }
 
-    static bool White(int c) => Math.Min((c >> 16) & 0xFF, Math.Min((c >> 8) & 0xFF, c & 0xFF)) >= 245;
-
     /// <summary>Events in the list: white cards down the right edge of the list (x 1828).</summary>
     static IReadOnlyList<MenuTarget> EventRows(ProbeReader r)
     {
-        var rows = Runs(Column(r, 1828, 240, 1045), 240, White, 100);
+        var rows = RunsDown(r, 1828, 240, 1045, c => Rgb.IsWhite(c, EventCardWhite), 100);
         return rows.Select((row, i) => new MenuTarget($"event {i + 1}", new Area(624, row.Top, 1212, row.Height))).ToList();
     }
 
     /// <summary>Garage items: white (owned) or bluish grey (locked) cards in two columns, on a neutral grey background.</summary>
     static IReadOnlyList<MenuTarget> GarageCards(ProbeReader r)
     {
-        static bool Card(int c)
-        {
-            int red = (c >> 16) & 0xFF, b = c & 0xFF, min = Math.Min(red, Math.Min((c >> 8) & 0xFF, b));
-            return min >= 245 || (b - red > 10 && min > 195);
-        }
+        // white (owned), or bluish grey (locked)
+        static bool Card(int c) => Rgb.IsWhite(c, GarageCardWhite) || (Rgb.B(c) - Rgb.R(c) > 10 && Rgb.Min(c) > 195);
         var cards = new List<MenuTarget>();
         var cols = new[] { (X: 37, W: 258, Scan: 52), (X: 309, W: 256, Scan: 324) }; // scan inside the yellow frame of the chosen card
-        var perCol = cols.Select(c => Runs(Column(r, c.Scan, 232, 930), 232, Card, 110)).ToList(); // partly shown cards count too
+        var perCol = cols.Select(c => RunsDown(r, c.Scan, 232, 930, Card, 110)).ToList(); // partly shown cards count too
         int rowsCount = perCol.Max(p => p.Count);
         for (int row = 0; row < rowsCount; row++)
             for (int c = 0; c < cols.Length; c++)
@@ -853,9 +835,9 @@ public static class MenuScreens
     static IReadOnlyList<MenuTarget> GarageDynamic(ProbeReader r)
     {
         var list = new List<MenuTarget>(GarageCards(r));
-        static bool Dark(int c) => Math.Max((c >> 16) & 0xFF, Math.Max((c >> 8) & 0xFF, c & 0xFF)) < 110;
-        string[] parts = Dark(r.Rgb(855, 70)) ? ["Head", "Hair", "Facial Hair"]
-            : Dark(r.Rgb(1052, 70)) ? ["Jersey", "Head gear", "Shoes", "Socks", "Gloves", "Eyewear"]
+        // the open tab is dark: Avatar, Apparel, else Bike
+        string[] parts = Rgb.IsDark(r.Rgb(855, 70), GarageTabDark) ? ["Head", "Hair", "Facial Hair"]
+            : Rgb.IsDark(r.Rgb(1052, 70), GarageTabDark) ? ["Jersey", "Head gear", "Shoes", "Socks", "Gloves", "Eyewear"]
             : ["Frame", "Wheelset"];
         double w = (1530 - 33) / (double)parts.Length;
         for (int i = 0; i < parts.Length; i++)
@@ -863,12 +845,12 @@ public static class MenuScreens
         // options of the item (sock length): three buttons in the description when shown
         var options = new[] { (X: 618, Name: "long"), (X: 765, Name: "medium"), (X: 910, Name: "short") };
         foreach (var o in options)
-            if (Math.Min((r.Rgb(o.X + 68, 500, 2) >> 16) & 0xFF, r.Rgb(o.X + 68, 500, 2) & 0xFF) < 246)
+            if (r.Rgb(o.X + 68, 500, 2) is var c && Math.Min(Rgb.R(c), Rgb.B(c)) < GarageOptionLight)
                 list.Add(new MenuTarget(o.Name, new Area(o.X, 478, 137, 100)));
         // the button in the description: blue Unlock (buys the item: a second press is needed) or, for an item already
         // bought that is not on, yellow Equip (puts it on)
         int button = r.Rgb(650, 858);
-        int red = (button >> 16) & 0xFF, green = (button >> 8) & 0xFF, blue = button & 0xFF;
+        int red = Rgb.R(button), green = Rgb.G(button), blue = Rgb.B(button);
         // (for the arrows the button is the whole description: from the top cards A went to the Bike tab instead)
         var description = new Area(600, 165, 470, 760);
         var place = new Area(624, 820, 417, 76);   // one button, Unlock or Equip
@@ -890,19 +872,12 @@ public static class MenuScreens
         var found = new List<MenuTarget>();
         for (int y = 260; y < 940 && found.Count < 6; y += 6)
         {
-            int rgb = r.Rgb(1463, y, 1);
-            bool dark = Math.Max((rgb >> 16) & 0xFF, Math.Max((rgb >> 8) & 0xFF, rgb & 0xFF)) < 100; // pill #3B4252
-            if (!dark) continue;
+            if (!Rgb.IsDark(r.Rgb(1463, y, 1), PairPillDark)) continue;
             // the pill's top is about at y; the icon's edges run at y+13..y+20 and y+48..y+58, x 356..396
-            int Run(int iy)
+            int Run(int iy)   // the longest dark run along the row
             {
-                int best = 0, cur = 0;
-                foreach (int c in r.Row(iy, 345, 405))
-                {
-                    cur = Math.Max((c >> 16) & 0xFF, Math.Max((c >> 8) & 0xFF, c & 0xFF)) < 110 ? cur + 1 : 0;
-                    best = Math.Max(best, cur);
-                }
-                return best;
+                var row = r.Row(iy, 345, 405);
+                return Runs(row.Length, i => Rgb.IsDark(row[i], PortIconDark)).Select(run => run.Length).DefaultIfEmpty(0).Max();
             }
             bool top = Enumerable.Range(0, 6).Any(k => Run(y + 10 + 2 * k) >= 24);
             bool bottom = Enumerable.Range(0, 8).Any(k => Run(y + 44 + 2 * k) >= 24);
@@ -934,9 +909,10 @@ public static class MenuScreens
             var row = r.Row(Y0 + j * Step, X0, X1);
             for (int i = 0; i < nx; i++)
             {
-                int c = row[i * Step], cr = (c >> 16) & 0xFF, cg = (c >> 8) & 0xFF, cb = c & 0xFF;
-                bool white = cr > 240 && cg > 240 && cb > 240;
-                tile[i, j] = !white && Math.Abs(cr - 0xF3) + Math.Abs(cg - 0xF4) + Math.Abs(cb - 0xF6) > 30;
+                int c = row[i * Step];
+                bool white = Rgb.Min(c) > TileWordsOver;
+                // not the page's light grey #F3F4F6
+                tile[i, j] = !white && Math.Abs(Rgb.R(c) - 0xF3) + Math.Abs(Rgb.G(c) - 0xF4) + Math.Abs(Rgb.B(c) - 0xF6) > 30;
             }
         }
         var seen = new bool[nx, ny];
@@ -977,7 +953,7 @@ public static class MenuScreens
 
     static TileState StateOf(int c)
     {
-        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int r = Rgb.R(c), g = Rgb.G(c), b = Rgb.B(c);
         if (b > 170 && r < 100 && g < 130) return TileState.Unconnected;                 // #3A58D2
         if (r > 200 && g > 205 && b > 235 && b - r > 12) return TileState.Optional;      // #DDE3F9
         if (g > r + 40 && g > b + 20) return TileState.Connected;                        // #3E9A51
