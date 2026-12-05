@@ -39,6 +39,11 @@ public sealed class SetupForm : Form
     readonly FluentButton _recheck;
     readonly ToolTip _tips = new();
     bool _checking;
+    /// <summary>
+    /// MyWhoosh's app id (saved as MyWhooshLaunch), looked up off the UI thread when the window opens and again by
+    /// each "Check again"; the check shows it, Save writes it.
+    /// </summary>
+    Task<string?>? _myWhoosh;
 
     // 2: devices
     readonly DeviceScanner? _scanner;
@@ -209,6 +214,7 @@ public sealed class SetupForm : Form
         p1.Controls.Add(_checks);
         _recheck = new FluentButton("Check again") { Margin = Padding.Empty };
         _recheck.Click += async (_, _) => await RunChecks();
+        if (!preview) _myWhoosh = Task.Run(SystemChecks.FindMyWhoosh);
         p1.Controls.Add(_recheck);
 
         // 2: devices
@@ -541,11 +547,13 @@ public sealed class SetupForm : Form
             ["InstallUpdates"] = _installUpdates.Checked,
         };
         foreach (var (key, value) in _gears.Values()) values[key] = value;
-        try
+        // (looked up off the UI thread; not done yet, seconds after the window opened: the saved one stays)
+        if (_myWhoosh is { IsCompletedSuccessfully: true } found)
         {
-            if (SystemChecks.FindMyWhoosh() is { } aumid) values["MyWhooshLaunch"] = @"shell:AppsFolder\" + aumid;
+            if (found.Result is { } aumid) values["MyWhooshLaunch"] = @"shell:AppsFolder\" + aumid;
         }
-        catch (Exception ex) { Log.Warn($"setup: MyWhoosh not looked up: {ex.Message}"); }
+        else if (_myWhoosh is { IsFaulted: true } failed) Log.Warn($"setup: MyWhoosh not looked up: {failed.Exception?.InnerException?.Message}");
+        else if (_myWhoosh is not null) Log.Info("setup: MyWhoosh is still being looked up: MyWhooshLaunch stays as it was");
         RestartNeeded = values.Any(kv => !LiveKeys.Contains(kv.Key) && !ConfigFile.Same(_cfg, kv.Key, kv.Value));
         try
         {
@@ -578,18 +586,25 @@ public sealed class SetupForm : Form
     {
         if (_checked) return Task.CompletedTask;
         _checked = true;
-        return RunChecks();
+        return RunChecks(again: false);
     }
 
-    async Task RunChecks()
+    /// <param name="again">MyWhoosh looked up again (it may be installed now); the first check takes the window's lookup.</param>
+    async Task RunChecks(bool again = true)
     {
-        if (_checking) return;
+        if (_checking || IsDisposed) return;
         _checking = true;
         _recheck.Enabled = false;
         FillChecks(null);
-        try { FillChecks(await SystemChecks.RunAll()); }
-        catch (Exception ex) { FillChecks([new CheckResult("Checks", CheckState.Unknown, "Could not check.", Tech: ex.Message)]); }
-        finally { _checking = false; _recheck.Enabled = true; }
+        if (again || _myWhoosh is null) _myWhoosh = Task.Run(SystemChecks.FindMyWhoosh);
+        // (the window may have been closed while the checks ran: nothing more then)
+        try
+        {
+            var results = await SystemChecks.RunAll(_myWhoosh);
+            if (!IsDisposed) FillChecks(results);
+        }
+        catch (Exception ex) { if (!IsDisposed) FillChecks([new CheckResult("Checks", CheckState.Unknown, "Could not check.", Tech: ex.Message)]); }
+        finally { if (!IsDisposed) { _checking = false; _recheck.Enabled = true; } }
     }
 
     void FillChecks(IReadOnlyList<CheckResult>? results)
@@ -630,7 +645,7 @@ public sealed class SetupForm : Form
                     {
                         button.Enabled = false;
                         try { await action(); } catch (Exception ex) { Log.Warn($"setup: {label}: {ex.Message}"); }
-                        await RunChecks();
+                        if (!IsDisposed) await RunChecks();
                     };
                 }
                 var row = _checks.AddRow(r.Title, r.Detail, button, glyph);
