@@ -1,6 +1,24 @@
 namespace TrainerBridge.Core;
 
 /// <summary>
+/// The ride's time on the cinema badge: since the ride started in MyWhoosh (stops included); a restart of the bridge
+/// keeps it (state.json).
+/// </summary>
+public sealed class RideClock
+{
+    /// <summary>When the ride started; null: none seen yet.</summary>
+    public DateTime? StartUtc { get; private set; }
+
+    public void Start(DateTime utc) => StartUtc = utc;
+
+    public TimeSpan Elapsed(DateTime utcNow) => StartUtc is { } s && utcNow > s ? utcNow - s : TimeSpan.Zero;
+
+    /// <summary>"m:ss", or "h:mm:ss" from an hour on.</summary>
+    public static string Format(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+}
+
+/// <summary>
 /// Cinema mode: another app fills a screen in front of MyWhoosh (a film in VLC, a browser's full-screen video) while
 /// MyWhoosh runs. The gear window then gives way to a small badge in the top left corner of that screen, and MyWhoosh's
 /// sound goes off until the film leaves the front (<see cref="BridgeConfig.CinemaMode"/>,

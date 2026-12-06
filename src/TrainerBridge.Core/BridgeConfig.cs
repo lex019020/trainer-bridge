@@ -66,10 +66,16 @@ public sealed class BridgeConfig
     /// </summary>
     public PowerSource PowerSource { get; set; } = PowerSource.Trainer;
     /// <summary>
+    /// The power meter's power sent to MyWhoosh is its mean over this many seconds (0 = each reading as it comes, at
+    /// most 10): a single-sided crank's figure swings from one pedal stroke to the next.
+    /// </summary>
+    public double MeterSmoothingS { get; set; } = 3;
+    /// <summary>
     /// The cadence sent to MyWhoosh and used by the gears: empty = the trainer's (checked against its flywheel speed), or
     /// the address of a power meter (its crank turns, Cycling Power) or a cadence sensor (Cycling Speed and Cadence) on
-    /// the bike. MyWhoosh may stay connected to it: Windows shares the connection. While it is not connected, or has sent
-    /// no crank turns yet, the trainer's cadence is used.
+    /// the bike. A device that takes one connection (a power meter, usually) stops advertising while the bridge holds it:
+    /// MyWhoosh does not find it then (Settings sends a power meter's power through the bridge too, <see
+    /// cref="Setup.CadenceChoice"/>). While it is not connected, or has sent no crank turns yet, the trainer's cadence is used.
     /// </summary>
     public string CadenceAddress { get; set; } = "";
 
@@ -385,6 +391,7 @@ public sealed class BridgeConfig
         GearRepeatDelayMs = Math.Clamp(GearRepeatDelayMs, 150, 2000);
         GearRepeatMs = Math.Clamp(GearRepeatMs, 80, 1000);
         ShiftSmoothingS = Math.Clamp(ShiftSmoothingS, 0, 5);
+        MeterSmoothingS = double.IsFinite(MeterSmoothingS) ? Math.Clamp(MeterSmoothingS, 0, PowerAverage.MaxSeconds) : 3;
         MaxPowerW = Math.Clamp(MaxPowerW, 100, 1500);
         MinPowerW = Math.Clamp(MinPowerW, 0, MaxPowerW);
         OwnErgStepW = Math.Clamp(OwnErgStepW, 1, 50);

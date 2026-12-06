@@ -1022,7 +1022,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         if (_rider is not null) KeepGear(_rider);
         new BridgeState { Gear = _ride.Gear, GearRatio = _ride.Chosen, ErgIntensity = _ride.ErgIntensity, OwnErgW = _ride.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider,
-            LeftZwiftUtc = _leftZwiftUtc, LeftNotEnabledUtc = _leftNotEnabledUtc }.Save();
+            LeftZwiftUtc = _leftZwiftUtc, LeftNotEnabledUtc = _leftNotEnabledUtc, RideStartUtc = _ride.Clock.StartUtc }.Save();
     }
 
     /// <summary>
@@ -1094,7 +1094,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     int ReportedPower()
     {
         bool meter = _meter is { IsFresh: true } && _cfg.PowerSource != PowerSource.Trainer;
-        if (meter) return _meter!.LastPowerW ?? 0;
+        if (meter) return _meter!.AveragePowerW(_cfg.MeterSmoothingS) ?? 0;
         if (_cfg.PowerSource == PowerSource.Meter) return 0;
         return (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.PowerW ?? 0 : 0;
     }
@@ -1137,8 +1137,11 @@ public sealed class BridgeEngine : IAsyncDisposable
             warn ??= r.Notice;
             if (_riderNotice is { } note)
             {
-                // read on the home screen or in the pause menu, where the gear window hides: shown once the ride shows
-                if (note.Until is null && Watcher.State.InRide) _riderNotice = note with { Until = DateTime.UtcNow.AddSeconds(8) };
+                // read on the home screen or in the pause menu, where the gear window hides: shown once the ride shows,
+                // or once it is ridden with MyWhoosh behind another window (a film in cinema mode: the badge shows it; the
+                // screen is not seen then, and the notice stayed until MyWhoosh came to the front again)
+                bool rideShows = Watcher.State.InRide || (!Watcher.State.MyWhooshInFront && !r.Free && r.ModeName != "Idle" && TrainerSpeedKmh() > 0);
+                if (note.Until is null && rideShows) _riderNotice = note with { Until = DateTime.UtcNow.AddSeconds(8) };
                 else if (note.Until is { } until && DateTime.UtcNow > until) _riderNotice = null;
                 warn ??= _riderNotice?.Text;
             }
@@ -1148,7 +1151,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             return new OverlayState(r.Gear, r.GearCount, r.WindowMode, r.WindowDetail, trainer, click, app, warn,
                 CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0, Value: r.WindowValue, Unit: r.WindowUnit,
                 LeftClick: _left is null ? null : LeftLink.Dot, DownLetter: LeftInUse ? "−" : "B",
-                SimAvailable: r.SimAvailable, NextMode: r.NextMode.ToString().ToUpperInvariant());
+                SimAvailable: r.SimAvailable, NextMode: r.NextMode.ToString().ToUpperInvariant(),
+                RideTime: r.Free || _ride.RideTime is not { } time ? null : RideClock.Format(time));
         }
     }
 
@@ -1190,7 +1194,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     ClickUnlockMethod.Helper => "the external helper, when there is one",
                     _ => "none",
                 });
-            if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
+            if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W ({_cfg.MeterSmoothingS:0.#} s: {_meter.AveragePowerW(_cfg.MeterSmoothingS)} W) {_meter.LastCadence:0} rpm");
             if (_cadenceOwn) sb.AppendLine($"cadence device: ready {_cadenceDevice!.IsReady}, fresh {_cadenceDevice.IsFresh}, {_cadenceDevice.LastCadence:0} rpm");
             if (_cadenceDevice is not null) sb.AppendLine($"cadence from {(DeviceCadence(_cadenceDevice) is null ? "the trainer (the bike's device sends none now)" : _cadenceOwn ? "the cadence device" : "the power meter")}");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : $"not registered: {_mdns.Problem ?? "?"}")}");
@@ -1201,8 +1205,10 @@ public sealed class BridgeEngine : IAsyncDisposable
                 $", riders known: {_riders.Count}");
             if (d is { SpeedKmh: > 10, CadenceRpm: > 40 })
                 sb.AppendLine($"trainer gear ratio now {d.SpeedKmh.Value / 3.6 / (d.CadenceRpm.Value / 60 * _cfg.WheelCircumferenceM):0.00} (config {_cfg.TrainerGearRatio})");
+            // (the trainer's cadence notes only while the cadence is the trainer's)
+            bool trainerCadence = _cadenceDevice is null || DeviceCadence(_cadenceDevice) is null;
             if (_trainerCadence is { } tc)
-                sb.AppendLine($"cadence sent {_cadence:0} rpm{(tc.Replacing ? " (from the speed)" : tc.Coasting ? " (coasting)" : "")}; bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00} ({(tc.Learnt ? "learnt" : "from the settings")})");
+                sb.AppendLine($"cadence sent {_cadence:0} rpm{(!trainerCadence ? "" : tc.Replacing ? " (from the speed)" : tc.Coasting ? " (coasting)" : "")}; bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00} ({(tc.Learnt ? "learnt" : "from the settings")})");
             if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {r.Gear}: {TrainerSimGears.For(r.Sim, r.Ratio, TrainerSpeedKmh() / 3.6, _cfg)}");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();
@@ -1233,6 +1239,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             _ride.Stop();
             _trainer.SetDesired(null);
+            SaveState();   // (the ride's start for the next start: a restart keeps the ride's time)
         }
         await _trainer.ReleaseAsync();
         _cts.Cancel();

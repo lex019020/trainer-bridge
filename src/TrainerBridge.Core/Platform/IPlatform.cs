@@ -151,6 +151,8 @@ public interface ICadenceDevice : IDeviceLink
 public interface IPowerMeterDevice : ICadenceDevice
 {
     int? LastPowerW { get; }
+    /// <summary>Its readings' mean over the last <paramref name="seconds"/> (<see cref="PowerAverage"/>); null before the first one.</summary>
+    int? AveragePowerW(double seconds);
 }
 
 /// <summary>

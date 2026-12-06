@@ -32,8 +32,9 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
   to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly linked
   to the pedals through the Zwift Cog. The cadence MyWhoosh gets is the trainer's, checked against its flywheel speed
   (the D500 gets it wrong for seconds when an interval changes), and 0 about 3 s after you stop pedalling. For an exact
-  one, Settings → Trainer and Clicks → Cadence takes it from a power meter or a cadence sensor on the bike (MyWhoosh
-  may stay connected to it), or connect Cadence in MyWhoosh to your power meter.
+  one, Settings → Trainer and Clicks → Cadence takes it from a power meter or a cadence sensor on the bike (a power
+  meter then sends its power through the bridge too: MyWhoosh cannot pair it while the bridge holds it), or connect
+  Cadence in MyWhoosh to your power meter.
 - **Turns at junctions**: Z — left, Y — straight, A — right; with the left Click, its ←, ↑ and → (the bridge clicks the
   MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
@@ -370,10 +371,13 @@ Then, with the bridge running, in the device connection window:
 - `FlatGears`: the gears in FLAT — `FlatRoad` (default, 30 gears 1.60–5.00), `Same` (the table of `Gears`) or
   `Custom` (`FlatGearEasiest`, `FlatGearHardest`, `FlatGearCount`).
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
-  sends data, otherwise the trainer), `Meter`.
+  sends data, otherwise the trainer), `Meter`. `MeterSmoothingS` (3) — the power meter's power is its mean over this
+  many seconds (0: each reading as it comes); a single-sided crank's figure swings from one pedal stroke to the next.
 - `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
-  and Cadence) at this address; empty (default): the trainer's. MyWhoosh may stay connected to the device (Windows
-  shares it). While it is not connected the trainer's cadence is used, and 0 while it sends nothing (the cranks stopped).
+  and Cadence) at this address; empty (default): the trainer's. A device that takes one connection (a power meter,
+  usually) is not found by MyWhoosh while the bridge holds it: a power meter chosen in Settings sends its power through
+  the bridge too (`PowerMeterAddress`, `PowerSource: Auto`). While it is not connected the trainer's cadence is used,
+  and 0 while it sends nothing (the cranks stopped).
 - `GearMode`: `TrainerSim` (default: the trainer is in simulation mode, the bridge computes the full force on the
   virtual bike in the gear — rolling, grade and air — at the current flywheel speed and passes it to the trainer as a
   grade, several times per second and immediately on each shift), `Power` (the bridge sets the trainer's power — it

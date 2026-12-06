@@ -120,6 +120,7 @@ sealed class CinemaBadge : ClickThroughForm
         yield return (value, _fonts.Get(Semibold, 15, FontStyle.Bold, GraphicsUnit.Point), Color.White);
         yield return (st.Mode, _fonts.Get(Semibold, 10.5f, FontStyle.Bold, GraphicsUnit.Point), ModeColor(st.Mode));
         if (st.Detail.Length > 0) yield return (st.Detail, _fonts.Get(Regular, 10.5f, FontStyle.Regular, GraphicsUnit.Point), Color.FromArgb(215, 215, 222));
+        if (st.RideTime is { } time) yield return (time, _fonts.Get(Regular, 10.5f, FontStyle.Regular, GraphicsUnit.Point), Color.FromArgb(160, 160, 172));
         if (HoldText(st) is { } hold) yield return (hold, _fonts.Get(Regular, 10.5f, FontStyle.Regular, GraphicsUnit.Point), Amber);
         else if (st.Warning is { Length: > 0 } w)
             yield return (w.Length > 40 ? w[..39] + "…" : w, _fonts.Get(Regular, 10.5f, FontStyle.Regular, GraphicsUnit.Point), Amber);

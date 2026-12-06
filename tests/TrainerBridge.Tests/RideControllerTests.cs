@@ -149,7 +149,8 @@ public class RideControllerTests
         ride.R.Toggle("B");                                                     // the own ERG at the power ridden now
         Assert.Equal(RideMode.Erg, ride.R.RideModeNow);
         Assert.Equal(new TrainerCommand.Power(185), ride.Applied[^1]);
-        Assert.Equal("ERG 185 W: + / B ±10 W", ride.R.Snapshot().Notice);
+        Assert.Equal("own ERG: + / B ±10 W", ride.R.Snapshot().Notice);
+        Assert.Equal("now 183 W", ride.R.Snapshot().WindowDetail);            // the target is the big number
         ride.Press(ClickButtons.Plus);
         Assert.Equal(new TrainerCommand.Power(195), ride.Applied[^1]);
         Assert.Equal(("OwnErg", "195", "W"), (ride.R.Snapshot().ModeName, ride.R.Snapshot().WindowValue, ride.R.Snapshot().WindowUnit));
@@ -543,5 +544,78 @@ public class RideControllerTests
         ride.Erg(124);
         ride.Erg(495);                                                          // in FLAT a sprint is the gears anyway
         Assert.False(ride.R.Sprinting);
+    }
+
+    [Fact]
+    public void TheRideTimeRunsFromTheRidesStartStopsIncluded()
+    {
+        var ride = new Ride();
+        Assert.Null(ride.R.RideTime);
+        ride.RequestControl();
+        ride.Sim(0);
+        ride.Pedal(60);
+        ride.Now += TimeSpan.FromSeconds(10);                                   // a stop counts too
+        Assert.Equal(TimeSpan.FromSeconds(70), ride.R.RideTime);
+        Assert.Equal("1:10", RideClock.Format(ride.R.RideTime!.Value));
+        ride.Erg(150);                                                          // a workout within it: on
+        ride.Pedal(30);
+        var drop = ride.Now;                                                    // MyWhoosh back within the workout
+        ride.Link = new AppLink(1, drop, drop.AddSeconds(2));
+        ride.RequestControl();
+        Assert.Equal(TimeSpan.FromSeconds(100), ride.R.RideTime);
+    }
+
+    [Fact]
+    public void ANewRideStartsItsTimeFromZero()
+    {
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Sim(0);
+        ride.Pedal(60);
+        ride.RequestControl();                                                  // the next ride (no workout before)
+        Assert.Equal(TimeSpan.Zero, ride.R.RideTime);
+    }
+
+    [Fact]
+    public void ARestartOfTheBridgeKeepsTheRidesTime()
+    {
+        var ride = new Ride();
+        var start = ride.Now.AddMinutes(-25);
+        ride.R.Restore(new BridgeState { RideStartUtc = start, SavedUtc = ride.Now.AddSeconds(-30) });
+        Assert.Equal(TimeSpan.FromMinutes(25), ride.R.RideTime);
+        ride.RequestControl();                                                  // MyWhoosh's first reconnect: the same ride
+        ride.Sim(0);
+        ride.Pedal(5);
+        Assert.Equal(TimeSpan.FromMinutes(25) + TimeSpan.FromSeconds(5), ride.R.RideTime);
+        ride.RequestControl();                                                  // a ride after it: from 0
+        Assert.Equal(TimeSpan.Zero, ride.R.RideTime);
+
+        // a state saved long ago: no ride going on
+        var later = new Ride();
+        later.R.Restore(new BridgeState { RideStartUtc = later.Now.AddHours(-2), SavedUtc = later.Now.AddMinutes(-40) });
+        Assert.Null(later.R.RideTime);
+    }
+
+    [Theory]
+    [InlineData(0, "0:00")]
+    [InlineData(65, "1:05")]
+    [InlineData(3599, "59:59")]
+    [InlineData(3600, "1:00:00")]
+    [InlineData(5025, "1:23:45")]
+    public void TheRideTimeReadsAsAClock(int seconds, string text) =>
+        Assert.Equal(text, RideClock.Format(TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public void FlatSaysNoGrade()
+    {
+        var ride = new Ride(new BridgeConfig());
+        ride.RequestControl();
+        ride.Sim(4);
+        for (int i = 0; i < 3 && ride.R.RideModeNow != RideMode.Flat; i++) ride.R.Toggle("click B held");
+        Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
+        ride.Pedal(1);
+        var s = ride.R.Snapshot();
+        Assert.Equal("FLAT", s.WindowMode);
+        Assert.DoesNotContain("%", s.WindowDetail);
     }
 }

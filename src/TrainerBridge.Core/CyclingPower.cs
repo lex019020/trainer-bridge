@@ -35,6 +35,58 @@ public readonly record struct CyclingPowerMeasurement(int PowerW, ushort? CrankR
     }
 }
 
+/// <summary>
+/// A power meter's readings averaged over the last few seconds, each one counted for as long as it stood (until the
+/// next one): a single-sided crank's figure swings by 10-20 W from one pedal stroke to the next, which MyWhoosh shows
+/// as it comes when the bridge passes it on.
+/// </summary>
+public sealed class PowerAverage
+{
+    /// <summary>The longest window asked for; older readings are dropped.</summary>
+    public const double MaxSeconds = 10;
+
+    readonly Queue<(DateTime At, int W)> _readings = new();
+    readonly object _gate = new();
+
+    public void Add(int w, DateTime now)
+    {
+        lock (_gate)
+        {
+            _readings.Enqueue((now, w));
+            // (one reading older than the window stays: it stood until the next one, inside the window)
+            while (_readings.Count > 1 && (now - _readings.ElementAt(1).At).TotalSeconds > MaxSeconds) _readings.Dequeue();
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_gate) _readings.Clear();
+    }
+
+    /// <summary>The mean over the last <paramref name="seconds"/> (the last reading for 0); null before the first one.</summary>
+    public int? Over(double seconds, DateTime now)
+    {
+        lock (_gate)
+        {
+            if (_readings.Count == 0) return null;
+            var all = _readings.ToArray();
+            if (seconds <= 0) return all[^1].W;
+            var from = now.AddSeconds(-Math.Min(seconds, MaxSeconds));
+            double sum = 0, total = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                var start = all[i].At < from ? from : all[i].At;
+                var end = i + 1 < all.Length ? all[i + 1].At : now;
+                double s = (end - start).TotalSeconds;
+                if (s <= 0) continue;
+                sum += all[i].W * s;
+                total += s;
+            }
+            return total > 0 ? (int)Math.Round(sum / total) : all[^1].W;
+        }
+    }
+}
+
 /// <summary>CSC Measurement (0x2A5B) of a speed and cadence sensor: its crank revolution data, when it has any.</summary>
 public readonly record struct CscMeasurement(ushort? CrankRevs, ushort? CrankEventTime)
 {

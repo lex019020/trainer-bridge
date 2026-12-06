@@ -71,6 +71,12 @@ sealed class RideController
     readonly RideSwitch _switch;
     /// <summary>The power ridden over the last few seconds (where the own ERG starts).</summary>
     double _powerAvg;
+    /// <summary>The ride's time (cinema badge): since MyWhoosh started the ride.</summary>
+    public RideClock Clock { get; } = new();
+    /// <summary>The ride's time now; null before a ride started.</summary>
+    public TimeSpan? RideTime => Clock.StartUtc is null ? null : Clock.Elapsed(_now());
+    /// <summary>The ride's start before a restart of the bridge, for MyWhoosh's first reconnect.</summary>
+    DateTime? _restoredRideStart;
     /// <summary>"+" / B presses in a ride, counted: the switch takes B's step back only when nothing was pressed since.</summary>
     long _ridePresses;
     /// <summary>What the switch did, in the gear window for a few seconds.</summary>
@@ -129,8 +135,8 @@ sealed class RideController
     }
 
     /// <summary>
-    /// A restart of the bridge keeps the gear (if within 2 h), the own ERG power, and the ERG intensity of the workout
-    /// (if within 30 min: for MyWhoosh's first reconnect).
+    /// A restart of the bridge keeps the gear (if within 2 h), the own ERG power, the ERG intensity of the workout (if
+    /// within 30 min: for MyWhoosh's first reconnect), and the ride's start (if within 10 min).
     /// </summary>
     public void Restore(BridgeState saved)
     {
@@ -145,6 +151,12 @@ sealed class RideController
         {
             _restoredIntensity = Math.Clamp(saved.ErgIntensity, _cfg.ErgIntensityMin, _cfg.ErgIntensityMax);
             Log.Info($"ERG intensity {_restoredIntensity} % will be restored when MyWhoosh reconnects");
+        }
+        // (the bridge saves its state as it stops: a ride going on then, minutes ago, goes on)
+        if (age <= TimeSpan.FromMinutes(10) && saved.RideStartUtc is { } start && _now() - start < TimeSpan.FromHours(12))
+        {
+            _restoredRideStart = start;
+            Clock.Start(start);
         }
     }
 
@@ -208,6 +220,9 @@ sealed class RideController
                     _restoredIntensity = null;
                     // a new ride: its workout starts in the start mode, not in one chosen within the last workout
                     _switch.EndWorkout();
+                    // the ride's time from now (the first time after a restart of the bridge: from the ride's start before it)
+                    Clock.Start(_restoredRideStart ?? _now());
+                    _restoredRideStart = null;
                 }
                 _workoutTargets = false;
                 _save();
@@ -306,7 +321,7 @@ sealed class RideController
         {
             if (_ergTarget >= s.FromW * _cfg.SprintJump) return;
             EndSprint(null);
-            Notice($"sprint over (MyWhoosh {s.FromW} W again): ERG {ErgWatts()} W", "ERG after the sprint");
+            Notice($"sprint over (MyWhoosh {_ergTarget} W, {s.FromW} W before it): ERG {ErgWatts()} W", "ERG after the sprint");
             return;
         }
         if (!_cfg.SprintsInGears || RideModeNow != RideMode.Erg || beforeW <= 0) return;
@@ -480,7 +495,7 @@ sealed class RideController
                 Notice("click B held: ERG as the workout asks (this workout only)", "ERG: the workout's power");
                 break;
             default:
-                Notice($"click B held: own ERG {_switch.OwnW} W (+ / {down}: ±{_switch.StepW} W)", $"ERG {_switch.OwnW} W: + / {down} ±{_switch.StepW} W");
+                Notice($"click B held: own ERG {_switch.OwnW} W (+ / {down}: ±{_switch.StepW} W)", $"own ERG: + / {down} ±{_switch.StepW} W");
                 break;
         }
         _save();
@@ -736,11 +751,13 @@ sealed class RideController
                 RideMode.Sim => ("SIM", $"{_appSim.GradePercent:0.0} %  {SimWattsText()}", null, null),
                 RideMode.Flat when _mode == AppMode.Erg => ("FLAT", $"workout  {SimWattsText()}", null, null),
                 RideMode.Flat when _flatAfterWorkout => ("FLAT", $"after workout  {SimWattsText()}", null, null),
-                RideMode.Flat => ("FLAT", $"0 %  {SimWattsText()}", null, (string?)null),
+                RideMode.Flat => ("FLAT", SimWattsText(), null, (string?)null),
                 // the big number is the gear: "+" / "−" shift in a sprint
                 RideMode.Erg when _mode == AppMode.Erg && _sprint is not null => ("SPRINT", $"target {ErgWatts()}  now {_sample.PowerW} W", null, null),
                 RideMode.Erg when _mode == AppMode.Erg => ("ERG", $"target {_targetW} W", _ergIntensity.ToString(), "%"),
-                _ => ("ERG", $"own  now {_sample.PowerW} W", _switch.OwnW.ToString(), "W"),
+                // the own ERG: its power is the big number (in W, where the workout's ERG has a %), so no "own" and no
+                // second target: cinema mode's badge puts it all on one line ("150 W  ERG  own  now 150 W" read as nonsense)
+                _ => ("ERG", $"now {_sample.PowerW} W", _switch.OwnW.ToString(), "W"),
             };
         string? notice = _switchNotice is { } sn && _now() <= sn.Until ? sn.Text : null;
         return new RideSnapshot(Free, ModeName, _gears.Gear, _gears.Count, _gears.Ratio, _targetW,
