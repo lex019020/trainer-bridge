@@ -306,7 +306,7 @@ sealed class RideController
         {
             if (_ergTarget >= s.FromW * _cfg.SprintJump) return;
             EndSprint(null);
-            Notice($"sprint over (MyWhoosh {s.FromW} W again): ERG {ErgWatts()} W", "ERG after the sprint");
+            Notice($"sprint over (MyWhoosh {_ergTarget} W, {s.FromW} W before it): ERG {ErgWatts()} W", "ERG after the sprint");
             return;
         }
         if (!_cfg.SprintsInGears || RideModeNow != RideMode.Erg || beforeW <= 0) return;

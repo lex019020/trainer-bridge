@@ -1201,8 +1201,10 @@ public sealed class BridgeEngine : IAsyncDisposable
                 $", riders known: {_riders.Count}");
             if (d is { SpeedKmh: > 10, CadenceRpm: > 40 })
                 sb.AppendLine($"trainer gear ratio now {d.SpeedKmh.Value / 3.6 / (d.CadenceRpm.Value / 60 * _cfg.WheelCircumferenceM):0.00} (config {_cfg.TrainerGearRatio})");
+            // (the trainer's cadence notes only while the cadence is the trainer's)
+            bool trainerCadence = _cadenceDevice is null || DeviceCadence(_cadenceDevice) is null;
             if (_trainerCadence is { } tc)
-                sb.AppendLine($"cadence sent {_cadence:0} rpm{(tc.Replacing ? " (from the speed)" : tc.Coasting ? " (coasting)" : "")}; bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00} ({(tc.Learnt ? "learnt" : "from the settings")})");
+                sb.AppendLine($"cadence sent {_cadence:0} rpm{(!trainerCadence ? "" : tc.Replacing ? " (from the speed)" : tc.Coasting ? " (coasting)" : "")}; bike gear {tc.GearRatio(_cfg.WheelCircumferenceM):0.00} ({(tc.Learnt ? "learnt" : "from the settings")})");
             if (_cfg.GearMode == GearMode.TrainerSim) sb.AppendLine($"trainer sim for gear {r.Gear}: {TrainerSimGears.For(r.Sim, r.Ratio, TrainerSpeedKmh() / 3.6, _cfg)}");
             if (StartError is not null) sb.AppendLine($"error: {StartError}");
             return sb.ToString();
