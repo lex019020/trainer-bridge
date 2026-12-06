@@ -165,7 +165,8 @@ sealed class OverlayForm : ClickThroughForm
         }
         else
         {
-            g.DrawString(st.Mode, mid, white, Col * s, 12 * s);
+            // (a sprint ridden in the gears in amber, like ERG's highlight: the workout's ERG is off for it)
+            g.DrawString(st.Mode, mid, st.Mode == "SPRINT" ? amber : white, Col * s, 12 * s);
             caption = null;
         }
         if (caption is not null)

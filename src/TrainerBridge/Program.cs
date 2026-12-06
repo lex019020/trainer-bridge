@@ -137,6 +137,9 @@ static class Program
                 SimAvailable: false, NextMode: "ERG"), new HoldProgress("B", HoldStage.Started, now.AddMilliseconds(-1900), 3000, "ERG / SIM")),
             (new OverlayState(12, 24, "ERG", "target 180 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "100", "%",
                 SimAvailable: false, NextMode: "FLAT"), null),
+            // a sprint of the workout in the FLAT gears
+            (new OverlayState(24, 30, "SPRINT", "target 844  now 812 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
+                SimAvailable: false, NextMode: "FLAT"), null),
         };
         var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(194, 64, 127), Color.FromArgb(142, 148, 156),
             Color.FromArgb(142, 148, 156))).ToList();

@@ -14,8 +14,8 @@ readonly record struct RideSample(double CadenceRpm, int PowerW, double TrainerS
 
 /// <summary>The ride now, for the gear window, the status and the ride CSV.</summary>
 /// <param name="Free">MyWhoosh is not there and sent nothing: the trainer is let go.</param>
-/// <param name="ModeName">For the log, status and the ride CSV: Idle, Sim, Flat, FlatInWorkout, FlatAfterWorkout, Erg, OwnErg, Resistance.</param>
-/// <param name="WindowMode">The gear window's mode (SIM, FLAT, ERG, RES, —) and its detail.</param>
+/// <param name="ModeName">For the log, status and the ride CSV: Idle, Sim, Flat, FlatInWorkout, FlatAfterWorkout, Erg, Sprint, OwnErg, Resistance.</param>
+/// <param name="WindowMode">The gear window's mode (SIM, FLAT, ERG, SPRINT, RES, —) and its detail.</param>
 /// <param name="WindowValue">The big number: what "+" / B change now (null: the gear), with its unit.</param>
 /// <param name="Notice">What the ride mode did, for a few seconds (null: nothing to say).</param>
 sealed record RideSnapshot(
@@ -77,6 +77,14 @@ sealed class RideController
     (string Text, DateTime Until)? _switchNotice;
     /// <summary>The bridge is closing: the trainer was let go, nothing is sent to it any more.</summary>
     bool _stopped;
+    /// <summary>
+    /// A sprint of an ERG workout ridden in the FLAT gears (<see cref="BridgeConfig.SprintsInGears"/>): MyWhoosh's
+    /// target before it, and the gear the rider had chosen before it (back after it).
+    /// </summary>
+    sealed record Sprint(int FromW, double ChosenBefore);
+    Sprint? _sprint;
+    /// <summary>The gear the rider shifted to in a sprint: the next one starts in it (until then, one for its power).</summary>
+    double? _sprintRatio;
 
     /// <param name="utcNow">The clock.</param>
     /// <param name="app">MyWhoosh's connections now.</param>
@@ -103,8 +111,13 @@ sealed class RideController
     public bool Stopped => _stopped;
 
     public int Gear => _gears.Gear;
-    /// <summary>The ratio of the gear chosen last, in whichever table it was (what the state and the riders keep).</summary>
-    public double Chosen => _gears.Chosen;
+    /// <summary>
+    /// The ratio of the gear chosen last, in whichever table it was (what the state and the riders keep): in a sprint,
+    /// the one before it.
+    /// </summary>
+    public double Chosen => _sprint?.ChosenBefore ?? _gears.Chosen;
+    /// <summary>A sprint of the workout is ridden in the gears now.</summary>
+    public bool Sprinting => _sprint is not null;
     public int ErgIntensity => _ergIntensity;
     public int OwnW => _switch.OwnW;
 
@@ -148,6 +161,8 @@ sealed class RideController
     /// <summary>Another rider's gear (theirs, or the start gear): true when the gear changed (applied at once).</summary>
     public bool RiderGear(double ratio)
     {
+        // (in a sprint: the gear after it)
+        if (_sprint is not null) { _sprint = _sprint with { ChosenBefore = ratio }; return false; }
         int was = _gears.Gear;
         _gears.SetRatio(ratio);
         if (_gears.Gear == was) return false;
@@ -208,10 +223,12 @@ sealed class RideController
                 status = Ftms.StatusReset();
                 break;
             case FtmsOp.SetTargetPower when data.Length >= 3:
+                int before = _mode == AppMode.Erg ? _ergTarget : 0;
                 _ergTarget = BitConverter.ToInt16(data, 1);
                 _workoutTargets = true;
                 _ergSilence.Target();
                 SetMode(AppMode.Erg);
+                SprintOrNot(before);
                 status = Ftms.StatusTargetPower(_ergTarget);
                 break;
             case FtmsOp.SetIndoorBikeSimulation when data.Length >= 5:
@@ -267,12 +284,56 @@ sealed class RideController
         Log.Info($"mode {_mode} -> {mode}");
         var before = _mode;
         _mode = mode;
+        EndSprint("the workout's targets are over");
         _model.Reset();
         _sentW = -1;
         // into a workout, out of one, or the first command of a ride: the ride mode is the one chosen last for that
         // MyWhoosh mode
         if (mode is AppMode.Erg or AppMode.Sim && (before == AppMode.Idle || (before == AppMode.Erg) != (mode == AppMode.Erg)))
             SayMode();
+    }
+
+    /// <summary>
+    /// MyWhoosh's target jumped to <see cref="BridgeConfig.SprintJump"/> times the one before, and to at least
+    /// <see cref="BridgeConfig.SprintMinW"/>, in a workout ridden in ERG: a sprint, ridden in the FLAT gears
+    /// (<see cref="BridgeConfig.SprintsInGears"/>). Its next steps (495 → 698 → 844 W) stay the sprint; a target below
+    /// that jump from the one before the sprint ends it: ERG again.
+    /// </summary>
+    /// <param name="beforeW">MyWhoosh's target before this one (0: the workout's first).</param>
+    void SprintOrNot(int beforeW)
+    {
+        if (_sprint is { } s)
+        {
+            if (_ergTarget >= s.FromW * _cfg.SprintJump) return;
+            EndSprint(null);
+            Notice($"sprint over (MyWhoosh {s.FromW} W again): ERG {ErgWatts()} W", "ERG after the sprint");
+            return;
+        }
+        if (!_cfg.SprintsInGears || RideModeNow != RideMode.Erg || beforeW <= 0) return;
+        if (_ergTarget < beforeW * _cfg.SprintJump || _ergTarget < _cfg.SprintMinW) return;
+        _sprint = new Sprint(beforeW, _gears.Chosen);
+        _gears.Replace(_cfg.FlatGearRatios);
+        // the gear for the sprint's power on a flat road at the cadence now (a sprint's cadence, not a slow one), or the
+        // one the rider shifted to in the last sprint
+        double rpm = Math.Clamp(_sample.CadenceRpm, 80, 120);
+        _gears.SetRatio(_sprintRatio ?? GearInfo.FlatRatioFor(ErgWatts(), rpm, _cfg.MassKg, _cfg));
+        _shift.Advance(_gears.Ratio, 0, 0);   // no settling: the sprint's gear at once
+        _model.Reset();
+        _sentW = -1;
+        string how = _sprintRatio is null ? $"for {ErgWatts()} W at {rpm:0} rpm" : "as in the last sprint";
+        Notice($"sprint: MyWhoosh {beforeW} -> {_ergTarget} W, ridden in FLAT gear {_gears.Gear} ({_gears.Ratio:0.00}, {how})",
+            $"SPRINT: gear {_gears.Gear}");
+    }
+
+    /// <summary>The sprint is over (or ERG is: the mode changed): the gear chosen before it comes back.</summary>
+    void EndSprint(string? why)
+    {
+        if (_sprint is not { } s) return;
+        _sprint = null;
+        _gears.SetRatio(s.ChosenBefore);
+        _model.Reset();
+        _sentW = -1;
+        if (why is not null) Log.Info($"sprint over: {why}");
     }
 
     /// <summary>The ride mode now, said when it is not what MyWhoosh asks for, and always when a workout ends.</summary>
@@ -344,7 +405,7 @@ sealed class RideController
             _save();
             return _switch.OwnW != before;
         }
-        if (_mode == AppMode.Erg && RideModeNow == RideMode.Erg)
+        if (_mode == AppMode.Erg && RideModeNow == RideMode.Erg && _sprint is null)
         {
             // In a workout the buttons change its intensity, like the workout intensity in MyWhoosh/Zwift.
             int before = _ergIntensity;
@@ -364,7 +425,8 @@ sealed class RideController
         _model.OnGearChanged();
         _sentW = -1;
         ApplyNow();
-        Log.Info($"{who}: gear {_gears.Gear} (ratio {_gears.Ratio:0.00})");
+        if (_sprint is not null) _sprintRatio = _gears.Ratio;
+        Log.Info($"{who}: {(_sprint is null ? "" : "sprint ")}gear {_gears.Gear} (ratio {_gears.Ratio:0.00})");
         _save();
         return true;
     }
@@ -517,6 +579,8 @@ sealed class RideController
                 SetMode(AppMode.Idle);
                 SayMode();
             }
+            // the rider switched away from ERG within a sprint (B held): the gear before it
+            if (_sprint is not null && RideModeNow != RideMode.Erg) EndSprint($"{RideModeNow} chosen");
             var app = _app();
             if (app.Clients == 0 && _mode != AppMode.Idle && (_now() - app.NoClientsSince).TotalSeconds > _cfg.AppGoneSeconds)
             {
@@ -542,6 +606,11 @@ sealed class RideController
                 case RideMode.Flat:
                     // the gears on a flat road: in a workout (MyWhoosh sends no grade in ERG), after it, before MyWhoosh
                     // sends anything, or chosen
+                    _sim = SimParams.Flat;
+                    desired = SimCommand(dt);
+                    break;
+                case RideMode.Erg when _mode == AppMode.Erg && _sprint is not null:
+                    // a sprint: the gears on a flat road, MyWhoosh's target only a guide
                     _sim = SimParams.Flat;
                     desired = SimCommand(dt);
                     break;
@@ -612,11 +681,11 @@ sealed class RideController
     /// <summary>The speed MyWhoosh is told: the virtual bike's while it rides the gears, else the trainer's.</summary>
     public double ReportedSpeedKmh(double trainerSpeedKmh) => OnGears ? VirtualSpeedMps(trainerSpeedKmh) * 3.6 : trainerSpeedKmh;
 
-    /// <summary>The trainer rides the virtual gears now: MyWhoosh's free ride, or its workout switched to the gears.</summary>
-    bool OnGears => _mode != AppMode.Resistance && RideModeNow is RideMode.Sim or RideMode.Flat;
+    /// <summary>The trainer rides the virtual gears now: MyWhoosh's free ride, its workout switched to the gears, or a sprint.</summary>
+    bool OnGears => _mode != AppMode.Resistance && (RideModeNow is RideMode.Sim or RideMode.Flat || _sprint is not null);
 
-    /// <summary>The table of the ride mode now: FLAT's own gears (<see cref="BridgeConfig.FlatGears"/>), else the table.</summary>
-    double[] TableNow => OnGears && RideModeNow == RideMode.Flat ? _cfg.FlatGearRatios : _cfg.GearRatios;
+    /// <summary>The table of the ride mode now: FLAT's own gears (<see cref="BridgeConfig.FlatGears"/>, also in a sprint), else the table.</summary>
+    double[] TableNow => OnGears && (RideModeNow == RideMode.Flat || _sprint is not null) ? _cfg.FlatGearRatios : _cfg.GearRatios;
 
     /// <summary>
     /// SIM and FLAT ride on tables of their own: when the ride mode goes from one to the other the gear becomes the one
@@ -633,7 +702,7 @@ sealed class RideController
         _gears.Replace(table);
         _model.OnGearChanged();
         _sentW = -1;
-        Log.Info($"{(RideModeNow == RideMode.Flat ? "FLAT" : "SIM")} gears: {_gears.Count} ({table[0]:0.00}..{table[^1]:0.00}), gear {before} ({ratio:0.00}) is now {_gears.Gear} ({_gears.Ratio:0.00})");
+        Log.Info($"{(RideModeNow == RideMode.Sim ? "SIM" : "FLAT")} gears: {_gears.Count} ({table[0]:0.00}..{table[^1]:0.00}), gear {before} ({ratio:0.00}) is now {_gears.Gear} ({_gears.Ratio:0.00})");
     }
 
     // ------------------------------------------------------------------ what it shows
@@ -648,7 +717,7 @@ sealed class RideController
         {
             RideMode.Sim => "Sim",
             RideMode.Flat => _mode == AppMode.Erg ? "FlatInWorkout" : _flatAfterWorkout ? "FlatAfterWorkout" : "Flat",
-            _ => _mode == AppMode.Erg ? "Erg" : "OwnErg",
+            _ => _sprint is not null ? "Sprint" : _mode == AppMode.Erg ? "Erg" : "OwnErg",
         };
 
     /// <summary>In free ride the overlay shows what the trainer measures (with TrainerSim the trainer sets the load).</summary>
@@ -668,6 +737,8 @@ sealed class RideController
                 RideMode.Flat when _mode == AppMode.Erg => ("FLAT", $"workout  {SimWattsText()}", null, null),
                 RideMode.Flat when _flatAfterWorkout => ("FLAT", $"after workout  {SimWattsText()}", null, null),
                 RideMode.Flat => ("FLAT", $"0 %  {SimWattsText()}", null, (string?)null),
+                // the big number is the gear: "+" / "−" shift in a sprint
+                RideMode.Erg when _mode == AppMode.Erg && _sprint is not null => ("SPRINT", $"target {ErgWatts()}  now {_sample.PowerW} W", null, null),
                 RideMode.Erg when _mode == AppMode.Erg => ("ERG", $"target {_targetW} W", _ergIntensity.ToString(), "%"),
                 _ => ("ERG", $"own  now {_sample.PowerW} W", _switch.OwnW.ToString(), "W"),
             };
