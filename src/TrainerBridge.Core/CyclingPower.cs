@@ -35,6 +35,19 @@ public readonly record struct CyclingPowerMeasurement(int PowerW, ushort? CrankR
     }
 }
 
+/// <summary>CSC Measurement (0x2A5B) of a speed and cadence sensor: its crank revolution data, when it has any.</summary>
+public readonly record struct CscMeasurement(ushort? CrankRevs, ushort? CrankEventTime)
+{
+    public static CscMeasurement? Parse(ReadOnlySpan<byte> b)
+    {
+        if (b.Length < 1) return null;
+        int flags = b[0], p = 1;
+        if ((flags & 0x01) != 0) p += 6;   // wheel revolution data: 32-bit revolutions, 16-bit event time
+        if ((flags & 0x02) == 0 || p + 4 > b.Length) return new CscMeasurement(null, null);
+        return new CscMeasurement(BinaryPrimitives.ReadUInt16LittleEndian(b[p..]), BinaryPrimitives.ReadUInt16LittleEndian(b[(p + 2)..]));
+    }
+}
+
 /// <summary>
 /// Cadence from successive crank revolution counters (1/1024 s event times, both wrap at 16 bits). Two samples far
 /// apart say nothing: the event time wraps every 64 s, and a meter that rebooted counts from 0 again. Before, a meter

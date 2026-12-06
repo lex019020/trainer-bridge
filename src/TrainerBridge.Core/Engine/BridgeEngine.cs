@@ -4,6 +4,7 @@ using System.Text;
 using TrainerBridge.Core.DirCon;
 using TrainerBridge.Core.Menus;
 using TrainerBridge.Core.Platform;
+using TrainerBridge.Core.Setup;
 
 namespace TrainerBridge.Core;
 
@@ -21,6 +22,13 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>The left Click v2, only when LeftClickAddress is set: everything works with the right one alone.</summary>
     readonly IClickDevice? _left;
     readonly IPowerMeterDevice? _meter;
+    /// <summary>
+    /// The cadence's own device (<see cref="BridgeConfig.CadenceAddress"/>): a power meter or a cadence sensor, the power
+    /// meter above when it is the same one; else the power meter used for power, if any.
+    /// </summary>
+    readonly ICadenceDevice? _cadenceDevice;
+    /// <summary>The cadence device is one of its own (not the power meter's connection): run and disposed here.</summary>
+    readonly bool _cadenceOwn;
     readonly IMdnsAdvertiser _mdns;
     /// <summary>The ride's decisions: MyWhoosh's mode, the ride mode, gears, ERG (called under <see cref="_gate"/>).</summary>
     readonly RideController _ride;
@@ -94,6 +102,10 @@ public sealed class BridgeEngine : IAsyncDisposable
             _left = platform.CreateClick(cfg.LeftClickAddress, cfg.LeftClickKeepAlive, cfg.LeftClickKeepAliveSeconds, ClickSide.Left);
         if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
+        if (string.IsNullOrWhiteSpace(cfg.CadenceAddress)) _cadenceDevice = _meter;
+        else if (_meter is not null && DeviceScan.Parse(cfg.CadenceAddress) is { } c && c == DeviceScan.Parse(cfg.PowerMeterAddress))
+            _cadenceDevice = _meter;   // one connection to the meter for both
+        else (_cadenceDevice, _cadenceOwn) = (platform.CreateCadenceSensor(cfg.CadenceAddress), true);
         _mdns = platform.CreateMdns();
         Junctions = new JunctionChooser(platform.Screen, platform.Pointer, platform.Foreground);
         Menus = new MenuNavigator(platform.Screen, platform.Pointer, platform.Foreground, TapObc, () => _obc?.ClientCount > 0);
@@ -257,6 +269,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         _tasks.Add(Task.Run(() => _click.RunAsync(ct)));
         if (_left is not null) _tasks.Add(Task.Run(() => _left.RunAsync(ct)));
         if (_meter is not null) _tasks.Add(Task.Run(() => _meter.RunAsync(ct)));
+        if (_cadenceOwn) _tasks.Add(Task.Run(() => _cadenceDevice!.RunAsync(ct)));
         if (_cfg.MenuNavigation || _cfg.AutoConnect || (_cfg.JunctionClicks && _cfg.JunctionHints)) _tasks.Add(Task.Run(() => Watcher.RunAsync(ct)));
         if (_cfg.AutoConnect || _cfg.MenuNavigation)
         {
@@ -885,13 +898,22 @@ public sealed class BridgeEngine : IAsyncDisposable
     bool _cadenceNoted, _coastNoted;
 
     /// <summary>
-    /// Cadence from the crank power meter when it delivers data, otherwise from the trainer, checked against its
+    /// The cadence from a device on the bike (<see cref="BridgeConfig.CadenceAddress"/>, or the power meter used for
+    /// power): null while it is not connected or has sent no crank turns since it connected (then the trainer's is
+    /// used), 0 while it is connected but quiet (cadence sensors, and many power meters, stop sending when the cranks
+    /// stop).
+    /// </summary>
+    internal static double? DeviceCadence(ICadenceDevice? device) =>
+        device is not { IsReady: true, LastCadence: { } rpm } ? null : device.IsFresh ? rpm : 0;
+
+    /// <summary>
+    /// Cadence from the device on the bike (<see cref="DeviceCadence"/>) when it delivers it, otherwise from the trainer, checked against its
     /// speed (<see cref="TrainerCadence"/>: the D500 gets it wrong for seconds when an ERG interval ends, and repeats
     /// its last figure while the rider coasts under its brake; in a sprint its own figure goes on).
     /// </summary>
     double CurrentCadence()
     {
-        if (_meter is { IsFresh: true, LastCadence: { } mc }) return mc;
+        if (DeviceCadence(_cadenceDevice) is { } bike) return bike;
         var d = _trainer.LastData;
         if (d is null || (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds >= 3) return 0;
         var tc = _trainerCadence ??= new TrainerCadence(_cfg.TrainerGearRatio, _cfg.WheelCircumferenceM);
@@ -1161,6 +1183,8 @@ public sealed class BridgeEngine : IAsyncDisposable
                     _ => "none",
                 });
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
+            if (_cadenceOwn) sb.AppendLine($"cadence device: ready {_cadenceDevice!.IsReady}, fresh {_cadenceDevice.IsFresh}, {_cadenceDevice.LastCadence:0} rpm");
+            if (_cadenceDevice is not null) sb.AppendLine($"cadence from {(DeviceCadence(_cadenceDevice) is null ? "the trainer (the bike's device sends none now)" : _cadenceOwn ? "the cadence device" : "the power meter")}");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : $"not registered: {_mdns.Problem ?? "?"}")}");
             sb.AppendLine($"OpenBikeControl: {(_obc is null ? "off" : $"{_obc.ClientCount} app(s) on port {_obc.Port}, app info {_obc.AppInfo ?? "-"}, last ping {(_obc.LastPingUtc == default ? "-" : $"{(DateTime.UtcNow - _obc.LastPingUtc).TotalSeconds:0} s ago")}")}");
             sb.AppendLine($"reported: {ReportedPower()} W, {_cadence:0} rpm, {ReportedSpeedKmh():0.0} km/h");
@@ -1211,6 +1235,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         await _click.DisposeAsync();
         if (_left is not null) await _left.DisposeAsync();
         if (_meter is not null) await _meter.DisposeAsync();
+        if (_cadenceOwn) await _cadenceDevice!.DisposeAsync();
         await _trainer.DisposeAsync();
         Log.Info("stopped");
     }
