@@ -1,6 +1,6 @@
 #!/bin/sh
-# main takes changes only through pull requests. GitHub's branch protection needs GitHub Pro for a private
-# repository, so this hook keeps a push to main from leaving this computer instead.
+# main takes changes only through pull requests. GitHub's branch protection guards main on the server; this hook
+# keeps a push to main from leaving this computer as well (it was the only guard while the repository was private).
 # Turn it on once per clone:   git config core.hooksPath .githooks
 # A deliberate exception:      ALLOW_MAIN_PUSH=1 git push ...
 while read -r local_ref local_sha remote_ref remote_sha; do

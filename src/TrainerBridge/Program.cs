@@ -81,9 +81,11 @@ static class Program
         TrainerBridge trainer-test watch N  print trainer data for N seconds (no commands)
         TrainerBridge trainer-test power W N --yes   hold W watts for N seconds, then release
         TrainerBridge trainer-test sim G N --yes     flat simulation with grade G % for N seconds
-        TrainerBridge click-test N [--keepalive none|handshake|battery|get|reset] [--every S]
+        TrainerBridge click-test N [--keepalive none|handshake|battery|get|reset|auto] [--every S]
                                   [--left ADDRESS] [--reset-on-lock] [--frames]   (the left puck: lock experiments)
         TrainerBridge meter-test N          print power meter data for N seconds
+        TrainerBridge dircon-probe [host] [port] [N]   act like MyWhoosh on a DirCon trainer (reads only)
+        TrainerBridge update                install a newer release now (the bridge closed)
         TrainerBridge overlay-test N        show the overlay with sample data
         TrainerBridge status | shutdown | gear up|down|N   talk to the running bridge
         TrainerBridge zwift                 the Zwift app pairs the left Click now (ClickUnlockBy Zwift)

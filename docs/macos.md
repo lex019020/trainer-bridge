@@ -1,9 +1,5 @@
 # macOS support: what is tied to Windows
 
-*English summary: what is Windows-only in Trainer Bridge today and what a macOS port needs (CoreBluetooth
-without MAC addresses, built-in dns-sd, menu-bar app and overlay window, ScreenCaptureKit + CGEvent for junction
-clicks, permissions, tests without System.Drawing).*
-
 Right now the bridge runs only on Windows. A note for whoever makes the Mac version: what is already portable,
 what will have to be written anew, and which pitfalls have already been hit on Windows.
 
@@ -53,7 +49,7 @@ A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avaloni
 | Bluetooth LE | `Ble/*` (WinRT), the `scan`/`*-test` commands in `Tests.cs` | CoreBluetooth (.NET bindings for macOS or a cross-platform BLE library); the protocol from `ZwiftClick.cs`/`Ftms.cs`, the behavior as in `ClickClient`/`TrainerClient` |
 | mDNS | `Net/MdnsAdvertiser.cs`: a child `dns-sd.exe`, the process is tied to a job object | `dns-sd` is built into macOS (`/usr/bin/dns-sd`, the same `-P` and `-R`); instead of a job object, kill the child process on exit. Or `NSNetService` / `DNSServiceRegister` |
 | Tray icon, gear window | `TrayContext` in `BridgeApp.cs`, `Ui/OverlayForm.cs` | a menu bar icon (`NSStatusItem`) and a borderless always-on-top window that does not take focus and lets clicks through |
-| Badges above the tiles | `Ui/JunctionHints.cs` | the same kind of always-on-top window; the logic is `engine.Junctions.Find()` every ~300 ms |
+| Badges above the tiles, menu hints | `Ui/ScreenHints.cs`, `Ui/FrameForm.cs` | the same kind of always-on-top window; the logic is `engine.Junctions.Find()` and the menu navigator every ~300 ms |
 | Screen capture, click | `WinScreen`, `WinPointer` | ScreenCaptureKit (or `CGWindowListCreateImage`), `CGEventPost` |
 | Keyboard | `WinKeyboard` (SendInput) | can be a stub: MyWhoosh on Windows does not see programmatic key presses anyway |
 | Console for a WinExe, install over SSH | `Program.cs` (`AttachConsole`), `scripts/laptop.ps1` | not needed |
@@ -66,8 +62,9 @@ A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avaloni
   service `0x1826` in the advertisement, for the right Click v2 by Zwift's manufacturer data (`0x094A`, first byte `0x0A`;
   the left one has `0x0B`), and store the CoreBluetooth identifier in the settings (as `scan` does now, only
   with a UUID instead of an address).
-- **The Click v2 falls asleep after ~66 s without presses**; the handshake and reads do not wake it. The bridge sends a
-  RESET (opcode `0x18` in sync RX) every ~50 s after connecting; the Click reboots and is back online in 3–5 s.
+- **The Click v2 falls asleep after ~66 s without presses**; the handshake and reads do not wake it. Unless the left
+  Click is connected and enabled (then neither sleeps), the bridge sends a RESET (opcode `0x18` in sync RX) every ~50 s
+  after connecting; the Click reboots and is back online in 3–5 s.
   On Windows it helps that the GATT session is not closed while the Click sleeps and Windows reconnects it by itself,
   whereas a fresh connection to a Click that has just woken up often fails. The CoreBluetooth equivalent is
   not to cancel `connect` to the peripheral: the connection request does not expire and fires when the Click shows up.
@@ -91,8 +88,8 @@ A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avaloni
   last reply every second, as qdomyos-zwift does). Without the notification it never takes control: no ERG targets
   at all (and after RequestControl nothing else), only a rare reconnect of its own sometimes got it going.
 - MyWhoosh sends grades (`SetSimulation`) only while the avatar is moving, and not at all if Gradient is off.
-- Steering and buttons go through OpenBikeControl (`_openbikecontrol._tcp`); in every MyWhoosh session you have to
-  press the OpenBikeControl icon → Yes once.
+- Steering and buttons go through OpenBikeControl (`_openbikecontrol._tcp`); in every MyWhoosh session the
+  OpenBikeControl icon → Yes has to be pressed once (the bridge does it on the device screen: `AutoObc`).
 
 ### Junctions
 - A turn can be chosen only by clicking the tile with the mouse: there is no key, no OpenBikeControl button (MyWhoosh
