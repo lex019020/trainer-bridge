@@ -373,6 +373,9 @@ Then, with the bridge running, in the device connection window:
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`. `MeterSmoothingS` (3) — the power meter's power is its mean over this
   many seconds (0: each reading as it comes); a single-sided crank's figure swings from one pedal stroke to the next.
+  `ErgPowerMatch` (true) — in ERG with the power meter's power sent to MyWhoosh, the trainer's target is scaled by how
+  much more the trainer reads than the meter (learned over the last minute of riding, in any mode), so that the meter
+  and MyWhoosh read the target; false: the trainer holds the target by its own reading.
 - `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
   and Cadence) at this address; empty (default): the trainer's. A device that takes one connection (a power meter,
   usually) is not found by MyWhoosh while the bridge holds it: a power meter chosen in Settings sends its power through
