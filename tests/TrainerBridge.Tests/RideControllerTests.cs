@@ -546,24 +546,53 @@ public class RideControllerTests
     }
 
     [Fact]
-    public void TheRideTimeCountsWhileTheBikeMovesFromTheRidesAndTheWorkoutsStart()
+    public void TheRideTimeRunsFromTheRidesStartStopsIncluded()
+    {
+        var ride = new Ride();
+        Assert.Null(ride.R.RideTime);
+        ride.RequestControl();
+        ride.Sim(0);
+        ride.Pedal(60);
+        ride.Now += TimeSpan.FromSeconds(10);                                   // a stop counts too
+        Assert.Equal(TimeSpan.FromSeconds(70), ride.R.RideTime);
+        Assert.Equal("1:10", RideClock.Format(ride.R.RideTime!.Value));
+        ride.Erg(150);                                                          // a workout within it: on
+        ride.Pedal(30);
+        var drop = ride.Now;                                                    // MyWhoosh back within the workout
+        ride.Link = new AppLink(1, drop, drop.AddSeconds(2));
+        ride.RequestControl();
+        Assert.Equal(TimeSpan.FromSeconds(100), ride.R.RideTime);
+    }
+
+    [Fact]
+    public void ANewRideStartsItsTimeFromZero()
     {
         var ride = new Ride();
         ride.RequestControl();
         ride.Sim(0);
         ride.Pedal(60);
-        ride.Pedal(10, rpm: 0, watts: 0, kmh: 0);                              // stopped: not counted
-        Assert.Equal(60, ride.R.Clock.Elapsed.TotalSeconds, 1);
-        Assert.Equal("1:00", RideClock.Format(ride.R.Clock.Elapsed));
-        ride.RequestControl();                                                  // a new ride
-        Assert.Equal(TimeSpan.Zero, ride.R.Clock.Elapsed);
+        ride.RequestControl();                                                  // the next ride (no workout before)
+        Assert.Equal(TimeSpan.Zero, ride.R.RideTime);
+    }
+
+    [Fact]
+    public void ARestartOfTheBridgeKeepsTheRidesTime()
+    {
+        var ride = new Ride();
+        var start = ride.Now.AddMinutes(-25);
+        ride.R.Restore(new BridgeState { RideStartUtc = start, SavedUtc = ride.Now.AddSeconds(-30) });
+        Assert.Equal(TimeSpan.FromMinutes(25), ride.R.RideTime);
+        ride.RequestControl();                                                  // MyWhoosh's first reconnect: the same ride
         ride.Sim(0);
-        ride.Pedal(20);
-        ride.Erg(150);                                                          // the workout's first target: from 0
-        ride.Pedal(30);
-        ride.Erg(200);                                                          // its next one: on
-        ride.Pedal(30);
-        Assert.Equal(60, ride.R.Clock.Elapsed.TotalSeconds, 1);
+        ride.Pedal(5);
+        Assert.Equal(TimeSpan.FromMinutes(25) + TimeSpan.FromSeconds(5), ride.R.RideTime);
+        ride.RequestControl();                                                  // a ride after it: from 0
+        Assert.Equal(TimeSpan.Zero, ride.R.RideTime);
+
+        // a state saved long ago: no ride going on
+        var later = new Ride();
+        later.R.Restore(new BridgeState { RideStartUtc = later.Now.AddHours(-2), SavedUtc = later.Now.AddMinutes(-40) });
+        Assert.Null(later.R.RideTime);
     }
 
     [Theory]

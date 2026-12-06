@@ -1022,7 +1022,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     {
         if (_rider is not null) KeepGear(_rider);
         new BridgeState { Gear = _ride.Gear, GearRatio = _ride.Chosen, ErgIntensity = _ride.ErgIntensity, OwnErgW = _ride.OwnW, Rider = _rider?.Name ?? _lastRider, Riders = _riders, Modes = _modesNoRider,
-            LeftZwiftUtc = _leftZwiftUtc, LeftNotEnabledUtc = _leftNotEnabledUtc }.Save();
+            LeftZwiftUtc = _leftZwiftUtc, LeftNotEnabledUtc = _leftNotEnabledUtc, RideStartUtc = _ride.Clock.StartUtc }.Save();
     }
 
     /// <summary>
@@ -1152,7 +1152,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0, Value: r.WindowValue, Unit: r.WindowUnit,
                 LeftClick: _left is null ? null : LeftLink.Dot, DownLetter: LeftInUse ? "−" : "B",
                 SimAvailable: r.SimAvailable, NextMode: r.NextMode.ToString().ToUpperInvariant(),
-                RideTime: r.Free || _ride.Clock.Elapsed.TotalSeconds < 1 ? null : RideClock.Format(_ride.Clock.Elapsed));
+                RideTime: r.Free || _ride.RideTime is not { } time ? null : RideClock.Format(time));
         }
     }
 
@@ -1239,6 +1239,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         {
             _ride.Stop();
             _trainer.SetDesired(null);
+            SaveState();   // (the ride's start for the next start: a restart keeps the ride's time)
         }
         await _trainer.ReleaseAsync();
         _cts.Cancel();

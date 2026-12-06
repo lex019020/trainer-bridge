@@ -1,21 +1,17 @@
 namespace TrainerBridge.Core;
 
 /// <summary>
-/// The ride's time on the cinema badge: from 0 when a ride or a workout starts, counted while the bike moves (as a
-/// ride app counts its moving time).
+/// The ride's time on the cinema badge: since the ride started in MyWhoosh (stops included); a restart of the bridge
+/// keeps it (state.json).
 /// </summary>
 public sealed class RideClock
 {
-    double _seconds;
+    /// <summary>When the ride started; null: none seen yet.</summary>
+    public DateTime? StartUtc { get; private set; }
 
-    public TimeSpan Elapsed => TimeSpan.FromSeconds(_seconds);
+    public void Start(DateTime utc) => StartUtc = utc;
 
-    public void Tick(double dt, bool moving)
-    {
-        if (moving && dt > 0) _seconds += dt;
-    }
-
-    public void Reset() => _seconds = 0;
+    public TimeSpan Elapsed(DateTime utcNow) => StartUtc is { } s && utcNow > s ? utcNow - s : TimeSpan.Zero;
 
     /// <summary>"m:ss", or "h:mm:ss" from an hour on.</summary>
     public static string Format(TimeSpan t) =>

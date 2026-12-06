@@ -12,7 +12,7 @@ public enum LinkDot { Off, Reconnecting, On }
 /// <param name="DownLetter">The button that steps down: B, or "−" while the left Click is in use.</param>
 /// <param name="SimAvailable">SIM can be chosen now (MyWhoosh sends grades; not during its ERG workout).</param>
 /// <param name="NextMode">Where B held goes: SIM, FLAT or ERG.</param>
-/// <param name="RideTime">The ride's or the workout's time while the bike moved (<see cref="RideClock"/>; null: none yet).</param>
+/// <param name="RideTime">The time since the ride started (<see cref="RideClock"/>; null: none yet).</param>
 public sealed record OverlayState(
     int Gear, int GearCount, string Mode, string Detail,
     LinkDot Trainer, LinkDot Click, LinkDot App, string? Warning, bool CanSwitch = false, string? Value = null, string? Unit = null,

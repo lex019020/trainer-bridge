@@ -71,8 +71,12 @@ sealed class RideController
     readonly RideSwitch _switch;
     /// <summary>The power ridden over the last few seconds (where the own ERG starts).</summary>
     double _powerAvg;
-    /// <summary>The ride's time (cinema badge): from 0 when a ride or a workout starts, while the bike moves.</summary>
+    /// <summary>The ride's time (cinema badge): since MyWhoosh started the ride.</summary>
     public RideClock Clock { get; } = new();
+    /// <summary>The ride's time now; null before a ride started.</summary>
+    public TimeSpan? RideTime => Clock.StartUtc is null ? null : Clock.Elapsed(_now());
+    /// <summary>The ride's start before a restart of the bridge, for MyWhoosh's first reconnect.</summary>
+    DateTime? _restoredRideStart;
     /// <summary>"+" / B presses in a ride, counted: the switch takes B's step back only when nothing was pressed since.</summary>
     long _ridePresses;
     /// <summary>What the switch did, in the gear window for a few seconds.</summary>
@@ -131,8 +135,8 @@ sealed class RideController
     }
 
     /// <summary>
-    /// A restart of the bridge keeps the gear (if within 2 h), the own ERG power, and the ERG intensity of the workout
-    /// (if within 30 min: for MyWhoosh's first reconnect).
+    /// A restart of the bridge keeps the gear (if within 2 h), the own ERG power, the ERG intensity of the workout (if
+    /// within 30 min: for MyWhoosh's first reconnect), and the ride's start (if within 10 min).
     /// </summary>
     public void Restore(BridgeState saved)
     {
@@ -147,6 +151,12 @@ sealed class RideController
         {
             _restoredIntensity = Math.Clamp(saved.ErgIntensity, _cfg.ErgIntensityMin, _cfg.ErgIntensityMax);
             Log.Info($"ERG intensity {_restoredIntensity} % will be restored when MyWhoosh reconnects");
+        }
+        // (the bridge saves its state as it stops: a ride going on then, minutes ago, goes on)
+        if (age <= TimeSpan.FromMinutes(10) && saved.RideStartUtc is { } start && _now() - start < TimeSpan.FromHours(12))
+        {
+            _restoredRideStart = start;
+            Clock.Start(start);
         }
     }
 
@@ -210,7 +220,9 @@ sealed class RideController
                     _restoredIntensity = null;
                     // a new ride: its workout starts in the start mode, not in one chosen within the last workout
                     _switch.EndWorkout();
-                    Clock.Reset();
+                    // the ride's time from now (the first time after a restart of the bridge: from the ride's start before it)
+                    Clock.Start(_restoredRideStart ?? _now());
+                    _restoredRideStart = null;
                 }
                 _workoutTargets = false;
                 _save();
@@ -228,7 +240,6 @@ sealed class RideController
             case FtmsOp.SetTargetPower when data.Length >= 3:
                 int before = _mode == AppMode.Erg ? _ergTarget : 0;
                 _ergTarget = BitConverter.ToInt16(data, 1);
-                if (!_workoutTargets) Clock.Reset();   // the workout's first target: its time from 0
                 _workoutTargets = true;
                 _ergSilence.Target();
                 SetMode(AppMode.Erg);
@@ -553,7 +564,6 @@ sealed class RideController
         // a shift settles over ShiftSmoothingS while riding on the gears (at once otherwise)
         _shift.Advance(_gears.Ratio, dt, OnGears ? _cfg.ShiftSmoothingS : 0);
         _powerAvg += (sample.PowerW - _powerAvg) * Math.Min(1, dt / 3);
-        Clock.Tick(dt, sample.TrainerSpeedKmh > 0 || sample.CadenceRpm > 0);
         return ComputeDesired(dt);
     }
 

@@ -23,6 +23,8 @@ public sealed class BridgeState
     public DateTime LeftZwiftUtc { get; set; }
     /// <summary>When the bridge last saw the left Click not enabled (its unlock challenge repeated).</summary>
     public DateTime LeftNotEnabledUtc { get; set; }
+    /// <summary>When the ride going on started (the cinema badge's time); null: none.</summary>
+    public DateTime? RideStartUtc { get; set; }
     public DateTime SavedUtc { get; set; }
 
     public static string DefaultPath => Path.Combine(BridgeConfig.DataDirectory, "state.json");
