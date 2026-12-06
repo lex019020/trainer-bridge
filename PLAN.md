@@ -749,3 +749,17 @@ A review of the whole repository (subagents per area) found bugs and duplication
   the screen they were offered on; a screen keeps its frame after a toast or a back-like exit; the garage's question
   leads back to the garage (graph); screens and buttons have names (`ScreenName`, `MenuTarget`), the timings live in
   `MenuTiming` with an injectable clock (the menu tests take 2 s, not 49).
+
+After the rides of 2026-12-05 and 2026-12-06, PRs #24–#29 (each checked on the laptop):
+- #24: the left Click's arrows pick the junction tiles (the right Click's letters steer then); a workout starts in the
+  start mode chosen on the screens a workout starts from (B held), and B held within a workout is for that workout.
+- #25: a sprint in a workout (`SprintJump` 2.0 × and `SprintMinW` 400 W) is ridden in the FLAT gears and ERG comes back
+  after it; coasting under ERG (power under 60 % of the target while the speed falls for 3 s) sends 0 rpm.
+- #26: `CadenceAddress`, the cadence from a power meter's crank turns or a cadence sensor (CSC).
+- #27: cinema mode (`Cinema`, `CinemaBadge`, `AppSound`): a badge over a full-screen film, MyWhoosh muted.
+- #28: the bridge's own Zwift pairing vouches for the left Click: no challenge at 30 s counts as enabled.
+- #29: the power meter's power is a 3 s mean (`PowerAverage`); a power meter chosen for the cadence is the bridge's
+  (`CadenceChoice`: it takes one connection); the badge shows the ride's time (`RideClock`, kept in `state.json`).
+- Next release: ERG matched to the power meter (#30, draft): on 2026-12-06 the left crank read 4 % under the trainer
+  early in a ride and 11 % two hours in, so the own ERG at 150 W showed ~135 W in MyWhoosh; which sensor drifts is not
+  known yet. Spin-down calibration (the D500 lists SpinDown in its FTMS features) is for later too.
