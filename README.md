@@ -33,7 +33,8 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
   0.50–3.50) or your own (easiest, hardest, step size), each with what it means for your weight. FLAT (a flat road)
   has gears of its own: 30 from 1.60 to 5.00, from easy spinning to a sprint in steps of about +10 % power.
 - **Left Zwift Click v2** (optional): its arrows move the frame in MyWhoosh menus and steer in a ride, "−" is easier.
-  Everything works with the right Click alone.
+  Everything works with the right Click alone; with the left one enabled (about once a day, over the internet: see
+  11) both work stably all ride, without restarts.
 - **Road feel**: the trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its
   parameters for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single
   command to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly

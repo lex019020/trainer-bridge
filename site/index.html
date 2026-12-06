@@ -53,6 +53,7 @@
         "A workout's sprints ridden in the gears",
         "MyWhoosh menu navigation and steering from the Click",
         "Starting MyWhoosh, pairing its devices and saving the ride from the Click",
+        "Both Zwift Clicks stable all ride, without restarts, once the left one is enabled",
         "Turns at junctions from the Click",
         "Cinema mode: a small badge over a full-screen film, MyWhoosh muted",
         "Cadence from the trainer, a power meter or a cadence sensor",
@@ -84,7 +85,7 @@
         { "@type": "Question", "name": "Can I watch a film while I ride?",
           "acceptedAnswer": { "@type": "Answer", "text": "Yes. While a film fills the screen in front of MyWhoosh (VLC, a browser's full-screen video), the gear window gives way to a small badge in that screen's corner with the gear or the workout's intensity, the mode, the power and the ride's time, and MyWhoosh's sound is off until it is in front again. The gears and the ride mode work as usual." } },
         { "@type": "Question", "name": "Does Trainer Bridge need the internet or an account?",
-          "acceptedAnswer": { "@type": "Answer", "text": "The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned off. The Zwift Click is another matter: for both Clicks to work without restarts the left one has to be enabled about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without that everything works, and the bridge restarts the Clicks about once a minute." } },
+          "acceptedAnswer": { "@type": "Answer", "text": "The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned off. The Zwift Click is another matter: for both Clicks to work stably, without restarts, the left one has to be enabled about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without that everything works, and the bridge restarts the Clicks about once a minute." } },
         { "@type": "Question", "name": "Is there a version for macOS?",
           "acceptedAnswer": { "@type": "Answer", "text": "Not yet. Trainer Bridge runs on Windows 10 and 11." } }
       ]
@@ -256,12 +257,13 @@
         </ul>
       </div>
       <div class="card">
-        <h3>Without restarts: the left Click enabled, over the internet</h3>
+        <h3>Stable all ride: the left Click enabled, over the internet</h3>
         <p>A Click v2 does not keep going by itself: the right one falls asleep 66 s after the last press, and the left
           one stops sending presses about 50 s after it connects unless Zwift has enabled it. So the bridge restarts them
           about once a minute; each is back in a few seconds, and a press in those seconds is lost.</p>
-        <p>With both Clicks, and the left one enabled, neither needs a restart: both work without a break. Enabling goes
-          through Zwift's servers, so it <b>needs the internet</b>, about once a day:</p>
+        <p>With both Clicks, and the left one enabled, they <b>work stably all ride long</b>: no restarts, no lost
+          presses, and after a drop the bridge connects them again by itself. Enabling goes through Zwift's servers,
+          so it <b>needs the internet</b>, about once a day:</p>
         <ul class="need">
           <li><b>the Zwift app</b> with a free Zwift account: pair the Click there, no ride needed. Once Zwift knows
             your Clicks, the bridge can do it for you when it starts MyWhoosh from the Click;</li>
@@ -295,8 +297,8 @@
           <li>Windows 10 or 11 with Bluetooth LE.</li>
           <li><a href="https://support.apple.com/en-us/106380">Apple Bonjour</a> (Bonjour Print Services): MyWhoosh finds the bridge through it.</li>
           <li>A smart trainer with Bluetooth FTMS. Calibrated on a Van Rysel D500 V2 with a Zwift Cog; on other trainers the gears work, the load may differ.</li>
-          <li>A right Zwift Click v2 for the gears; a left one is optional. For both to work without restarts the left
-            one is enabled about once a day over the internet (<a href="#click">how</a>).</li>
+          <li>A right Zwift Click v2 for the gears; a left one is optional. For both to work stably, without restarts,
+            the left one is enabled about once a day over the internet (<a href="#click">how</a>).</li>
           <li>MyWhoosh on the same PC, full screen on a 16:9 screen (menus, junctions, cinema mode and reading your
             weight need that), or on a device on the same network.</li>
         </ul>
@@ -307,7 +309,7 @@
           <li><a href="https://github.com/lex019020/trainer-bridge/releases/latest">Download</a> <code>TrainerBridge-&lt;version&gt;-win-x64.zip</code>, unzip it anywhere and run <code>TrainerBridge.exe</code>.</li>
           <li>The setup wizard checks the computer, finds the trainer and the Clicks (turn the pedals, press a button) and asks about you and the gears.</li>
           <li>In MyWhoosh, Settings → Equipment: Virtual Shifting off, Direct Connect on (and Reset H/W Save Data if MyWhoosh knew the trainer before). On the device screen pick “Trainer Bridge” as the smart trainer, power and cadence, or hold A on the Click and the bridge pairs it.</li>
-          <li>For the Clicks without restarts, choose in the settings how the left one gets enabled: the Zwift app or an unlock helper.</li>
+          <li>For stable Clicks, without restarts, choose in the settings how the left one gets enabled: the Zwift app or an unlock helper.</li>
           <li>Ride. The <a href="https://github.com/lex019020/trainer-bridge#readme">README</a> has every detail.</li>
         </ol>
       </div>
@@ -344,7 +346,7 @@
     <details>
       <summary>Does it need the internet or an account?</summary>
       <p>The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned
-        off. The Zwift Click is another matter: for both Clicks to work without restarts the left one has to be enabled
+        off. The Zwift Click is another matter: for both Clicks to work stably, without restarts, the left one has to be enabled
         about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without
         that everything works, and the bridge restarts the Clicks about once a minute.</p>
     </details>
