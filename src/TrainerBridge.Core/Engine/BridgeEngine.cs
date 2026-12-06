@@ -1137,8 +1137,11 @@ public sealed class BridgeEngine : IAsyncDisposable
             warn ??= r.Notice;
             if (_riderNotice is { } note)
             {
-                // read on the home screen or in the pause menu, where the gear window hides: shown once the ride shows
-                if (note.Until is null && Watcher.State.InRide) _riderNotice = note with { Until = DateTime.UtcNow.AddSeconds(8) };
+                // read on the home screen or in the pause menu, where the gear window hides: shown once the ride shows,
+                // or once it is ridden with MyWhoosh behind another window (a film in cinema mode: the badge shows it; the
+                // screen is not seen then, and the notice stayed until MyWhoosh came to the front again)
+                bool rideShows = Watcher.State.InRide || (!Watcher.State.MyWhooshInFront && !r.Free && r.ModeName != "Idle" && TrainerSpeedKmh() > 0);
+                if (note.Until is null && rideShows) _riderNotice = note with { Until = DateTime.UtcNow.AddSeconds(8) };
                 else if (note.Until is { } until && DateTime.UtcNow > until) _riderNotice = null;
                 warn ??= _riderNotice?.Text;
             }
@@ -1148,7 +1151,8 @@ public sealed class BridgeEngine : IAsyncDisposable
             return new OverlayState(r.Gear, r.GearCount, r.WindowMode, r.WindowDetail, trainer, click, app, warn,
                 CanSwitch: _cfg.RideSwitch && _dircon?.ClientCount > 0, Value: r.WindowValue, Unit: r.WindowUnit,
                 LeftClick: _left is null ? null : LeftLink.Dot, DownLetter: LeftInUse ? "−" : "B",
-                SimAvailable: r.SimAvailable, NextMode: r.NextMode.ToString().ToUpperInvariant());
+                SimAvailable: r.SimAvailable, NextMode: r.NextMode.ToString().ToUpperInvariant(),
+                RideTime: r.Free || _ride.Clock.Elapsed.TotalSeconds < 1 ? null : RideClock.Format(_ride.Clock.Elapsed));
         }
     }
 

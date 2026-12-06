@@ -71,6 +71,8 @@ sealed class RideController
     readonly RideSwitch _switch;
     /// <summary>The power ridden over the last few seconds (where the own ERG starts).</summary>
     double _powerAvg;
+    /// <summary>The ride's time (cinema badge): from 0 when a ride or a workout starts, while the bike moves.</summary>
+    public RideClock Clock { get; } = new();
     /// <summary>"+" / B presses in a ride, counted: the switch takes B's step back only when nothing was pressed since.</summary>
     long _ridePresses;
     /// <summary>What the switch did, in the gear window for a few seconds.</summary>
@@ -208,6 +210,7 @@ sealed class RideController
                     _restoredIntensity = null;
                     // a new ride: its workout starts in the start mode, not in one chosen within the last workout
                     _switch.EndWorkout();
+                    Clock.Reset();
                 }
                 _workoutTargets = false;
                 _save();
@@ -225,6 +228,7 @@ sealed class RideController
             case FtmsOp.SetTargetPower when data.Length >= 3:
                 int before = _mode == AppMode.Erg ? _ergTarget : 0;
                 _ergTarget = BitConverter.ToInt16(data, 1);
+                if (!_workoutTargets) Clock.Reset();   // the workout's first target: its time from 0
                 _workoutTargets = true;
                 _ergSilence.Target();
                 SetMode(AppMode.Erg);
@@ -549,6 +553,7 @@ sealed class RideController
         // a shift settles over ShiftSmoothingS while riding on the gears (at once otherwise)
         _shift.Advance(_gears.Ratio, dt, OnGears ? _cfg.ShiftSmoothingS : 0);
         _powerAvg += (sample.PowerW - _powerAvg) * Math.Min(1, dt / 3);
+        Clock.Tick(dt, sample.TrainerSpeedKmh > 0 || sample.CadenceRpm > 0);
         return ComputeDesired(dt);
     }
 
@@ -736,7 +741,7 @@ sealed class RideController
                 RideMode.Sim => ("SIM", $"{_appSim.GradePercent:0.0} %  {SimWattsText()}", null, null),
                 RideMode.Flat when _mode == AppMode.Erg => ("FLAT", $"workout  {SimWattsText()}", null, null),
                 RideMode.Flat when _flatAfterWorkout => ("FLAT", $"after workout  {SimWattsText()}", null, null),
-                RideMode.Flat => ("FLAT", $"0 %  {SimWattsText()}", null, (string?)null),
+                RideMode.Flat => ("FLAT", SimWattsText(), null, (string?)null),
                 // the big number is the gear: "+" / "−" shift in a sprint
                 RideMode.Erg when _mode == AppMode.Erg && _sprint is not null => ("SPRINT", $"target {ErgWatts()}  now {_sample.PowerW} W", null, null),
                 RideMode.Erg when _mode == AppMode.Erg => ("ERG", $"target {_targetW} W", _ergIntensity.ToString(), "%"),

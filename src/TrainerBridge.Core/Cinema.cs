@@ -1,6 +1,28 @@
 namespace TrainerBridge.Core;
 
 /// <summary>
+/// The ride's time on the cinema badge: from 0 when a ride or a workout starts, counted while the bike moves (as a
+/// ride app counts its moving time).
+/// </summary>
+public sealed class RideClock
+{
+    double _seconds;
+
+    public TimeSpan Elapsed => TimeSpan.FromSeconds(_seconds);
+
+    public void Tick(double dt, bool moving)
+    {
+        if (moving && dt > 0) _seconds += dt;
+    }
+
+    public void Reset() => _seconds = 0;
+
+    /// <summary>"m:ss", or "h:mm:ss" from an hour on.</summary>
+    public static string Format(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+}
+
+/// <summary>
 /// Cinema mode: another app fills a screen in front of MyWhoosh (a film in VLC, a browser's full-screen video) while
 /// MyWhoosh runs. The gear window then gives way to a small badge in the top left corner of that screen, and MyWhoosh's
 /// sound goes off until the film leaves the front (<see cref="BridgeConfig.CinemaMode"/>,

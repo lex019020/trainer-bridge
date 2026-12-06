@@ -133,7 +133,7 @@ static class Program
             (new OverlayState(11, 24, "SIM", "1.5 %  145 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
                 LeftClick: LinkDot.Reconnecting, DownLetter: "−"), null),
             // FLAT in free ride, and in a workout (no SIM there: MyWhoosh sends no grades with its ERG on)
-            (new OverlayState(11, 30, "FLAT", "0 %  132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
+            (new OverlayState(11, 30, "FLAT", "132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
                 LeftClick: LinkDot.On, DownLetter: "−", NextMode: "ERG"), null),
             (new OverlayState(12, 24, "FLAT", "workout  140 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
                 SimAvailable: false, NextMode: "ERG"), new HoldProgress("B", HoldStage.Started, now.AddMilliseconds(-1900), 3000, "ERG / SIM")),
@@ -162,9 +162,10 @@ static class Program
         string path = a.FirstOrDefault() ?? "badge.png";
         var states = new[]
         {
-            new OverlayState(12, 24, "SIM", "3.2 %  245 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true),
-            new OverlayState(11, 30, "FLAT", "0 %  132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true),
-            new OverlayState(12, 24, "ERG", "target 180 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "100", "%"),
+            new OverlayState(12, 24, "SIM", "3.2 %  245 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, RideTime: "1:23:45"),
+            new OverlayState(11, 30, "FLAT", "132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, RideTime: "24:05"),
+            new OverlayState(11, 30, "FLAT", "132 W", LinkDot.On, LinkDot.On, LinkDot.On, "Rider · 70 kg", true, RideTime: "0:07"),
+            new OverlayState(12, 24, "ERG", "target 180 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "100", "%", RideTime: "12:30"),
             new OverlayState(12, 24, "ERG", "own  now 183 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "185", "W"),
             new OverlayState(24, 30, "SPRINT", "target 844  now 812 W", LinkDot.On, LinkDot.On, LinkDot.On, "SPRINT: gear 24", true),
             new OverlayState(12, 24, "—", "trainer free", LinkDot.On, LinkDot.On, LinkDot.Off, "waiting for MyWhoosh", false),

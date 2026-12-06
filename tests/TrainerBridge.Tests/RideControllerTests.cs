@@ -544,4 +544,48 @@ public class RideControllerTests
         ride.Erg(495);                                                          // in FLAT a sprint is the gears anyway
         Assert.False(ride.R.Sprinting);
     }
+
+    [Fact]
+    public void TheRideTimeCountsWhileTheBikeMovesFromTheRidesAndTheWorkoutsStart()
+    {
+        var ride = new Ride();
+        ride.RequestControl();
+        ride.Sim(0);
+        ride.Pedal(60);
+        ride.Pedal(10, rpm: 0, watts: 0, kmh: 0);                              // stopped: not counted
+        Assert.Equal(60, ride.R.Clock.Elapsed.TotalSeconds, 1);
+        Assert.Equal("1:00", RideClock.Format(ride.R.Clock.Elapsed));
+        ride.RequestControl();                                                  // a new ride
+        Assert.Equal(TimeSpan.Zero, ride.R.Clock.Elapsed);
+        ride.Sim(0);
+        ride.Pedal(20);
+        ride.Erg(150);                                                          // the workout's first target: from 0
+        ride.Pedal(30);
+        ride.Erg(200);                                                          // its next one: on
+        ride.Pedal(30);
+        Assert.Equal(60, ride.R.Clock.Elapsed.TotalSeconds, 1);
+    }
+
+    [Theory]
+    [InlineData(0, "0:00")]
+    [InlineData(65, "1:05")]
+    [InlineData(3599, "59:59")]
+    [InlineData(3600, "1:00:00")]
+    [InlineData(5025, "1:23:45")]
+    public void TheRideTimeReadsAsAClock(int seconds, string text) =>
+        Assert.Equal(text, RideClock.Format(TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public void FlatSaysNoGrade()
+    {
+        var ride = new Ride(new BridgeConfig());
+        ride.RequestControl();
+        ride.Sim(4);
+        for (int i = 0; i < 3 && ride.R.RideModeNow != RideMode.Flat; i++) ride.R.Toggle("click B held");
+        Assert.Equal(RideMode.Flat, ride.R.RideModeNow);
+        ride.Pedal(1);
+        var s = ride.R.Snapshot();
+        Assert.Equal("FLAT", s.WindowMode);
+        Assert.DoesNotContain("%", s.WindowDetail);
+    }
 }
