@@ -13,6 +13,9 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 [Questions and ideas](https://github.com/lex019020/trainer-bridge/issues)
 
 <p>
+  <img src="docs/screenshots/ride.webp" alt="MyWhoosh in a workout just before a junction, with the gear window at the bottom left (100 % in ERG, target 124 W, both Clicks) and the same window enlarged beside it">
+</p>
+<p>
   <img src="docs/screenshots/setup-devices.png" width="49%" alt="Setup wizard, step 2: the trainer and the right Zwift Click found and ready, the left Click optional">
   <img src="docs/screenshots/settings-gears.png" width="49%" alt="Settings, Gears, full screen on 1920×1080: SIM tables as in Zwift, for climbs, in fine steps or your own beside FLAT's own gears, each drawn on a line">
 </p>
@@ -324,7 +327,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
     (`LeftClickKeepAliveSeconds`), the right one every 50 s, at a pause in the presses; each is back in a few seconds,
     and presses in those seconds are lost. Enabled, with both Clicks in use together, neither needs a restart: both
     work without a break (with the left one connected the right one does not fall asleep). The right Click alone is
-    restarted every 50 s either way. Two ways to enable it (`ClickUnlockBy`):
+    restarted every 50 s either way. Enabling goes through Zwift's servers, so it needs the internet (about once a
+    day); without it everything works, with the restarts. Two ways to enable it (`ClickUnlockBy`):
     - **The Zwift app** (a free Zwift account is enough): pair the Click there (start Zwift, let it find the Click,
       close it: no ride needed); it stays enabled for about a day, through reconnects and restarts. Before the bridge
       can do it for you, start Zwift once, sign in and pair the trainer and both Clicks there, so that Zwift finds them

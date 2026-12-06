@@ -38,6 +38,7 @@
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "image": "https://lex019020.github.io/trainer-bridge/social-preview.png",
       "screenshot": [
+        "https://lex019020.github.io/trainer-bridge/screenshots/ride.webp",
         "https://lex019020.github.io/trainer-bridge/screenshots/settings-gears.png",
         "https://lex019020.github.io/trainer-bridge/screenshots/setup-devices.png",
         "https://lex019020.github.io/trainer-bridge/screenshots/gear-window.png",
@@ -51,6 +52,7 @@
         "Workout intensity from the Click",
         "A workout's sprints ridden in the gears",
         "MyWhoosh menu navigation and steering from the Click",
+        "Starting MyWhoosh, pairing its devices and saving the ride from the Click",
         "Turns at junctions from the Click",
         "Cinema mode: a small badge over a full-screen film, MyWhoosh muted",
         "Cadence from the trainer, a power meter or a cadence sensor",
@@ -78,11 +80,11 @@
         { "@type": "Question", "name": "Which trainers work with Trainer Bridge?",
           "acceptedAnswer": { "@type": "Answer", "text": "A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one." } },
         { "@type": "Question", "name": "Does MyWhoosh have to run on the same computer?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen." } },
+          "acceptedAnswer": { "@type": "Answer", "text": "No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Menus, turns at junctions, cinema mode and reading your weight need MyWhoosh full screen on the same Windows computer, because the bridge reads its screen." } },
         { "@type": "Question", "name": "Can I watch a film while I ride?",
           "acceptedAnswer": { "@type": "Answer", "text": "Yes. While a film fills the screen in front of MyWhoosh (VLC, a browser's full-screen video), the gear window gives way to a small badge in that screen's corner with the gear or the workout's intensity, the mode, the power and the ride's time, and MyWhoosh's sound is off until it is in front again. The gears and the ride mode work as usual." } },
         { "@type": "Question", "name": "Does Trainer Bridge need the internet or an account?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. It talks to GitHub only to look for a newer release, and that can be turned off." } },
+          "acceptedAnswer": { "@type": "Answer", "text": "The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned off. The Zwift Click is another matter: for both Clicks to work without restarts the left one has to be enabled about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without that everything works, and the bridge restarts the Clicks about once a minute." } },
         { "@type": "Question", "name": "Is there a version for macOS?",
           "acceptedAnswer": { "@type": "Answer", "text": "Not yet. Trainer Bridge runs on Windows 10 and 11." } }
       ]
@@ -139,6 +141,9 @@
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; }
   .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .card p + p, .card p + ul, .card ul + p { margin-top: 8px; }
+  .card ul.need { color: var(--muted); font-size: 15px; }
+  .card ul.need b, .card p b { color: var(--text); font-weight: 600; }
   .flow { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; justify-content: center; margin: 8px 0 14px; }
   .node { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; text-align: center; min-width: 170px; }
   .node b { display: block; }
@@ -176,6 +181,7 @@
     <a class="brand" href="./"><img src="logo.png" width="32" height="32" alt="">Trainer Bridge</a>
     <nav aria-label="Sections">
       <a href="#features">Features</a>
+      <a href="#click">Zwift Click</a>
       <a href="#how">How it works</a>
       <a href="#start">Get started</a>
       <a href="#faq">Questions</a>
@@ -195,16 +201,22 @@
         <a class="btn primary" href="https://github.com/lex019020/trainer-bridge/releases/latest">Download for Windows</a>
         <a class="btn" href="https://github.com/lex019020/trainer-bridge">Source on GitHub</a>
       </div>
-      <p class="small">Version VERSION · Windows 10/11 · one self-contained .exe, no .NET needed · GPL-3.0 · no account</p>
+      <p class="small">Version VERSION · Windows 10/11 · one self-contained .exe, no .NET needed · GPL-3.0</p>
     </div>
-    <img class="shot" src="screenshots/settings-gears.png" width="1016" height="759"
+    <img class="shot" src="screenshots/settings-gears.png" width="1536" height="826"
          alt="Trainer Bridge settings, Gears page: gear tables as in Zwift, for climbs, in fine steps or your own, with the gears drawn on a line">
+  </div>
+
+  <div class="strip">
+    <img src="screenshots/ride.webp" width="1048" height="383"
+         alt="MyWhoosh in a workout on a city road just before a junction, with the gear window at the bottom left: 100 % in ERG, target 124 W, both Clicks connected; beside it the same window enlarged, lines showing where it sits">
+    <p class="caption">In a ride the gear window sits at the bottom left of MyWhoosh, above its Menu button: here a workout in ERG at 100 % (124 W) with both Clicks, just before a junction. The riders' names on the right are blurred.</p>
   </div>
 
   <div class="strip">
     <img src="screenshots/gear-window.png" width="924" height="148" loading="lazy"
          alt="The gear window over MyWhoosh: gear 12 of 24 in SIM, a workout at 105 % in ERG while B is held to switch, and gear 11 of FLAT's 30 with both Clicks; at the bottom of each, green drawings of the trainer, the Clicks and the screen">
-    <p class="caption">The gear window sits over MyWhoosh: the gear or the workout's intensity, the ride mode, and a drawing for each link (the trainer, each Click, MyWhoosh): green when connected, amber while it reconnects, red and struck through when it is not.</p>
+    <p class="caption">The gear window shows the gear or the workout's intensity, the ride mode, the grade and power or the target, and a drawing for each link (the trainer, each Click, MyWhoosh): green when connected, amber while it reconnects, red and struck through when it is not.</p>
   </div>
 
   <div class="strip">
@@ -216,15 +228,48 @@
   <section id="features">
     <h2>What it does</h2>
     <div class="grid">
-      <div class="card"><h3>Virtual gears</h3><p>“+” is harder, “B” is easier; hold to keep shifting. Gears as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), in fine steps (30) or your own table, each explained for your weight. On a flat road (FLAT) the gears are its own: 30 from easy spinning to a sprint.</p></div>
+      <div class="card"><h3>Virtual gears</h3><p>“+” is harder, “B” (or the left Click's “−”) is easier; hold to keep shifting. Gears as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), in fine steps (30) or your own table, each explained for your weight. On a flat road (FLAT) the gears are its own: 30 from easy spinning to a sprint.</p></div>
       <div class="card"><h3>Road feel</h3><p>The trainer computes the road physics itself (FTMS simulation) with the grades from MyWhoosh, so resistance answers your cadence at once, and each shift is one command.</p></div>
       <div class="card"><h3>Cadence</h3><p>The trainer's, checked against its speed and 0 soon after you stop pedalling; or the pedals' own, from a power meter or a cadence sensor on the bike.</p></div>
       <div class="card"><h3>ERG, SIM and FLAT</h3><p>Hold B for 3 seconds to switch. In a workout the trainer holds MyWhoosh's target and the Click changes the intensity by 5 %; a workout starts in the mode you set before it. In free ride ERG holds a power of your own.</p></div>
       <div class="card"><h3>Sprints in the gears</h3><p>When a workout ridden in ERG jumps to a sprint (twice the target before and 400 W or more), the trainer lets go and you sprint in the FLAT gears, from one that suits your cadence; ERG again after it.</p></div>
       <div class="card"><h3>Cinema mode</h3><p>Watching a film full screen in front of MyWhoosh? The gear window gives way to a small badge in that screen's corner, and MyWhoosh goes quiet until it is back in front.</p></div>
-      <div class="card"><h3>Menus and steering</h3><p>A left Zwift Click v2 (optional) moves the frame in MyWhoosh menus and steers on the road; everything else works with the right Click alone.</p></div>
+      <div class="card"><h3>MyWhoosh from the Click</h3><p>A frame jumps between MyWhoosh's buttons and “+” presses one, so menus, workouts and routes need no mouse; Z and A steer on the road. The Click also starts MyWhoosh, pairs the devices on its device screen and saves the ride at the end.</p></div>
       <div class="card"><h3>Turns at junctions</h3><p>Z turns left, Y goes straight, A turns right (with the left Click its ←, ↑ and →): the bridge finds MyWhoosh's turn tiles on the screen and picks one.</p></div>
-      <div class="card"><h3>Easy to set up and keep</h3><p>A setup wizard checks the computer and finds the trainer and Clicks; the app remembers your gear and modes and updates itself while you are not riding.</p></div>
+      <div class="card"><h3>Easy to set up and keep</h3><p>A setup wizard checks the computer and finds the trainer and Clicks. The bridge reads your weight from MyWhoosh, remembers each rider's gear and modes, and updates itself while you are not riding.</p></div>
+    </div>
+  </section>
+
+  <section id="click">
+    <h2>The Zwift Click v2</h2>
+    <div class="two">
+      <div class="card">
+        <h3>What each Click does</h3>
+        <ul class="need">
+          <li><b>The right Click</b> is all you need. “+” and B shift (in a workout they change the intensity by 5 %, in
+            your own ERG the power by 10 W), and B held for 3 seconds switches SIM, FLAT and ERG. In menus Y, Z, A and B
+            move the frame and “+” presses. On the road Z, Y and A pick a turn at a junction, Z and A held steer, and Y
+            held pauses.</li>
+          <li><b>A left Click</b> (optional) adds “−” for an easier gear, so that B only switches the mode, and arrows
+            that move the frame in menus, steer and pick turns.</li>
+          <li>The gear window shows each Click's link and warns when a battery is at 25 % or less.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Without restarts: the left Click enabled, over the internet</h3>
+        <p>A Click v2 does not keep going by itself: the right one falls asleep 66 s after the last press, and the left
+          one stops sending presses about 50 s after it connects unless Zwift has enabled it. So the bridge restarts them
+          about once a minute; each is back in a few seconds, and a press in those seconds is lost.</p>
+        <p>With both Clicks, and the left one enabled, neither needs a restart: both work without a break. Enabling goes
+          through Zwift's servers, so it <b>needs the internet</b>, about once a day:</p>
+        <ul class="need">
+          <li><b>the Zwift app</b> with a free Zwift account: pair the Click there, no ride needed. Once Zwift knows
+            your Clicks, the bridge can do it for you when it starts MyWhoosh from the Click;</li>
+          <li><b>or an unlock helper</b>: it does not come with the bridge, ask the developer at
+            <a href="mailto:lex019020@proton.me">lex019020@proton.me</a>.</li>
+        </ul>
+        <p>Without it everything works, with the restarts. The right Click alone is always restarted.</p>
+      </div>
     </div>
   </section>
 
@@ -250,8 +295,10 @@
           <li>Windows 10 or 11 with Bluetooth LE.</li>
           <li><a href="https://support.apple.com/en-us/106380">Apple Bonjour</a> (Bonjour Print Services): MyWhoosh finds the bridge through it.</li>
           <li>A smart trainer with Bluetooth FTMS. Calibrated on a Van Rysel D500 V2 with a Zwift Cog; on other trainers the gears work, the load may differ.</li>
-          <li>A right Zwift Click v2 for the gears; a left one is optional.</li>
-          <li>MyWhoosh on the same PC (needed for menus and junctions) or on a device on the same network.</li>
+          <li>A right Zwift Click v2 for the gears; a left one is optional. For both to work without restarts the left
+            one is enabled about once a day over the internet (<a href="#click">how</a>).</li>
+          <li>MyWhoosh on the same PC, full screen on a 16:9 screen (menus, junctions, cinema mode and reading your
+            weight need that), or on a device on the same network.</li>
         </ul>
       </div>
       <div class="card">
@@ -259,7 +306,8 @@
         <ol class="steps">
           <li><a href="https://github.com/lex019020/trainer-bridge/releases/latest">Download</a> <code>TrainerBridge-&lt;version&gt;-win-x64.zip</code>, unzip it anywhere and run <code>TrainerBridge.exe</code>.</li>
           <li>The setup wizard checks the computer, finds the trainer and the Clicks (turn the pedals, press a button) and asks about you and the gears.</li>
-          <li>In MyWhoosh, Settings → Equipment: Virtual Shifting off, Direct Connect on. Pick “Trainer Bridge” as the smart trainer, power and cadence.</li>
+          <li>In MyWhoosh, Settings → Equipment: Virtual Shifting off, Direct Connect on (and Reset H/W Save Data if MyWhoosh knew the trainer before). On the device screen pick “Trainer Bridge” as the smart trainer, power and cadence, or hold A on the Click and the bridge pairs it.</li>
+          <li>For the Clicks without restarts, choose in the settings how the left one gets enabled: the Zwift app or an unlock helper.</li>
           <li>Ride. The <a href="https://github.com/lex019020/trainer-bridge#readme">README</a> has every detail.</li>
         </ol>
       </div>
@@ -282,8 +330,9 @@
     </details>
     <details>
       <summary>Does MyWhoosh have to run on the same computer?</summary>
-      <p>No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at
-        junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen.</p>
+      <p>No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Menus, turns
+        at junctions, cinema mode and reading your weight need MyWhoosh full screen on the same Windows computer,
+        because the bridge reads its screen.</p>
     </details>
     <details>
       <summary>Can I watch a film while I ride?</summary>
@@ -294,7 +343,10 @@
     </details>
     <details>
       <summary>Does it need the internet or an account?</summary>
-      <p>No. It talks to GitHub only to look for a newer release, and that can be turned off.</p>
+      <p>The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned
+        off. The Zwift Click is another matter: for both Clicks to work without restarts the left one has to be enabled
+        about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without
+        that everything works, and the bridge restarts the Clicks about once a minute.</p>
     </details>
     <details>
       <summary>Is there a version for macOS?</summary>
