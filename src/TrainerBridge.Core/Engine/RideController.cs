@@ -495,7 +495,7 @@ sealed class RideController
                 Notice("click B held: ERG as the workout asks (this workout only)", "ERG: the workout's power");
                 break;
             default:
-                Notice($"click B held: own ERG {_switch.OwnW} W (+ / {down}: ±{_switch.StepW} W)", $"ERG {_switch.OwnW} W: + / {down} ±{_switch.StepW} W");
+                Notice($"click B held: own ERG {_switch.OwnW} W (+ / {down}: ±{_switch.StepW} W)", $"own ERG: + / {down} ±{_switch.StepW} W");
                 break;
         }
         _save();
@@ -755,7 +755,9 @@ sealed class RideController
                 // the big number is the gear: "+" / "−" shift in a sprint
                 RideMode.Erg when _mode == AppMode.Erg && _sprint is not null => ("SPRINT", $"target {ErgWatts()}  now {_sample.PowerW} W", null, null),
                 RideMode.Erg when _mode == AppMode.Erg => ("ERG", $"target {_targetW} W", _ergIntensity.ToString(), "%"),
-                _ => ("ERG", $"own  now {_sample.PowerW} W", _switch.OwnW.ToString(), "W"),
+                // the own ERG: its power is the big number (in W, where the workout's ERG has a %), so no "own" and no
+                // second target: cinema mode's badge puts it all on one line ("150 W  ERG  own  now 150 W" read as nonsense)
+                _ => ("ERG", $"now {_sample.PowerW} W", _switch.OwnW.ToString(), "W"),
             };
         string? notice = _switchNotice is { } sn && _now() <= sn.Until ? sn.Text : null;
         return new RideSnapshot(Free, ModeName, _gears.Gear, _gears.Count, _gears.Ratio, _targetW,

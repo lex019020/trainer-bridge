@@ -149,7 +149,8 @@ public class RideControllerTests
         ride.R.Toggle("B");                                                     // the own ERG at the power ridden now
         Assert.Equal(RideMode.Erg, ride.R.RideModeNow);
         Assert.Equal(new TrainerCommand.Power(185), ride.Applied[^1]);
-        Assert.Equal("ERG 185 W: + / B ±10 W", ride.R.Snapshot().Notice);
+        Assert.Equal("own ERG: + / B ±10 W", ride.R.Snapshot().Notice);
+        Assert.Equal("now 183 W", ride.R.Snapshot().WindowDetail);            // the target is the big number
         ride.Press(ClickButtons.Plus);
         Assert.Equal(new TrainerCommand.Power(195), ride.Applied[^1]);
         Assert.Equal(("OwnErg", "195", "W"), (ride.R.Snapshot().ModeName, ride.R.Snapshot().WindowValue, ride.R.Snapshot().WindowUnit));
