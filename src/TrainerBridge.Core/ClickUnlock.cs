@@ -19,7 +19,9 @@ public enum ClickUnlock
 /// at all); enabled, it sends the first one only by then. So a challenge in the repeat window (or a second one) before
 /// <see cref="DecideAt"/> means not enabled; an early challenge and nothing else by then means enabled; no challenge at
 /// all stays unknown (the first one can be missed while the link is set up, and a reconnect without a reboot brings
-/// none). A challenge from <see cref="DecideAt"/> on says nothing: an enabled puck sends one now and then too (seen
+/// none), unless a pairing the bridge trusts vouches for the puck: then it is enabled (2026-12-06: the bridge's own
+/// Zwift step paired it, the bridge's next connection brought no challenge, and the RESET for "unknown" was needless;
+/// after it, one challenge and no repeat said enabled). A challenge from <see cref="DecideAt"/> on says nothing: an enabled puck sends one now and then too (seen
 /// about 90 s after a reboot, and 37 s into a reconnect without one) and goes on sending presses. A button frame after
 /// <see cref="LockAfter"/> proves it enabled, whatever came before; a lock frame (<see cref="ZwiftClick.IsLock"/>,
 /// other firmware) proves it not.
@@ -87,7 +89,11 @@ public sealed class LeftUnlockCheck
         lock (_gate) return _start == DateTime.MinValue ? TimeSpan.Zero : now - _start;
     }
 
-    public ClickUnlock Verdict(DateTime now)
+    /// <param name="vouched">
+    /// A pairing the bridge trusts vouches for the puck (the Zwift app paired it lately, and it was not seen not enabled
+    /// since): no challenge at all by <see cref="DecideAt"/> is enabled then, not unknown.
+    /// </param>
+    public ClickUnlock Verdict(DateTime now, bool vouched = false)
     {
         lock (_gate)
         {
@@ -96,9 +102,15 @@ public sealed class LeftUnlockCheck
             // presses still coming after the time a not enabled puck stops: that is the proof, whatever the challenges said
             if (_framesAfterLock) return ClickUnlock.Enabled;
             if (_repeat) return ClickUnlock.NotEnabled;
-            if (now - _start >= DecideAt && _early) return ClickUnlock.Enabled;
+            if (now - _start >= DecideAt && (_early || (vouched && _challenges == 0))) return ClickUnlock.Enabled;
             return ClickUnlock.Unknown;
         }
+    }
+
+    /// <summary>No challenge came on this connection (yet): an enabled verdict then rests on the pairing that vouched.</summary>
+    public bool NoChallenge
+    {
+        get { lock (_gate) return _challenges == 0; }
     }
 
     /// <summary>The verdict in words, for the log and the status.</summary>

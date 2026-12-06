@@ -168,6 +168,14 @@ public sealed class BridgeEngine : IAsyncDisposable
             // and left to the Zwift app while that pairs it (one app at a time)
             _left.ConnectWhen = () => Zwift is not { Busy: true } && (AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2)));
             _left.UnlockHelper = helper;
+            // the bridge's own Zwift step paired it lately (within ZwiftUnlockHours, as for the next step) and it was not
+            // seen not enabled since: a connection with no challenge at all (a reconnect without a reboot, as right after
+            // the Zwift app) is enabled and needs no RESET, nor does the right one then (2026-12-06: one RESET each, needless)
+            if (Zwift is not null)
+            {
+                var trust = TimeSpan.FromHours(cfg.ZwiftUnlockHours);
+                _left.VouchedWhen = () => _leftZwiftUtc > _leftNotEnabledUtc && DateTime.UtcNow - _leftZwiftUtc < trust;
+            }
             // with the left puck connected and enabled (so not rebooted by its own keep-alive) the right one does not
             // sleep: it needs no RESET then (tried live: idle 136 s, 70 s past its usual sleep)
             if (cfg.LeftClickKeepAlive != ClickKeepAlive.Reset)
