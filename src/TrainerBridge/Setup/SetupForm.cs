@@ -288,7 +288,8 @@ public sealed class SetupForm : Form
         else _cadence.SelectedIndex = 0;
         var cadenceGroup = new SettingsGroup { Margin = new Padding(0, 0, 0, 8) };
         var cadenceRow = cadenceGroup.AddRow("Cadence", "for MyWhoosh and the gears: the trainer's, or the crank turns of a power meter or a cadence " +
-            "sensor on the bike: found when it is awake, or type its address (MyWhoosh may stay connected to it)", _cadence);
+            "sensor on the bike: found when it is awake, or type its address. A power meter chosen here sends its power through the " +
+            "bridge too: MyWhoosh cannot pair it then", _cadence);
         _wrapped.Add((cadenceRow.Description!, 350));
         p2.Controls.Add(cadenceGroup);
         _unlock.SelectedIndexChanged += (_, _) => { ExplainUnlock(); Wrap(); };
@@ -582,6 +583,10 @@ public sealed class SetupForm : Form
             ["InstallUpdates"] = _installUpdates.Checked,
         };
         foreach (var (key, value) in _gears.Values()) values[key] = value;
+        // (a power meter for the cadence: its power through the bridge too, MyWhoosh cannot pair it then)
+        string cadence = (string)values["CadenceAddress"]!;
+        bool meter = _scan.OfKind(DeviceKind.PowerMeter).Any(d => DeviceScan.Parse(cadence) == d.Address);
+        foreach (var (key, value) in CadenceChoice.PowerFor(_cfg, cadence, meter)) values[key] = value;
         // (looked up off the UI thread; not done yet, seconds after the window opened: the saved one stays)
         if (_myWhoosh is { IsCompletedSuccessfully: true } found)
         {

@@ -9,6 +9,7 @@ namespace TrainerBridge.Ble;
 sealed class PowerMeterClient : BleLink, IPowerMeterDevice
 {
     readonly CrankCadence _cadence = new();
+    readonly PowerAverage _average = new();
     GattDeviceService? _svc;
     GattCharacteristic? _measurement;
 
@@ -18,6 +19,7 @@ sealed class PowerMeterClient : BleLink, IPowerMeterDevice
     public int? LastPowerW { get; private set; }
     public double? LastCadence => _cadence.Rpm;
     public DateTime LastDataUtc { get; private set; }
+    public int? AveragePowerW(double seconds) => _average.Over(seconds, DateTime.UtcNow);
 
     /// <summary>True while the meter delivered data in the last few seconds.</summary>
     public bool IsFresh => IsReady && (DateTime.UtcNow - LastDataUtc).TotalSeconds < 4;
@@ -37,6 +39,7 @@ sealed class PowerMeterClient : BleLink, IPowerMeterDevice
         if (_measurement is not null) _measurement.ValueChanged -= OnMeasurement;
         _measurement = null;
         _cadence.Reset();   // the counters after a reconnect are not compared with these
+        _average.Clear();
         _svc?.Dispose(); _svc = null;
         return Task.CompletedTask;
     }
@@ -48,8 +51,10 @@ sealed class PowerMeterClient : BleLink, IPowerMeterDevice
         {
             if (CyclingPowerMeasurement.Parse(e.CharacteristicValue.ToArray()) is not { } m) return;
             if (m.CrankRevs is { } r && m.CrankEventTime is { } t) _cadence.Feed(r, t, DateTime.UtcNow);
+            var now = DateTime.UtcNow;
             LastPowerW = m.PowerW;
-            LastDataUtc = DateTime.UtcNow;
+            _average.Add(m.PowerW, now);
+            LastDataUtc = now;
             Data?.Invoke(m.PowerW, _cadence.Rpm);
         }
         catch (Exception ex) { Log.Warn($"meter: measurement: {ex.Message}"); }

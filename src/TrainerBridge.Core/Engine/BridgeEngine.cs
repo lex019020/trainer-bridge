@@ -1094,7 +1094,7 @@ public sealed class BridgeEngine : IAsyncDisposable
     int ReportedPower()
     {
         bool meter = _meter is { IsFresh: true } && _cfg.PowerSource != PowerSource.Trainer;
-        if (meter) return _meter!.LastPowerW ?? 0;
+        if (meter) return _meter!.AveragePowerW(_cfg.MeterSmoothingS) ?? 0;
         if (_cfg.PowerSource == PowerSource.Meter) return 0;
         return (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.PowerW ?? 0 : 0;
     }
@@ -1190,7 +1190,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     ClickUnlockMethod.Helper => "the external helper, when there is one",
                     _ => "none",
                 });
-            if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W {_meter.LastCadence:0} rpm");
+            if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W ({_cfg.MeterSmoothingS:0.#} s: {_meter.AveragePowerW(_cfg.MeterSmoothingS)} W) {_meter.LastCadence:0} rpm");
             if (_cadenceOwn) sb.AppendLine($"cadence device: ready {_cadenceDevice!.IsReady}, fresh {_cadenceDevice.IsFresh}, {_cadenceDevice.LastCadence:0} rpm");
             if (_cadenceDevice is not null) sb.AppendLine($"cadence from {(DeviceCadence(_cadenceDevice) is null ? "the trainer (the bike's device sends none now)" : _cadenceOwn ? "the cadence device" : "the power meter")}");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : $"not registered: {_mdns.Problem ?? "?"}")}");
