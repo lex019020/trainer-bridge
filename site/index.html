@@ -184,6 +184,7 @@
       <a href="#features">Features</a>
       <a href="#click">Zwift Click</a>
       <a href="#how">How it works</a>
+      <a href="#need">What you need</a>
       <a href="#start">Get started</a>
       <a href="#faq">Questions</a>
       <a href="https://github.com/lex019020/trainer-bridge">GitHub</a>
@@ -289,30 +290,53 @@
       and your gear into the trainer's simulation settings, and listens to the Clicks.</p>
   </section>
 
-  <section id="start">
+  <section id="need">
+    <h2>What you need</h2>
     <div class="two">
       <div class="card">
-        <h2>What you need</h2>
+        <h3>The minimum</h3>
+        <p>Enough for MyWhoosh's grades and workouts on your trainer, with the bridge's gears:</p>
         <ul class="need">
-          <li>Windows 10 or 11 with Bluetooth LE.</li>
-          <li><a href="https://support.apple.com/en-us/106380">Apple Bonjour</a> (Bonjour Print Services): MyWhoosh finds the bridge through it.</li>
-          <li>A smart trainer with Bluetooth FTMS. Calibrated on a Van Rysel D500 V2 with a Zwift Cog; on other trainers the gears work, the load may differ.</li>
-          <li>A right Zwift Click v2 for the gears; a left one is optional. For both to work stably, without restarts,
-            the left one is enabled about once a day over the internet (<a href="#click">how</a>).</li>
-          <li>MyWhoosh on the same PC, full screen on a 16:9 screen (menus, junctions, cinema mode and reading your
-            weight need that), or on a device on the same network.</li>
+          <li><b>A Windows 10 or 11 PC</b> with Bluetooth LE, near the trainer.</li>
+          <li><b><a href="https://support.apple.com/en-us/106380">Apple Bonjour</a></b> (Bonjour Print Services):
+            MyWhoosh finds the bridge through it.</li>
+          <li><b>A smart trainer with Bluetooth FTMS.</b> On one other than a Van Rysel D500 V2 the gears work, the
+            load may differ from the calculated one.</li>
+          <li><b>MyWhoosh</b> on this PC, or on a phone, tablet or another computer on the same network.</li>
         </ul>
+        <p>No Click is needed: without one the tray menu shifts the gears (Gear + and Gear −), and a workout's ERG
+          works as usual. A right Zwift Click v2 puts the gears, the ride mode and a workout's intensity on the
+          handlebar. The bridge needs no internet and no account.</p>
       </div>
       <div class="card">
-        <h2>Get started</h2>
-        <ol class="steps">
-          <li><a href="https://github.com/lex019020/trainer-bridge/releases/latest">Download</a> <code>TrainerBridge-&lt;version&gt;-win-x64.zip</code>, unzip it anywhere and run <code>TrainerBridge.exe</code>.</li>
-          <li>The setup wizard checks the computer, finds the trainer and the Clicks (turn the pedals, press a button) and asks about you and the gears.</li>
-          <li>In MyWhoosh, Settings → Equipment: Virtual Shifting off, Direct Connect on (and Reset H/W Save Data if MyWhoosh knew the trainer before). On the device screen pick “Trainer Bridge” as the smart trainer, power and cadence, or hold A on the Click and the bridge pairs it.</li>
-          <li>For stable Clicks, without restarts, choose in the settings how the left one gets enabled: the Zwift app or an unlock helper.</li>
-          <li>Ride. The <a href="https://github.com/lex019020/trainer-bridge#readme">README</a> has every detail.</li>
-        </ol>
+        <h3>The full setup</h3>
+        <p>For everything the bridge can do:</p>
+        <ul class="need">
+          <li><b>MyWhoosh full screen on the same PC</b>, on a 16:9 screen (mapped at 1920×1080): menus from the
+            Click, turns at junctions, cinema mode and your weight from MyWhoosh all come from its screen.</li>
+          <li><b>Both Zwift Click v2s</b>, the left one <b>enabled about once a day over the internet</b> (the Zwift
+            app or an unlock helper, <a href="#click">how</a>): both stable all ride, without restarts, with “−” for
+            an easier gear and arrows for menus, steering and turns.</li>
+          <li><b>A Van Rysel D500 V2 with a Zwift Cog</b>, the trainer the gears are calibrated on, so the load is the
+            calculated one. On another trainer the calibration can be tuned from the ride log.</li>
+          <li><b>In the settings</b>: start with Windows, use your weight from MyWhoosh, connect your devices in
+            MyWhoosh, start MyWhoosh with a Click button. Then the Click does the rest: it starts MyWhoosh (hold Y),
+            works the menus, rides, and saves the ride at the end (hold B, then A).</li>
+        </ul>
       </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <h2>Get started</h2>
+    <div class="card">
+      <ol class="steps">
+        <li><a href="https://github.com/lex019020/trainer-bridge/releases/latest">Download</a> <code>TrainerBridge-&lt;version&gt;-win-x64.zip</code>, unzip it anywhere and run <code>TrainerBridge.exe</code>.</li>
+        <li>The setup wizard checks the computer, finds the trainer and the Clicks (turn the pedals, press a button) and asks about you and the gears.</li>
+        <li>In MyWhoosh, Settings → Equipment: Virtual Shifting off, Direct Connect on (and Reset H/W Save Data if MyWhoosh knew the trainer before). On the device screen pick “Trainer Bridge” as the smart trainer, power and cadence, or hold A on the Click and the bridge pairs it.</li>
+        <li>For stable Clicks, without restarts, choose in the settings how the left one gets enabled: the Zwift app or an unlock helper.</li>
+        <li>Ride. The <a href="https://github.com/lex019020/trainer-bridge#readme">README</a> has every detail.</li>
+      </ol>
     </div>
   </section>
 

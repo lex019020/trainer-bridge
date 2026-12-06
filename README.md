@@ -53,13 +53,27 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 
 ## Installation
 
-You need:
+**The minimum**, for MyWhoosh's grades and workouts on your trainer with the bridge's gears:
 - Windows 10/11 with Bluetooth LE;
 - **Bonjour** (an Apple service; it comes with the
   [Bonjour Print Services](https://support.apple.com/en-us/106380) package or iTunes): MyWhoosh finds the bridge on
   the network through it;
-- a trainer with FTMS (power and simulation control) and a right Zwift Click v2 (without it, ERG and gears
-  from the tray menu still work).
+- a trainer with FTMS (power and simulation control);
+- MyWhoosh on this computer, or on a phone, tablet or another computer on the same network.
+
+No Click is needed: without one the tray menu shifts the gears (Gear + and Gear −) and a workout's ERG works as
+usual; a right Zwift Click v2 puts the gears, the ride mode and the intensity on the handlebar. The bridge needs no
+internet and no account.
+
+**The full setup**, for everything the bridge does:
+- MyWhoosh full screen on the same computer, on a 16:9 screen: menus from the Click, turns at junctions, cinema mode
+  and reading your weight come from its screen ("MyWhoosh's screen" below);
+- both Zwift Click v2s, the left one enabled about once a day over the internet (11 in "How to ride"): both work
+  stably all ride, without restarts, with "−" for an easier gear and arrows for menus, steering and turns;
+- a Van Rysel D500 V2 with a Zwift Cog: the gears' calibration is tuned for it (on another trainer, see below);
+- in the settings: start with Windows and the three helpers (your weight from MyWhoosh, connecting your devices in
+  MyWhoosh, starting MyWhoosh with a Click button); then the Click starts MyWhoosh, works the menus and saves the
+  ride at the end.
 
 Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (one self-contained
 `TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe` (the exe is not signed, so
