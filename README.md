@@ -487,6 +487,8 @@ TrainerBridge.exe --version             # the version
 TrainerBridge.exe setup-preview dir      # the wizard's pages drawn into pictures (developer tool)
 TrainerBridge.exe settings-preview dir climbing   # the settings' pages, the gears page with that table
 TrainerBridge.exe settings-preview dir 1536x826   # ... in a window that size (1920×1080 at 125 %, as maximized)
+TrainerBridge.exe overlay-preview out.png 5      # the gear window in its states, 5 times its size (the website's pictures)
+TrainerBridge.exe badge-preview out.png 3        # cinema mode's badge in its states, 3 times its size
 TrainerBridge.exe make-icon src\TrainerBridge\app.ico docs\logo.png   # the logo (Ui/AppIcon.cs) as the icon file and picture
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge
