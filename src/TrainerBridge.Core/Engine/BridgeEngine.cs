@@ -1002,7 +1002,8 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     /// <summary>
     /// One line per second while MyWhoosh controls the ride: what the trainer was told and what it did, to calibrate
-    /// the gear model against the real trainer (logs/ride-*.csv next to the bridge log).
+    /// the gear model against the real trainer (logs/ride-*.csv next to the bridge log); with a power meter its power
+    /// too (its mean, as MyWhoosh gets it), to see how the two drift apart over a ride.
     /// </summary>
     void WriteRideLine()
     {
@@ -1023,7 +1024,8 @@ public sealed class BridgeEngine : IAsyncDisposable
                 };
                 line = string.Join(",", DateTime.Now.ToString("HH:mm:ss"), ride.ModeName, ride.Gear, ride.Ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
                     ride.AppGrade.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), sent,
-                    (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0);
+                    (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0,
+                    _meter is { IsFresh: true } ? _meter.AveragePowerW(_cfg.MeterSmoothingS)?.ToString() ?? "" : "");
                 line = line.Replace(';', ',');
             }
             if (_rideCsv is null)
@@ -1032,7 +1034,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 var path = Path.Combine(dir, $"ride-{DateTime.Now:yyyy-MM-dd}.csv");
                 bool fresh = !File.Exists(path);
                 _rideCsv = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
-                if (fresh) _rideCsv.WriteLine("time,mode,gear,ratio,app_grade,cmd,grade,crr,cw,watts_or_level,speed_kmh,cadence,power");
+                if (fresh) _rideCsv.WriteLine("time,mode,gear,ratio,app_grade,cmd,grade,crr,cw,watts_or_level,speed_kmh,cadence,power,meter_power");
             }
             _rideCsv.WriteLine(line);
         }
