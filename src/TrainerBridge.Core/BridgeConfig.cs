@@ -321,6 +321,14 @@ public sealed class BridgeConfig
     public bool OverlayOnlyWithMyWhoosh { get; set; } = true;
     /// <summary>Overlay position: TopLeft, TopRight, BottomLeft, BottomRight.</summary>
     public string OverlayCorner { get; set; } = "BottomLeft";
+    /// <summary>
+    /// Cinema mode: while MyWhoosh runs and another app fills a screen in front of it (a film in VLC, a browser's
+    /// full-screen video), a small badge with the gear and the mode sits in that screen's top left corner instead of
+    /// the gear window (<see cref="Cinema"/>).
+    /// </summary>
+    public bool CinemaMode { get; set; } = true;
+    /// <summary>MyWhoosh's sound is off in cinema mode, and back on when it ends (only what the bridge itself muted).</summary>
+    public bool CinemaMute { get; set; } = true;
 
     internal static readonly JsonSerializerOptions Json = new()
     {

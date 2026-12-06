@@ -71,7 +71,7 @@ public sealed class SetupForm : Form
     readonly LinkLabel _unlockText;
     /// <summary>The Zwift launcher chosen here (saved as ZwiftLauncher; empty: found by itself).</summary>
     string _zwiftLauncher;
-    readonly ToggleSwitch _readRider, _autoConnect, _launchOffer;
+    readonly ToggleSwitch _readRider, _autoConnect, _launchOffer, _cinema, _cinemaMute;
 
     // 4: gears
     readonly GearsPanel _gears;
@@ -94,7 +94,7 @@ public sealed class SetupForm : Form
         [("BottomLeft", "Bottom left"), ("BottomRight", "Bottom right"), ("TopLeft", "Top left"), ("TopRight", "Top right")];
 
     /// <summary>The settings that take effect without a restart (the gears are applied to the running bridge at once).</summary>
-    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS", "FlatGears", "FlatGearEasiest", "FlatGearHardest", "FlatGearCount", "SprintsInGears", "SprintMinW", "InstallUpdates"];
+    static readonly HashSet<string> LiveKeys = ["Gears", "GearEasiest", "GearHardest", "GearCount", "StartGear", "GearRepeat", "ShiftSmoothingS", "FlatGears", "FlatGearEasiest", "FlatGearHardest", "FlatGearCount", "SprintsInGears", "SprintMinW", "InstallUpdates", "CinemaMode", "CinemaMute"];
 
     sealed record Choice(string Address, string Text)
     {
@@ -126,6 +126,8 @@ public sealed class SetupForm : Form
         if (form.ShowDialog(owner) != DialogResult.OK) return new Result(false, false);
         form._gears.ApplyTo(cfg);
         cfg.InstallUpdates = form._installUpdates.Checked;
+        cfg.CinemaMode = form._cinema.Checked;
+        cfg.CinemaMute = form._cinemaMute.Checked;
         return new Result(true, form.RestartNeeded);
     }
 
@@ -367,6 +369,12 @@ public sealed class SetupForm : Form
         Describe(you.AddRow("Your weight with the bike", "kg — used until Trainer Bridge reads your weight in MyWhoosh", _mass));
         Describe(you.AddRow("Bike weight", "kg — added to your weight from MyWhoosh", _bike));
         Describe(you.AddRow("Gear window", "where the small window with the gear sits over MyWhoosh", _corner));
+        _cinema = new ToggleSwitch(cfg.CinemaMode);
+        _cinemaMute = new ToggleSwitch(cfg.CinemaMute) { Enabled = cfg.CinemaMode };
+        _cinema.CheckedChanged += (_, _) => _cinemaMute.Enabled = _cinema.Checked;
+        Describe(you.AddRow("Cinema mode", "a film or a video fills the screen in front of MyWhoosh (VLC, a browser): " +
+            "a small badge with the gear in its top left corner instead of the gear window", _cinema));
+        Describe(you.AddRow("MyWhoosh quiet in cinema mode", "its sound is off while the film is in front, and on again after it", _cinemaMute));
         p3.Controls.Add(you);
         p3.Controls.Add(Section("Helpers"));
         _readRider = new ToggleSwitch(cfg.ReadRider);
@@ -567,6 +575,8 @@ public sealed class SetupForm : Form
             ["ReadRider"] = _readRider.Checked,
             ["AutoConnect"] = _autoConnect.Checked,
             ["LaunchOffer"] = _launchOffer.Checked,
+            ["CinemaMode"] = _cinema.Checked,
+            ["CinemaMute"] = _cinemaMute.Checked,
             ["ClickUnlockBy"] = ClickUnlockChoice.Order[Math.Max(0, _unlock.SelectedIndex)],
             ["ZwiftLauncher"] = _zwiftLauncher,
             ["InstallUpdates"] = _installUpdates.Checked,

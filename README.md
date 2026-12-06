@@ -61,8 +61,8 @@ screen, the gears page then showing SIM and FLAT side by side:
 2. **Your trainer and Clicks**: turn the pedals and press a button on each Click; each device says "Ready" (found, by
    name) or "Waiting" with how to wake it, and a Click can be switched off ("Use"). The left Click is optional.
    "Show details" opens the list of devices and the boxes for picking another one or typing an address.
-3. **About you**: weight with the bike, bike weight, where the gear window sits, and three helpers: using the weight
-   from MyWhoosh, connecting the devices in MyWhoosh, starting MyWhoosh from the Click.
+3. **About you**: weight with the bike, bike weight, where the gear window sits, cinema mode (below), and three helpers:
+   using the weight from MyWhoosh, connecting the devices in MyWhoosh, starting MyWhoosh from the Click.
 4. **Gears**: the gear table (below).
 5. **MyWhoosh**: what to set there once (below), start with Windows, shortcuts and updates.
 
@@ -161,6 +161,12 @@ gears will work, but the load may differ from the calculated one; you can adjust
    the gear you had before the sprint comes back. Heavy intervals (1.5–1.8 times the target before) stay in ERG.
    Settings → Gears → Sprints in the gears switches it off (`SprintsInGears: false`); A sprint from sets the 400 W
    (`SprintMinW`).
+   **Cinema mode.** While a film fills the screen in front of MyWhoosh (VLC, a browser's full-screen video, any app
+   but MyWhoosh), the gear window gives way to a small badge in that screen's top left corner: the big number, the mode
+   in its colour, the grade and power or the target, a warning, and the countdown while B is held. MyWhoosh's sound is
+   off meanwhile and comes back when MyWhoosh is in front again (a sound you muted yourself stays muted). The gears, B
+   held and steering go on as usual; menus and turns wait, since the bridge clicks only into MyWhoosh. Settings →
+   About you → Cinema mode (`CinemaMode`) and MyWhoosh quiet in cinema mode (`CinemaMute`), both on by default.
 6. **Junctions.** Before a junction MyWhoosh shows tiles with arrows at the bottom: Z — left, Y — straight, A — right
    (with the left Click in use its ←, ↑ and → instead, see 11).
    The bridge finds the tile on the screen and clicks it with the mouse (there is no other way to choose a turn in
@@ -381,6 +387,8 @@ Then, with the bridge running, in the device connection window:
   `ClickObcButtons` — what the buttons do when there is no junction.
 - `OverlayCorner`: `BottomLeft` (default), `TopLeft`, `TopRight`, `BottomRight`; `ShowOverlay: false` — no window;
   `OverlayOnlyWithMyWhoosh: false` — always show the window.
+- `CinemaMode: false` — no cinema mode (the gear window stays over a full-screen film); `CinemaMute: false` —
+  MyWhoosh keeps its sound in cinema mode.
 - `ClickKeepAlive`: `Reset` (default, a RESET `ClickKeepAliveSeconds` = 50 s after the Click connects, only while
   MyWhoosh is connected, and not while the left Click is connected and enabled) or `None` (the Click
   falls asleep after 66 s). Frequent reboots drain the Click's battery faster.

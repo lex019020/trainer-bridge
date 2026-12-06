@@ -155,6 +155,7 @@ sealed class TrayContext : ApplicationContext
             var upColor = cfg.ClickButtonColors.TryGetValue("+", out var plus) ? ScreenHints.ParseColor(plus) : Color.FromArgb(160, 164, 170);
             var minusColor = cfg.ClickButtonColors.TryGetValue("−", out var minus) ? ScreenHints.ParseColor(minus) : upColor;
             _overlay = new OverlayForm(_engine.Overlay, cfg.OverlayCorner, switchColor, upColor, minusColor);
+            _badge = new CinemaBadge(_engine.Overlay);
             UpdateOverlayVisibility();
             _visibility.Tick += (_, _) => UpdateOverlayVisibility();
             _visibility.Start();
@@ -167,6 +168,8 @@ sealed class TrayContext : ApplicationContext
         // the hints follow the pucks: drawn again when one starts or ends reconnecting, or the left Click comes into use
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
+        _cinemaTimer.Tick += (_, _) => CinemaTick();
+        _cinemaTimer.Start();
         _updateTimer.Tick += async (_, _) => await UpdateTick();
         if (cfg.CheckUpdates) _updateTimer.Start();
         // the bridge pressed MyWhoosh's power button: everything goes at once (MyWhoosh takes a few seconds to go)
@@ -181,6 +184,7 @@ sealed class TrayContext : ApplicationContext
         {
             _hints?.ShowHold(h);
             _overlay?.ShowHold(h);
+            _badge?.ShowHold(h);
         }, null);
         // what is on the screen (menu, junction): hints, and the gear window hides in MyWhoosh menus
         engine.Watcher.Changed += st => _ui.Post(_ =>
@@ -205,6 +209,62 @@ sealed class TrayContext : ApplicationContext
     DateTime _closingChecked;
 
     bool Closing => DateTime.UtcNow < _closingUntil;
+
+    // cinema mode: a film fills a screen in front of MyWhoosh (Core.Cinema)
+    readonly Cinema _cinema = new();
+    readonly CinemaBadge? _badge;
+    readonly AppSound _sound = new("whoosh");
+    readonly System.Windows.Forms.Timer _cinemaTimer = new() { Interval = 500 };
+    Rectangle _cinemaScreen;
+    DateTime _muteCheckedUtc;
+    int _cinemaTicks;
+
+    /// <summary>
+    /// Cinema mode (<see cref="Cinema"/>): while MyWhoosh runs and another app fills a screen in front of it, the badge
+    /// stands in for the gear window in that screen's corner, and MyWhoosh's sound is off (CinemaMode, CinemaMute).
+    /// </summary>
+    void CinemaTick()
+    {
+        var now = DateTime.UtcNow;
+        // (without the gear window nothing else looks for MyWhoosh's process: every 2 s here)
+        if (_overlay is null && _cinemaTicks++ % 4 == 0) _myWhooshRunning = OtherApps.MyWhooshRunning();
+        bool may = _cfg.CinemaMode && (_myWhooshRunning || _engine.AppConnected) && !Closing;
+        var front = may ? FullScreenApp.Front() : null;
+        bool film = front is { } f && Cinema.Counts(f.ProcessName);
+        bool changed = may ? _cinema.Update(film, now) : _cinema.Stop();
+        if (film && front!.Value.Screen != _cinemaScreen)
+        {
+            // (the film went to another screen: the badge follows it)
+            _cinemaScreen = front.Value.Screen;
+            if (_cinema.On && !changed) _badge?.ShowOn(_cinemaScreen);
+        }
+        if (changed)
+        {
+            if (_cinema.On)
+            {
+                int muted = _cfg.CinemaMute ? _sound.Mute() : 0;
+                _muteCheckedUtc = now;
+                string sound = muted > 0 ? $"MyWhoosh muted ({muted})" : _cfg.CinemaMute ? "MyWhoosh plays no sound now" : "MyWhoosh not muted (CinemaMute off)";
+                Log.Info($"cinema mode on ({front!.Value.ProcessName} fills the screen): {(_badge is null ? "" : "the badge instead of the gear window, ")}{sound}");
+                _badge?.ShowOn(_cinemaScreen);
+            }
+            else
+            {
+                int back = _sound.Restore();
+                Log.Info($"cinema mode off{(back > 0 ? $": MyWhoosh's sound on again ({back})" : "")}");
+                _badge?.Hide();
+            }
+            UpdateOverlayVisibility(checkProcess: false);
+        }
+        else if (_cinema.On && _cfg.CinemaMute && now - _muteCheckedUtc > TimeSpan.FromSeconds(5))
+        {
+            // MyWhoosh may start another sound meanwhile (a new ride): muted too
+            _muteCheckedUtc = now;
+            if (_sound.Mute() is > 0 and var more) Log.Info($"cinema mode: MyWhoosh muted ({more} more)");
+        }
+        else if (!_cfg.CinemaMute && _sound.Muted && _sound.Restore() is > 0 and var back)
+            Log.Info($"cinema mode: MyWhoosh's sound on again ({back}): CinemaMute off");
+    }
 
     void StartClosing()
     {
@@ -233,15 +293,15 @@ sealed class TrayContext : ApplicationContext
 
     /// <summary>
     /// The overlay is only on screen while MyWhoosh runs (or is connected), unless configured otherwise,
-    /// and not while a MyWhoosh menu is shown (it would cover menu items).
+    /// and not while a MyWhoosh menu is shown (it would cover menu items), nor in cinema mode (the badge shows then).
     /// </summary>
     void UpdateOverlayVisibility(bool checkProcess = true)
     {
         if (_overlay is null || _overlay.IsDisposed) return;
         if (checkProcess) _myWhooshRunning = OtherApps.MyWhooshRunning();
         bool app = !_cfg.OverlayOnlyWithMyWhoosh || _engine.AppConnected || _myWhooshRunning;
-        bool show = app && !_inMenu && !Closing;
-        string why = !app ? "MyWhoosh is not running" : Closing ? "MyWhoosh is closing" : _inMenu ? "MyWhoosh menu" : "MyWhoosh is running";
+        bool show = app && !_inMenu && !Closing && !_cinema.On;
+        string why = !app ? "MyWhoosh is not running" : Closing ? "MyWhoosh is closing" : _cinema.On ? "cinema mode" : _inMenu ? "MyWhoosh menu" : "MyWhoosh is running";
         if (show && !_overlay.Visible) { _overlay.Show(); Log.Info($"overlay shown ({why})"); }
         else if (!show && _overlay.Visible) { _overlay.Hide(); Log.Info($"overlay hidden ({why})"); }
     }
@@ -453,14 +513,21 @@ sealed class TrayContext : ApplicationContext
     {
         Log.Info("exit requested");
         _visibility.Stop();
+        _cinemaTimer.Stop();
+        if (_sound.Restore() is > 0 and var back) Log.Info($"cinema mode: MyWhoosh's sound on again ({back})");
         _tray.Visible = false;
         _overlay?.Close();
+        _badge?.Close();
         base.ExitThreadCore();
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _visibility.Dispose(); _tick.Dispose(); _updateTimer.Dispose(); _updater.Dispose(); _tray.Dispose(); _overlay?.Dispose(); _hints?.Dispose(); }
+        if (disposing)
+        {
+            _visibility.Dispose(); _tick.Dispose(); _cinemaTimer.Dispose(); _updateTimer.Dispose(); _updater.Dispose(); _tray.Dispose();
+            _overlay?.Dispose(); _badge?.Dispose(); _hints?.Dispose();
+        }
         base.Dispose(disposing);
     }
 }
