@@ -118,6 +118,12 @@ public interface IClickDevice : IDeviceLink
     Func<bool> RestWhen { get; set; }
     /// <summary>What the left puck's frames say about its Zwift unlock on this connection (Unknown on the right puck).</summary>
     ClickUnlock Unlock { get; }
+    /// <summary>
+    /// True: a pairing the bridge trusts vouches for the left puck (the bridge's own Zwift step paired it lately and it
+    /// was not seen not enabled since), so a connection with no unlock challenge at all counts as enabled
+    /// (<see cref="LeftUnlockCheck"/>). Asked every half second: keep it cheap.
+    /// </summary>
+    Func<bool> VouchedWhen { get; set; }
     /// <summary>False: the puck is let go so that it can fall asleep; true: it is connected whenever it advertises.</summary>
     Func<bool> ConnectWhen { get; set; }
     /// <summary>

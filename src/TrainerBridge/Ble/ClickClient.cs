@@ -69,7 +69,10 @@ sealed class ClickClient : BleLink, IClickDevice
     public Func<bool> RestWhen { get; set; } = () => false;
 
     /// <summary>What the left puck's frames say about its Zwift unlock on this connection (always Unknown on the right one).</summary>
-    public ClickUnlock Unlock => _side == ClickSide.Left ? _unlock.Verdict(DateTime.UtcNow) : ClickUnlock.Unknown;
+    public ClickUnlock Unlock => _side == ClickSide.Left ? _unlock.Verdict(DateTime.UtcNow, VouchedWhen()) : ClickUnlock.Unknown;
+
+    /// <summary>A pairing the bridge trusts vouches for the left puck (see <see cref="IClickDevice.VouchedWhen"/>).</summary>
+    public Func<bool> VouchedWhen { get; set; } = () => false;
 
     /// <summary>
     /// False: the puck is let go so that it can fall asleep (the left one while MyWhoosh is not around: connected, it never
@@ -300,7 +303,7 @@ sealed class ClickClient : BleLink, IClickDevice
     /// <summary>Logs the left puck's unlock verdict when it changes (once per connection, mostly) and returns it.</summary>
     ClickUnlock NoteUnlock(DateTime now)
     {
-        var u = _unlock.Verdict(now);
+        var u = _unlock.Verdict(now, VouchedWhen());
         var up = _unlock.Up(now);
         if (u != _unlockLogged)
         {
@@ -313,7 +316,9 @@ sealed class ClickClient : BleLink, IClickDevice
                 ClickUnlock.NotEnabled when auto => $": RESET {_keepAliveEvery.TotalSeconds:0} s after each connection (enabling it, ClickUnlockBy: the Zwift app or an unlock helper, stops that)",
                 _ => "",
             };
-            Log.Info($"{_tag}: {LeftUnlockCheck.Describe(u)} ({up.TotalSeconds:0} s after the handshake){what}");
+            // (enabled with no challenge at all: on the word of the Zwift app's pairing)
+            string why = u == ClickUnlock.Enabled && _unlock.NoChallenge ? ", no challenge: the Zwift app paired it lately" : "";
+            Log.Info($"{_tag}: {LeftUnlockCheck.Describe(u)} ({up.TotalSeconds:0} s after the handshake{why}){what}");
         }
         else if (u == ClickUnlock.Unknown && up >= LeftUnlockCheck.DecideAt && !_undecidedLogged)
         {

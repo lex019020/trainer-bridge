@@ -76,6 +76,42 @@ public class ClickUnlockTests
     }
 
     [Fact]
+    public void NoChallengeIsEnabledWhenTheZwiftAppsPairingVouches()
+    {
+        // 2026-12-06, laptop: the bridge's Zwift step paired the left Click at 12:08:46, the bridge connected it at
+        // 12:08:56 and no challenge came in 30 s (a reconnect without a reboot); its RESET then was needless
+        var c = Started();
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(29.9), vouched: true));
+        Assert.Equal(ClickUnlock.Enabled, c.Verdict(At(30), vouched: true));
+        Assert.True(c.NoChallenge);
+        // without the pairing it stays unknown (the RESET keep-alive as before)
+        Assert.Equal(ClickUnlock.Unknown, c.Verdict(At(30)));
+    }
+
+    [Fact]
+    public void ThePuckItselfSaysMoreThanThePairing()
+    {
+        // a repeated challenge, or one in the repeat window alone: not enabled, whatever the pairing says
+        var repeat = Started();
+        repeat.Challenge(At(3.5));
+        repeat.Challenge(At(20.1));
+        Assert.Equal(ClickUnlock.NotEnabled, repeat.Verdict(At(30), vouched: true));
+        var late = Started();
+        late.Challenge(At(17.8));
+        Assert.Equal(ClickUnlock.NotEnabled, late.Verdict(At(30), vouched: true));
+        Assert.False(late.NoChallenge);
+        // one early challenge and no repeat: enabled by the puck's own word, as without the pairing
+        var early = Started();
+        early.Challenge(At(4));
+        Assert.Equal(ClickUnlock.Enabled, early.Verdict(At(30), vouched: true));
+        Assert.False(early.NoChallenge);
+        // a lock frame (other firmware) too
+        var locked = Started();
+        locked.Lock();
+        Assert.Equal(ClickUnlock.NotEnabled, locked.Verdict(At(30), vouched: true));
+    }
+
+    [Fact]
     public void ButtonFramesPastTheLockTimeProveItEnabled()
     {
         var c = Started();

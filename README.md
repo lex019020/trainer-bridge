@@ -327,7 +327,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
       Zwift app. It does not come with Trainer Bridge: ask the developer for it, lex019020@proton.me.
 
     The bridge tells from the puck's first seconds after each connection whether it is enabled (it then asks for the
-    unlock once instead of twice); `TrainerBridge.exe status` says which it is. A puck that has been connected longer
+    unlock once instead of twice); `TrainerBridge.exe status` says which it is. Right after the bridge's own Zwift step
+    the puck asks nothing at all (it has not rebooted since the Zwift app had it): within `ZwiftUnlockHours` of that
+    pairing this counts as enabled too, so neither Click is restarted. A puck that has been connected longer
     when MyWhoosh starts gets its restart at once. Two minutes after MyWhoosh is gone the bridge lets the left Click go
     so that it falls asleep (connected, it never does and runs its battery down); once MyWhoosh runs again a press wakes
     it, like the right one.
