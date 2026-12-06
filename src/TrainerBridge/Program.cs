@@ -29,6 +29,7 @@ static class Program
                 "--version" or "version" => Print($"TrainerBridge {Version}"),
                 "overlay-test" => OverlayTest(rest),
                 "frames-preview" => FramePreview.Run(rest),
+                "hints-preview" => FramePreview.Hints(rest),
                 "setup-preview" => SetupPreview(rest),
                 "settings-preview" => SettingsPreview(rest),
                 "make-icon" => MakeIcon(rest),

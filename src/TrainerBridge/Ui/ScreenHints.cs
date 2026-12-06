@@ -6,23 +6,35 @@ using TrainerBridge.Core.Platform;
 namespace TrainerBridge.Ui;
 
 /// <summary>A round badge with a Click letter, in screen pixels; optional text next to it; <see cref="Hold"/>: the
-/// button must be held (an arc around the badge).</summary>
-readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Dim, string? Label = null, bool Hold = false)
+/// button must be held (an arc around the badge). With <see cref="Switch"/> it is a switch instead: its options
+/// ("ERG|FLAT") side by side in a pill from X (its left edge), the <see cref="Selected"/> one lit in the badge's colour.</summary>
+readonly record struct HintBadge(int X, int Y, int Diameter, string Letter, Color Color, bool Dim, string? Label = null, bool Hold = false,
+    string? Switch = null, int Selected = -1)
 {
     /// <summary>Radius including the hold arc.</summary>
     public int Outer => Diameter / 2 + (Hold ? 7 : 0);
 }
 
 /// <summary>
-/// Shows which Click button does what on the screen: at a junction a badge with the letter on each tile's top edge;
-/// in a MyWhoosh menu a frame around the selected item (A presses it, "+"/B move it) and badges on the back (Z) and
-/// main (Y) buttons. Driven by <see cref="ScreenWatcher"/>.
+/// An entry of the legend: a badge (a letter, an arrow, the diamond of arrows, or none) with words after it; with
+/// <see cref="Switch"/> a switch of options follows the words (<see cref="HintBadge.Switch"/>).
+/// </summary>
+readonly record struct LegendItem(string Letter, string Text, bool Hold, string? Switch = null, int Selected = -1)
+{
+    public static implicit operator LegendItem((string Letter, string Text, bool Hold) t) => new(t.Letter, t.Text, t.Hold);
+}
+
+/// <summary>
+/// Shows which Click button does what on the screen: at a junction a badge on each tile's top edge with the letter that
+/// picks it (with the left Click in use its arrow); in a MyWhoosh menu a frame around the selected item (A presses it,
+/// "+"/B move it), badges on the back (Z) and main (Y) buttons, and before a workout the switch of the mode it starts
+/// in. Driven by <see cref="ScreenWatcher"/>.
 /// </summary>
 sealed class ScreenHints : IDisposable
 {
-    readonly Dictionary<TurnDirection, string> _letters = [];
+    readonly Dictionary<TurnDirection, string> _letters = [], _arrows = [];
     readonly Dictionary<string, Color> _colors = new(StringComparer.OrdinalIgnoreCase);
-    readonly bool _junctions, _menus;
+    readonly bool _junctions, _menus, _startSwitch;
     readonly HintForm _form;
     readonly FrameForm _frame;
 
@@ -32,11 +44,17 @@ sealed class ScreenHints : IDisposable
         _ui = SynchronizationContext.Current;
         _junctions = cfg.JunctionClicks && cfg.JunctionHints;
         _menus = cfg.MenuNavigation;
+        _startSwitch = cfg.RideSwitch;
         foreach (var (letter, text) in cfg.ClickButtonColors) _colors[letter] = ParseColor(text);
         _form = new HintForm(excludeFromCapture: !cfg.HintsInCaptures, frameColor: ColorOf("A"));
         _frame = new FrameForm(ColorOf("A"), excludeFromCapture: !cfg.HintsInCaptures);
         foreach (var (letter, dirText) in cfg.ClickJunction)
             if (Enum.TryParse<TurnDirection>(dirText, ignoreCase: true, out var d)) _letters.TryAdd(d, letter.ToUpperInvariant());
+        // with the left Click in use its arrows pick the tiles (the engine's JunctionOf)
+        foreach (var (name, arrow) in LeftClick.RideArrows)
+            if ((cfg.ClickJunction.TryGetValue(name, out var dirText) ? dirText : LeftClick.DefaultJunction(name)) is { } text
+                && Enum.TryParse<TurnDirection>(text, ignoreCase: true, out var d))
+                _arrows.TryAdd(d, arrow);
         if (_screen is not null && _ui is not null) new Thread(LiveOutline) { IsBackground = true, Name = "live outline" }.Start();
     }
 
@@ -124,6 +142,8 @@ sealed class ScreenHints : IDisposable
     public Func<bool> LeftInUse { get; set; } = () => false;
     /// <summary>Lines added to the legend: a puck reconnecting after its RESET (the gear window is hidden in menus).</summary>
     public Func<IReadOnlyList<string>> Notices { get; set; } = () => [];
+    /// <summary>The mode the next workout starts in: the switch shown before a workout.</summary>
+    public Func<RideMode> WorkoutStart { get; set; } = () => RideMode.Erg;
 
     /// <summary>Call on the UI thread: draw the last screen again (a puck's state or the left Click changed).</summary>
     public void Refresh() => Show(_last);
@@ -165,7 +185,7 @@ sealed class ScreenHints : IDisposable
             double sx = bounds.Width / (double)MenuScreens.Width, sy = bounds.Height / (double)MenuScreens.Height;
             var legend = _launch switch
             {
-                LaunchStage.Offer => new List<(string, string, bool)> { ("", "MyWhoosh is closed.", false), ("", "Hold:", false), ("Y", "Start MyWhoosh", true) },
+                LaunchStage.Offer => new List<LegendItem> { ("", "MyWhoosh is closed.", false), ("", "Hold:", false), ("Y", "Start MyWhoosh", true) },
                 LaunchStage.Confirm => [("A", "Confirm: Start MyWhoosh", false), ("", "Any other button cancels", false)],
                 // the left puck's pad as a diamond of arrows: which Click, at a glance
                 LaunchStage.ZwiftPress => [(Diamond, "Press the left Click now", false)],
@@ -183,13 +203,16 @@ sealed class ScreenHints : IDisposable
             _form.SetAlert(alert);
         }
         else if (_junctions && st.MyWhooshInFront && st.Tiles.Count > 0)
-            foreach (var t in st.Tiles.Where(t => _letters.ContainsKey(t.Direction)))
+        {
+            var marks = LeftInUse() ? _arrows : _letters;
+            foreach (var t in st.Tiles.Where(t => marks.ContainsKey(t.Direction)))
             {
-                var l = _letters[t.Direction];
+                var l = marks[t.Direction];
                 badges.Add(new HintBadge(t.Badge.X + origin.X, t.Badge.Y + origin.Y, t.Badge.Diameter, l, ColorOf(l), t.Selected));
             }
+        }
         else if (_menus && st.InMenu && st.Menu is { } m)
-            (frame, panel) = MenuHints(m, origin, badges);
+            (frame, panel) = MenuHints(m, origin, badges, st.WorkoutAhead);
         else if (_menus && st.InRide && st.Menu is { Screen.Main: { } menuButton } ride)
         {
             // in a ride holding Y opens the pause menu through MyWhoosh's Menu button: a held-Y badge on its left edge,
@@ -209,16 +232,19 @@ sealed class ScreenHints : IDisposable
     /// <summary>
     /// Menu hints: "+" on the selected item (frame) presses it; Y/Z/A/B on the items above/left/right/below show where
     /// the frame goes; held buttons (an arc around the badge): "+" on the back button, Y on the main button; a legend
-    /// with words where the screen has room for it.
+    /// with words where the screen has room for it; before a workout first in it the switch of the mode it starts in.
     /// </summary>
-    (Shape? Frame, Rectangle? Panel) MenuHints(MenuState m, Point origin, List<HintBadge> badges)
+    (Shape? Frame, Rectangle? Panel) MenuHints(MenuState m, Point origin, List<HintBadge> badges, bool workoutAhead)
     {
         int d = Math.Max(32, (int)(44 * m.ScaleY));
         int small = d * 4 / 5;
         Rectangle R(MenuTarget t) { var a = m.OnScreen(t); return new Rectangle(a.X + origin.X, a.Y + origin.Y, a.W, a.H); }
         Shape? frame = null;
         var screen = Screen.PrimaryScreen!.Bounds;
-        var legend = new List<(string Letter, string Text, bool Hold)>();
+        var legend = new List<LegendItem>();
+        // before a workout: the mode it will start in, ERG or FLAT, and that B held switches it (the engine's MenuButtons)
+        if (workoutAhead && _startSwitch)
+            legend.Add(new LegendItem("B", "Workout starts in", true, "ERG|FLAT", WorkoutStart() == RideMode.Flat ? 1 : 0));
         bool obc = m.Screen.Obc is not null;
         // with the left Click its arrows move the frame and "−" goes back (Y/Z/A/B and "+" held still do, unadvertised)
         bool left = LeftInUse();
@@ -358,12 +384,14 @@ sealed class ScreenHints : IDisposable
     }
 
     const string Diamond = "◆";
+    /// <summary>Between a legend entry's words and its switch.</summary>
+    const int SwitchGap = 10;
 
     /// <summary>
     /// The legend: one dark panel with the arrows as a diamond (like on the puck), badges and words, in a row or a
     /// column centred at <paramref name="place"/> (reference pixels), kept inside MyWhoosh and the screen.
     /// </summary>
-    Rectangle Legend(List<(string Letter, string Text, bool Hold)> legend, LegendPlace place, Point origin, double sx, double sy,
+    Rectangle Legend(List<LegendItem> legend, LegendPlace place, Point origin, double sx, double sy,
         int d, List<HintBadge> badges, bool arrows)
     {
         var screen = Screen.PrimaryScreen!.Bounds;
@@ -372,10 +400,11 @@ sealed class ScreenHints : IDisposable
         const int Gap = 18, Pad = 14, RowGap = 8;
         var font = _form.LabelFont(ld);
         int TextW(string t) => t.Length == 0 ? 0 : TextRenderer.MeasureText(t, font).Width + 14;
-        int ItemW((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds + 6 + TextW(l.Text)
+        int ItemW(LegendItem l) => l.Switch is { } sw ? ld + (l.Hold ? 10 : 0) + TextW(l.Text) + SwitchGap + _form.SwitchWidth(sw, ld)
+            : l.Letter == Diamond ? 3 * ds + 6 + TextW(l.Text)
             : l.Letter.Length == 0 ? TextW(l.Text)
             : ld + (l.Hold ? 10 : 0) + (l.Text.Length == 0 ? 4 : TextW(l.Text));
-        int ItemH((string Letter, string Text, bool Hold) l) => l.Letter == Diamond ? 3 * ds : ld;
+        int ItemH(LegendItem l) => l.Letter == Diamond ? 3 * ds : ld;
 
         // the two layouts: each item's top-left offset inside the panel, and the panel size
         var row = new List<Point>(); int rx = Pad, rowH = legend.Max(ItemH);
@@ -399,7 +428,7 @@ sealed class ScreenHints : IDisposable
         var offsets = column ? col : row;
         for (int i = 0; i < legend.Count; i++)
         {
-            var (letter, text, hold) = legend[i];
+            var (letter, text, hold) = (legend[i].Letter, legend[i].Text, legend[i].Hold);
             int x = box.Left + offsets[i].X, top = box.Top + offsets[i].Y;
             int y = top + ItemH(legend[i]) / 2;
             if (letter == Diamond)
@@ -416,7 +445,13 @@ sealed class ScreenHints : IDisposable
             else if (letter.Length == 0)
                 badges.Add(new HintBadge(x - ld / 2 - 4, y, ld, "", Color.Empty, false, text));
             else
+            {
                 badges.Add(new HintBadge(x + ld / 2 + (hold ? 5 : 0), y, ld, letter, ColorOf(letter), false, text.Length == 0 ? null : text, hold));
+                // a switch after the words, its chosen option lit in the button's colour
+                if (legend[i].Switch is { } sw)
+                    badges.Add(new HintBadge(x + ld + (hold ? 10 : 0) + TextW(text) + SwitchGap, y, ld, "", ColorOf(letter), false,
+                        Switch: sw, Selected: legend[i].Selected));
+            }
         }
         return box;
     }
@@ -438,12 +473,14 @@ sealed class ScreenHints : IDisposable
     /// Debug (call on the UI thread): the primary screen with the frame, the badges and the legend drawn in, as the rider
     /// sees it (they are left out of ordinary captures).
     /// </summary>
-    public Bitmap Composite()
+    /// <param name="background">Drawn under them instead of the screen (hints-preview: a screenshot as big as the screen).</param>
+    public Bitmap Composite(Image? background = null)
     {
         var bounds = Screen.PrimaryScreen!.Bounds;
         var bmp = new Bitmap(bounds.Width, bounds.Height);
         using var g = Graphics.FromImage(bmp);
-        g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+        if (background is not null) g.DrawImage(background, 0, 0, bounds.Width, bounds.Height);
+        else g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
         _frame.Compose(g, bounds.Location);
         _form.Compose(g, bounds.Location);
         return bmp;
@@ -589,6 +626,41 @@ sealed class HintForm : ClickThroughForm
     /// <summary>The legend panel's corners.</summary>
     const int PanelRadius = 16;
 
+    /// <summary>
+    /// A switch (the mode a workout starts in): its options in a dark pill with a light edge, the chosen one on a pill of
+    /// the button's colour in white, the other in grey.
+    /// </summary>
+    void PaintSwitch(Graphics g, HintBadge b, StringFormat centred)
+    {
+        var r = SwitchRect(b); r.Offset(-Left, -Top);
+        using (var path = Draw.Rounded(r, r.Height / 2f))
+        {
+            using var back = new SolidBrush(Color.FromArgb(44, 46, 56));
+            g.FillPath(back, path);
+            using var edge = new Pen(Color.FromArgb(190, 192, 200), Math.Max(1.5f, b.Diameter / 16f));
+            g.DrawPath(edge, path);
+        }
+        var font = LabelFont(b.Diameter);
+        int x = r.X;
+        var options = b.Switch!.Split('|');
+        for (int i = 0; i < options.Length; i++)
+        {
+            int w = SegmentWidth(options[i], b.Diameter);
+            var seg = new Rectangle(x, r.Y, w, r.Height);
+            bool chosen = i == b.Selected;
+            if (chosen)
+            {
+                var lit = Rectangle.Inflate(seg, -4, -4);
+                using var pill = Draw.Rounded(lit, lit.Height / 2f);
+                using var fill = new SolidBrush(b.Color);
+                g.FillPath(fill, pill);
+            }
+            using var text = new SolidBrush(chosen ? Color.White : Color.FromArgb(150, 152, 162));
+            g.DrawString(options[i], font, text, seg, centred);
+            x += w;
+        }
+    }
+
     /// <summary>Debug: the badges and the legend as they show now, drawn onto a screen capture.</summary>
     public void Compose(Graphics g, Point origin)
     {
@@ -626,6 +698,18 @@ sealed class HintForm : ClickThroughForm
         return new Rectangle(b.X + b.Outer + 4, b.Y - b.Diameter / 2, size.Width + 16, b.Diameter);
     }
 
+    /// <summary>Room on each side of a switch option's word.</summary>
+    const int SwitchPad = 14;
+
+    int SegmentWidth(string option, int d) => TextRenderer.MeasureText(option, LabelFont(d)).Width + 2 * SwitchPad;
+
+    /// <summary>How wide a switch of these options ("ERG|FLAT") is next to a badge <paramref name="d"/> pixels wide.</summary>
+    public int SwitchWidth(string options, int d) => options.Split('|').Sum(o => SegmentWidth(o, d));
+
+    Rectangle SwitchRect(HintBadge b) => b.Switch is { } sw
+        ? new Rectangle(b.X, b.Y - b.Diameter / 2, SwitchWidth(sw, b.Diameter), b.Diameter)
+        : Rectangle.Empty;
+
     /// <summary>Where SetHints put the window: in screen pixels, like the badges.</summary>
     Rectangle _placed;
 
@@ -650,6 +734,7 @@ sealed class HintForm : ClickThroughForm
         var parts = new List<Rectangle>();
         foreach (var b in badges)
         {
+            if (b.Switch is not null) { parts.Add(SwitchRect(b)); continue; }
             parts.Add(new Rectangle(b.X - b.Outer, b.Y - b.Outer, 2 * b.Outer + 1, 2 * b.Outer + 1));
             if (b.Label is not null) parts.Add(LabelRect(b));
         }
@@ -676,6 +761,13 @@ sealed class HintForm : ClickThroughForm
         }
         foreach (var b in badges)
         {
+            if (b.Switch is not null)
+            {
+                var sr = SwitchRect(b); sr.Offset(-left, -top);
+                using var pill = Draw.Rounded(sr, sr.Height / 2f);
+                region.Union(pill);
+                continue;
+            }
             if (b.Letter.Length > 0)
             {
                 using var circle = new GraphicsPath();
@@ -735,6 +827,7 @@ sealed class HintForm : ClickThroughForm
         using var middle = new StringFormat { LineAlignment = StringAlignment.Center };
         foreach (var b in _badges)
         {
+            if (b.Switch is not null) { PaintSwitch(g, b, fmt); continue; }
             var r = new RectangleF(b.X - b.Diameter / 2 - Left, b.Y - b.Diameter / 2 - Top, b.Diameter, b.Diameter);
             if (b.Hold)
             {

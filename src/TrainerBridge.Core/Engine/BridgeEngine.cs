@@ -181,6 +181,8 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     /// <summary>"Left Click reconnecting…" and the like, while a puck comes back from its RESET (for the menu hints).</summary>
     public IReadOnlyList<string> ClickNotices() => Core.ClickNotices.Reconnecting(RightLink, LeftLink);
+    /// <summary>The mode the next workout starts in, ERG or FLAT: the switch the hints show before a workout (B held flips it).</summary>
+    public RideMode WorkoutStart { get { lock (_gate) return _ride.WorkoutStart; } }
     public bool AppConnected => _dircon?.ClientCount > 0;
     /// <summary>MyWhoosh junction tiles: find them, click one (also used by the badges and the control port).</summary>
     public JunctionChooser Junctions { get; }
@@ -346,8 +348,14 @@ public sealed class BridgeEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>The junction direction of a letter button (or of the left puck's ← →: built in, config can override).</summary>
-    string? JunctionOf(string name) => _cfg.ClickJunction.TryGetValue(name, out var d) ? d : LeftClick.DefaultJunction(name);
+    /// <summary>
+    /// The junction direction of a letter button or of the left puck's ←, ↑ and → (built in, config can override). With
+    /// the left Click in use only its arrows pick a tile, as its arrows move the frame in menus (the hints show arrows):
+    /// the letters keep their ride actions there (Z and A steer, Y held opens the pause menu).
+    /// </summary>
+    string? JunctionOf(string name) =>
+        LeftInUse && !LeftClick.IsArrow(name) ? null
+        : _cfg.ClickJunction.TryGetValue(name, out var d) ? d : LeftClick.DefaultJunction(name);
     string? ObcOf(string name) => _cfg.ClickObcButtons.TryGetValue(name, out var o) ? o : LeftClick.DefaultObc(name);
 
     void LetterDown(string name)
@@ -424,12 +432,16 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>
     /// A menu button that may be held: the short action (if any) runs on release, the hold action once held long enough.
     /// </summary>
-    sealed class MenuPress(MenuKey? shortKey, MenuKey holdKey)
+    /// <param name="startSwitch">The hold switches the mode the next workout starts in (B before a workout), not a menu action.</param>
+    sealed class MenuPress(MenuKey? shortKey, MenuKey holdKey, bool startSwitch = false)
     {
         public readonly MenuKey? Short = shortKey;
         public readonly MenuKey Hold = holdKey;
+        public readonly bool StartSwitch = startSwitch;
         public readonly DateTime DownUtc = DateTime.UtcNow;
         public bool Released, HoldFired;
+        /// <summary>What the hold does, for the hints' ring.</summary>
+        public string What => StartSwitch ? "workout start mode" : Hold.ToString();
     }
     readonly Dictionary<ClickButtons, MenuPress> _menuPresses = [];
     /// <summary>Menu actions run one after another, in the order of the presses.</summary>
@@ -455,7 +467,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>
     /// In a MyWhoosh menu: Y/Z/A/B move the frame up/left/right/down, "+" presses the selected item (on release),
     /// holding "+" goes back, holding Y presses the screen's main button (then Y moves up on release). With the left
-    /// Click in use its arrows move the frame: the letters then only do their holds ("+" stays as it is).
+    /// Click in use its arrows move the frame: the letters then only do their holds ("+" stays as it is). Before a
+    /// workout (<see cref="ScreenState.WorkoutAhead"/>) holding B switches the mode it starts in, ERG or FLAT.
     /// Runs off the Bluetooth thread. False when no menu is on the screen.
     /// </summary>
     bool MenuButtons(ClickButtons pressed)
@@ -473,9 +486,11 @@ public sealed class BridgeEngine : IAsyncDisposable
             if (b is ClickButtons.A or ClickButtons.Z or ClickButtons.Y) lock (_letterLock) _menuLetters.Add(b.ToString());
             var holdKey = b switch { ClickButtons.Y => MenuKey.Main, ClickButtons.Z => MenuKey.HoldZ, ClickButtons.A => MenuKey.HoldA, _ => MenuKey.HoldB };
             var move = LeftClick.RightLetterMove(b, leftInUse, confirming);
+            // before a workout B held switches the mode it starts in (where the screen has no hold of its own for B)
+            bool startSwitch = b == ClickButtons.B && _cfg.RideSwitch && st.WorkoutAhead && screen.Hold(MenuKey.HoldB) is null;
             // a letter that also has a hold action on this screen moves the frame on release instead of on press
             MenuPress? hold = b == ClickButtons.Plus ? new MenuPress(MenuKey.Activate, MenuKey.Back)
-                : screen.Hold(holdKey) is not null ? new MenuPress(move, holdKey) : null;
+                : screen.Hold(holdKey) is not null || startSwitch ? new MenuPress(move, holdKey, startSwitch) : null;
             if (hold is null)
             {
                 if (move is { } m) RunMenu(b, m);
@@ -483,7 +498,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 continue;
             }
             lock (_letterLock) _menuPresses[b] = hold;
-            RaiseHold(Letter(b), HoldStage.Started, hold.DownUtc, _cfg.MenuHoldMs, hold.Hold.ToString());
+            RaiseHold(Letter(b), HoldStage.Started, hold.DownUtc, _cfg.MenuHoldMs, hold.What);
             _ = Task.Run(async () =>
             {
                 await Task.Delay(_cfg.MenuHoldMs);
@@ -492,12 +507,32 @@ public sealed class BridgeEngine : IAsyncDisposable
                     if (hold.Released) return;
                     hold.HoldFired = true;
                 }
-                RaiseHold(Letter(b), HoldStage.Fired, hold.DownUtc, _cfg.MenuHoldMs, hold.Hold.ToString());
-                RunMenu(b, hold.Hold, " held", heldOn: screen);
+                RaiseHold(Letter(b), HoldStage.Fired, hold.DownUtc, _cfg.MenuHoldMs, hold.What);
+                if (hold.StartSwitch) SwitchWorkoutStart(screen);
+                else RunMenu(b, hold.Hold, " held", heldOn: screen);
             });
         }
         return any;
     }
+
+    /// <summary>
+    /// B held before a workout: the other mode for the next workout to start in (the hints show it on their switch).
+    /// Not when another screen shows by now than the one it was held on, or no workout is ahead any more.
+    /// </summary>
+    void SwitchWorkoutStart(MenuScreen heldOn)
+    {
+        var st = Watcher.State;
+        if (st.Menu?.Screen.Name != heldOn.Name || !st.WorkoutAhead)
+        {
+            Log.Info($"click B held: menu {heldOn.Name}: no workout ahead any more, the start mode stays");
+            return;
+        }
+        lock (_gate) _ride.NextWorkoutStart($"click B held on {heldOn.Name}");
+        WorkoutStartChanged?.Invoke();
+    }
+
+    /// <summary>The mode the next workout starts in was switched (the hints draw their switch again).</summary>
+    public event Action? WorkoutStartChanged;
 
     /// <summary>Release of a menu button that may be held: a short press does its short action now.</summary>
     ClickButtons MenuReleased(ClickButtons released)
@@ -512,7 +547,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             }
             if (!p.HoldFired)
             {
-                RaiseHold(Letter(b), HoldStage.Released, p.DownUtc, _cfg.MenuHoldMs, p.Hold.ToString());
+                RaiseHold(Letter(b), HoldStage.Released, p.DownUtc, _cfg.MenuHoldMs, p.What);
                 if (p.Short is { } k) RunMenu(b, k);
             }
             released &= ~b;
@@ -565,7 +600,7 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     /// <summary>
     /// A press on the left Click v2: in a MyWhoosh menu the arrows move the frame and "−" goes back; in a ride ← and →
-    /// steer or pick the junction tile on that side (as Z and A do), "−" is a step down like B. See <see cref="LeftClick"/>.
+    /// steer, at a junction ←, ↑ and → pick the tile that way, "−" is a step down like B. See <see cref="LeftClick"/>.
     /// </summary>
     void OnLeftClick(ClickButtons pressed)
     {
@@ -581,7 +616,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     // a held letter asks first (close MyWhoosh?): the left's buttons cancel, only the right's A confirms
                     RunMenu(b, LeftClick.MenuKeyOf(action, Menus.AwaitsConfirm)!.Value, who: "left click");
                     break;
-                case LeftAction.SteerLeft or LeftAction.SteerRight:
+                case LeftAction.SteerLeft or LeftAction.SteerRight or LeftAction.Straight:
                     LetterDown(LeftClick.SteerName(action)!);
                     break;
                 case LeftAction.GearDown:
@@ -609,8 +644,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                 _leftInMenu &= ~b;
             }
             if (wasMenu) continue;
-            if (b == ClickButtons.Left) LetterUp("Left");
-            else if (b == ClickButtons.Right) LetterUp("Right");
+            if (LeftClick.SteerName(LeftClick.For(b, inMenu: false)) is { } name) LetterUp(name);
         }
     }
 
