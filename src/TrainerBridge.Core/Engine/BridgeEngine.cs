@@ -22,6 +22,10 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>The left Click v2, only when LeftClickAddress is set: everything works with the right one alone.</summary>
     readonly IClickDevice? _left;
     readonly IPowerMeterDevice? _meter;
+    /// <summary>The trainer's power against the meter's, for ERG targets the meter reads (<see cref="BridgeConfig.ErgPowerMatch"/>).</summary>
+    readonly PowerMatch _match = new();
+    /// <summary>The ratio last logged in this stretch of ERG (null outside ERG).</summary>
+    double? _matchLogged;
     /// <summary>
     /// The cadence's own device (<see cref="BridgeConfig.CadenceAddress"/>): a power meter or a cadence sensor, the power
     /// meter above when it is the same one; else the power meter used for power, if any.
@@ -957,9 +961,42 @@ public sealed class BridgeEngine : IAsyncDisposable
             _crank.Advance(_cadence, dt);
             // sent under the lock (SetDesired only keeps it and wakes the trainer's command loop): sent after it, a shift
             // on the Bluetooth thread in between was overwritten by this older command (review 2026-12-04)
-            _trainer.SetDesired(_ride.Tick(dt, new RideSample(_cadence, ReportedPower(), TrainerSpeedKmh())));
+            var desired = _ride.Tick(dt, new RideSample(_cadence, ReportedPower(), TrainerSpeedKmh()));
+            LearnMatch(dt);
+            _trainer.SetDesired(Matched(desired));
         }
     }
+
+    /// <summary>The power meter's power is what MyWhoosh is told now.</summary>
+    bool MeterReported => _meter is { IsFresh: true } && _cfg.PowerSource != PowerSource.Trainer;
+
+    /// <summary>Both read: the trainer's power against the meter's (in any ride mode, ready for ERG).</summary>
+    void LearnMatch(double dt)
+    {
+        if (_meter is not { IsFresh: true } || (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds >= 3) return;
+        if (_trainer.LastData?.PowerW is not { } trainerW || _meter.AveragePowerW(_cfg.MeterSmoothingS) is not { } meterW) return;
+        _match.Add(dt, trainerW, meterW);
+    }
+
+    /// <summary>
+    /// An ERG target as the trainer is to hold it: scaled so that the power meter, whose power MyWhoosh shows, reads the
+    /// target (<see cref="PowerMatch"/>); logged once per stretch of ERG and when the ratio moves by 3 %.
+    /// </summary>
+    TrainerCommand? Matched(TrainerCommand? desired)
+    {
+        if (desired is not TrainerCommand.Power p) { _matchLogged = null; return desired; }
+        if (!_cfg.ErgPowerMatch || !MeterReported || !_match.Learned) return desired;
+        double ratio = _match.Ratio;
+        int w = Math.Clamp(_match.Scale(p.Watts), 0, _cfg.MaxPowerW);
+        if (_matchLogged is not { } logged || Math.Abs(ratio - logged) >= 0.03)
+        {
+            _matchLogged = ratio;
+            Log.Info($"ERG power match: the trainer reads {MatchPercent(ratio)} against the power meter, so it holds {w} W for {p.Watts} W");
+        }
+        return w == p.Watts ? desired : new TrainerCommand.Power(w);
+    }
+
+    static string MatchPercent(double ratio) => $"{(ratio - 1) * 100:+0;-0;0} %";
 
     StreamWriter? _rideCsv;
 
@@ -1093,8 +1130,7 @@ public sealed class BridgeEngine : IAsyncDisposable
 
     int ReportedPower()
     {
-        bool meter = _meter is { IsFresh: true } && _cfg.PowerSource != PowerSource.Trainer;
-        if (meter) return _meter!.AveragePowerW(_cfg.MeterSmoothingS) ?? 0;
+        if (MeterReported) return _meter!.AveragePowerW(_cfg.MeterSmoothingS) ?? 0;
         if (_cfg.PowerSource == PowerSource.Meter) return 0;
         return (DateTime.UtcNow - _trainer.LastDataUtc).TotalSeconds < 3 ? _trainer.LastData?.PowerW ?? 0 : 0;
     }
@@ -1195,6 +1231,10 @@ public sealed class BridgeEngine : IAsyncDisposable
                     _ => "none",
                 });
             if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W ({_cfg.MeterSmoothingS:0.#} s: {_meter.AveragePowerW(_cfg.MeterSmoothingS)} W) {_meter.LastCadence:0} rpm");
+            if (_meter is not null && _cfg.PowerSource != PowerSource.Trainer)
+                sb.AppendLine(!_cfg.ErgPowerMatch ? "ERG power match: off (the trainer holds ERG targets by its own reading)"
+                    : _match.Learned ? $"ERG power match: the trainer reads {MatchPercent(_match.Ratio)} against the meter; ERG targets x{_match.Ratio:0.00}"
+                    : "ERG power match: learning (both pedalled for 15 s)");
             if (_cadenceOwn) sb.AppendLine($"cadence device: ready {_cadenceDevice!.IsReady}, fresh {_cadenceDevice.IsFresh}, {_cadenceDevice.LastCadence:0} rpm");
             if (_cadenceDevice is not null) sb.AppendLine($"cadence from {(DeviceCadence(_cadenceDevice) is null ? "the trainer (the bike's device sends none now)" : _cadenceOwn ? "the cadence device" : "the power meter")}");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : $"not registered: {_mdns.Problem ?? "?"}")}");
