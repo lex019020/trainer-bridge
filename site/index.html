@@ -40,7 +40,8 @@
       "screenshot": [
         "https://lex019020.github.io/trainer-bridge/screenshots/settings-gears.png",
         "https://lex019020.github.io/trainer-bridge/screenshots/setup-devices.png",
-        "https://lex019020.github.io/trainer-bridge/screenshots/gear-window.png"
+        "https://lex019020.github.io/trainer-bridge/screenshots/gear-window.png",
+        "https://lex019020.github.io/trainer-bridge/screenshots/cinema-badge.png"
       ],
       "featureList": [
         "Zwift Click v2 support for MyWhoosh",
@@ -48,8 +49,11 @@
         "Gears of their own on a flat road, from easy spinning to a sprint",
         "ERG, SIM and flat ride modes switched from the Click",
         "Workout intensity from the Click",
+        "A workout's sprints ridden in the gears",
         "MyWhoosh menu navigation and steering from the Click",
         "Turns at junctions from the Click",
+        "Cinema mode: a small badge over a full-screen film, MyWhoosh muted",
+        "Cadence from the trainer, a power meter or a cadence sensor",
         "Any Bluetooth FTMS smart trainer over Direct Connect",
         "A gear window over MyWhoosh that shows the gear, the ride mode and which devices are connected",
         "Setup wizard and automatic updates"
@@ -75,6 +79,8 @@
           "acceptedAnswer": { "@type": "Answer", "text": "A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one." } },
         { "@type": "Question", "name": "Does MyWhoosh have to run on the same computer?",
           "acceptedAnswer": { "@type": "Answer", "text": "No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen." } },
+        { "@type": "Question", "name": "Can I watch a film while I ride?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. While a film fills the screen in front of MyWhoosh (VLC, a browser's full-screen video), the gear window gives way to a small badge in that screen's corner with the gear or the workout's intensity, the mode, the power and the ride's time, and MyWhoosh's sound is off until it is in front again. The gears and the ride mode work as usual." } },
         { "@type": "Question", "name": "Does Trainer Bridge need the internet or an account?",
           "acceptedAnswer": { "@type": "Answer", "text": "No. It talks to GitHub only to look for a newer release, and that can be turned off." } },
         { "@type": "Question", "name": "Is there a version for macOS?",
@@ -201,14 +207,23 @@
     <p class="caption">The gear window sits over MyWhoosh: the gear or the workout's intensity, the ride mode, and a drawing for each link (the trainer, each Click, MyWhoosh): green when connected, amber while it reconnects, red and struck through when it is not.</p>
   </div>
 
+  <div class="strip">
+    <img src="screenshots/cinema-badge.png" width="871" height="54" loading="lazy"
+         alt="Cinema mode's badge in three states: gear 12 in SIM at 3.2 % and 245 W, a workout at 100 % in ERG with a 180 W target, and gear 24 in a workout's sprint at 812 W">
+    <p class="caption">Cinema mode: while a film fills the screen in front of MyWhoosh, a small badge sits in its corner instead (the gear or the workout's intensity, the mode, the power and the ride's time), and MyWhoosh stays quiet until it is in front again.</p>
+  </div>
+
   <section id="features">
     <h2>What it does</h2>
     <div class="grid">
       <div class="card"><h3>Virtual gears</h3><p>“+” is harder, “B” is easier; hold to keep shifting. Gears as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), in fine steps (30) or your own table, each explained for your weight. On a flat road (FLAT) the gears are its own: 30 from easy spinning to a sprint.</p></div>
       <div class="card"><h3>Road feel</h3><p>The trainer computes the road physics itself (FTMS simulation) with the grades from MyWhoosh, so resistance answers your cadence at once, and each shift is one command.</p></div>
-      <div class="card"><h3>ERG, SIM and FLAT</h3><p>Hold B for 3 seconds to switch. In a workout the trainer holds MyWhoosh's target and the Click changes the intensity by 5 %; in free ride ERG holds a power of your own.</p></div>
+      <div class="card"><h3>Cadence</h3><p>The trainer's, checked against its speed and 0 soon after you stop pedalling; or the pedals' own, from a power meter or a cadence sensor on the bike.</p></div>
+      <div class="card"><h3>ERG, SIM and FLAT</h3><p>Hold B for 3 seconds to switch. In a workout the trainer holds MyWhoosh's target and the Click changes the intensity by 5 %; a workout starts in the mode you set before it. In free ride ERG holds a power of your own.</p></div>
+      <div class="card"><h3>Sprints in the gears</h3><p>When a workout ridden in ERG jumps to a sprint (twice the target before and 400 W or more), the trainer lets go and you sprint in the FLAT gears, from one that suits your cadence; ERG again after it.</p></div>
+      <div class="card"><h3>Cinema mode</h3><p>Watching a film full screen in front of MyWhoosh? The gear window gives way to a small badge in that screen's corner, and MyWhoosh goes quiet until it is back in front.</p></div>
       <div class="card"><h3>Menus and steering</h3><p>A left Zwift Click v2 (optional) moves the frame in MyWhoosh menus and steers on the road; everything else works with the right Click alone.</p></div>
-      <div class="card"><h3>Turns at junctions</h3><p>Z turns left, Y goes straight, A turns right: the bridge finds MyWhoosh's turn tiles on the screen and picks one.</p></div>
+      <div class="card"><h3>Turns at junctions</h3><p>Z turns left, Y goes straight, A turns right (with the left Click its ←, ↑ and →): the bridge finds MyWhoosh's turn tiles on the screen and picks one.</p></div>
       <div class="card"><h3>Easy to set up and keep</h3><p>A setup wizard checks the computer and finds the trainer and Clicks; the app remembers your gear and modes and updates itself while you are not riding.</p></div>
     </div>
   </section>
@@ -269,6 +284,13 @@
       <summary>Does MyWhoosh have to run on the same computer?</summary>
       <p>No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at
         junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen.</p>
+    </details>
+    <details>
+      <summary>Can I watch a film while I ride?</summary>
+      <p>Yes. While a film fills the screen in front of MyWhoosh (VLC, a browser's full-screen video), the gear window
+        gives way to a small badge in that screen's corner with the gear or the workout's intensity, the mode, the power
+        and the ride's time, and MyWhoosh's sound is off until it is in front again. The gears and the ride mode work as
+        usual.</p>
     </details>
     <details>
       <summary>Does it need the internet or an account?</summary>

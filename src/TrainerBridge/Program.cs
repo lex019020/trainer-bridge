@@ -175,7 +175,7 @@ static class Program
         };
         var shots = states.Select(st => CinemaBadge.Preview(st)).ToList();
         // B held halfway in a workout: the countdown
-        shots.Add(CinemaBadge.Preview(states[2] with { NextMode = "FLAT" },
+        shots.Add(CinemaBadge.Preview(states[3] with { NextMode = "FLAT" },
             new HoldProgress("B", HoldStage.Started, DateTime.UtcNow.AddMilliseconds(-1700), 3000, "ERG / SIM")));
         using var sheet = new Bitmap(shots.Max(b => b.Width) + 20, shots.Sum(b => b.Height + 10) + 10);
         using (var g = Graphics.FromImage(sheet))

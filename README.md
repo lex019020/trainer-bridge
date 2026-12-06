@@ -19,8 +19,12 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 <p>
   <img src="docs/screenshots/gear-window.png" alt="The gear window over MyWhoosh: gear 12 of 24 in SIM, a workout at 105 % in ERG while B is held to switch, and FLAT with both Clicks">
 </p>
+<p>
+  <img src="docs/screenshots/cinema-badge.png" alt="Cinema mode's badge over a full-screen film: gear 12 in SIM, a workout at 100 % in ERG, and gear 24 in a workout's sprint">
+</p>
 
-- **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W).
+- **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W). Its sprints are ridden
+  in the FLAT gears, and a workout starts in the mode you set before it.
 - **Free Ride**: gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier; hold to keep shifting.
   Which gears: the tray's **Gears…** — as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), fine steps (30,
   0.50–3.50) or your own (easiest, hardest, step size), each with what it means for your weight. FLAT (a flat road)
@@ -40,7 +44,8 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 - **Turns at junctions**: Z — left, Y — straight, A — right; with the left Click, its ←, ↑ and → (the bridge clicks the
   MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
-  the tray icon has the menu and Exit. Updates install by themselves while no ride is on.
+  over a full-screen film, a small badge in that screen's corner instead, with MyWhoosh muted (cinema mode). The tray
+  icon has the menu and Exit. Updates install by themselves while no ride is on.
 
 ## Installation
 
