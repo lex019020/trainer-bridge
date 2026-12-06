@@ -37,9 +37,11 @@ static class Program
                 "set" => SetConfig(rest),
                 "setup-checks" => Print(SystemChecks.Describe(SystemChecks.RunAll().GetAwaiter().GetResult())),
                 "overlay-preview" => OverlayPreview(rest),
+                "badge-preview" => BadgePreview(rest),
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
                 "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
                 "meter-test" => Tests.MeterTest(rest).GetAwaiter().GetResult(),
+                "cinema-test" => Tests.CinemaTest(rest),
                 "dircon-probe" => Tests.DirConProbe(rest).GetAwaiter().GetResult(),
                 "scan" => Tests.Scan(rest).GetAwaiter().GetResult(),
                 "key" => Print(KeySender.Press(rest.FirstOrDefault() ?? "H", rest.Length > 1 ? int.Parse(rest[1]) : 60)),
@@ -149,6 +151,34 @@ static class Program
             g.Clear(Color.FromArgb(120, 140, 160));
             int x = 0;
             foreach (var b in shots) { g.DrawImage(b, x, 0); x += b.Width + 10; b.Dispose(); }
+        }
+        sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        return Print(path);
+    }
+
+    /// <summary>Developer tool: "badge-preview out.png" draws cinema mode's badge in a few states, one under another.</summary>
+    static int BadgePreview(string[] a)
+    {
+        string path = a.FirstOrDefault() ?? "badge.png";
+        var states = new[]
+        {
+            new OverlayState(12, 24, "SIM", "3.2 %  245 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true),
+            new OverlayState(11, 30, "FLAT", "0 %  132 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true),
+            new OverlayState(12, 24, "ERG", "target 180 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "100", "%"),
+            new OverlayState(12, 24, "ERG", "own  now 183 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "185", "W"),
+            new OverlayState(24, 30, "SPRINT", "target 844  now 812 W", LinkDot.On, LinkDot.On, LinkDot.On, "SPRINT: gear 24", true),
+            new OverlayState(12, 24, "—", "trainer free", LinkDot.On, LinkDot.On, LinkDot.Off, "waiting for MyWhoosh", false),
+        };
+        var shots = states.Select(st => CinemaBadge.Preview(st)).ToList();
+        // B held halfway in a workout: the countdown
+        shots.Add(CinemaBadge.Preview(states[2] with { NextMode = "FLAT" },
+            new HoldProgress("B", HoldStage.Started, DateTime.UtcNow.AddMilliseconds(-1700), 3000, "ERG / SIM")));
+        using var sheet = new Bitmap(shots.Max(b => b.Width) + 20, shots.Sum(b => b.Height + 10) + 10);
+        using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(Color.FromArgb(120, 140, 160));
+            int y = 10;
+            foreach (var b in shots) { g.DrawImage(b, 10, y); y += b.Height + 10; b.Dispose(); }
         }
         sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         return Print(path);

@@ -118,6 +118,27 @@ static class Tests
         return 0;
     }
 
+    /// <summary>
+    /// "cinema-test N [--mute NAME]": for N seconds, once a second, which app is in front, whether it fills its screen
+    /// and would count as a film; with --mute, the sound of the apps whose process name contains NAME is off meanwhile
+    /// and on again at the end. Run it in the user's session (the front window and the sound are theirs).
+    /// </summary>
+    public static int CinemaTest(string[] a)
+    {
+        int seconds = Arg(a, 0, 10);
+        int at = Array.IndexOf(a, "--mute");
+        var sound = at >= 0 && at + 1 < a.Length ? new Platform.AppSound(a[at + 1]) : null;
+        if (sound is not null) Console.WriteLine($"muted {sound.Mute()} sound(s) of \"{a[at + 1]}\"; muted now: {sound.MutedNow()}");
+        for (int i = 0; i < seconds; i++)
+        {
+            var front = Platform.FullScreenApp.Front();
+            Console.WriteLine(front is { } f ? $"full screen: {f.ProcessName} on {f.Screen}, a film: {Cinema.Counts(f.ProcessName)}" : "nothing fills the screen in front");
+            Thread.Sleep(1000);
+        }
+        if (sound is not null) Console.WriteLine($"sound on again: {sound.Restore()}; muted now: {sound.MutedNow()}");
+        return 0;
+    }
+
     public static async Task<int> MeterTest(string[] a)
     {
         var cfg = BridgeConfig.Load();
