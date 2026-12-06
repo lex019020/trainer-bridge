@@ -71,12 +71,6 @@ public sealed class BridgeConfig
     /// </summary>
     public double MeterSmoothingS { get; set; } = 3;
     /// <summary>
-    /// In ERG with the power meter's power sent to MyWhoosh: the trainer's target is scaled by how much more the trainer
-    /// reads than the meter (learned over the last minute of riding), so that the meter, and MyWhoosh, read the target;
-    /// off = the trainer holds the target by its own reading.
-    /// </summary>
-    public bool ErgPowerMatch { get; set; } = true;
-    /// <summary>
     /// The cadence sent to MyWhoosh and used by the gears: empty = the trainer's (checked against its flywheel speed), or
     /// the address of a power meter (its crank turns, Cycling Power) or a cadence sensor (Cycling Speed and Cadence) on
     /// the bike. A device that takes one connection (a power meter, usually) stops advertising while the bridge holds it:

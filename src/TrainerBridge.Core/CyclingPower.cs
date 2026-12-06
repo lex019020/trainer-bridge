@@ -87,47 +87,6 @@ public sealed class PowerAverage
     }
 }
 
-/// <summary>
-/// How much more the trainer reads than the power meter, learned while both read (in any ride mode), for ERG with the
-/// meter's power sent to MyWhoosh: the trainer holds its target times this ratio of its own watts, so that the meter,
-/// and MyWhoosh, read the target. A single-sided crank doubles one leg, so a rider's imbalance moves its figure by
-/// several per cent (2026-12-06: own ERG 150 W held by the trainer, 135 W on the crank and in MyWhoosh). Both sensors
-/// read the same pedalling whatever the target is, so the ratio does not chase the targets it scales.
-/// </summary>
-public sealed class PowerMatch
-{
-    public const double MinRatio = 0.8, MaxRatio = 1.25;
-    /// <summary>The learning's memory: the last minute or so counts.</summary>
-    public const double TauSeconds = 60;
-    /// <summary>Riding with both read before the ratio is used (1 until then).</summary>
-    public const double MinSeconds = 15;
-    /// <summary>Below this either figure is a coast or a stop, not a measurement worth comparing.</summary>
-    public const int MinW = 50;
-
-    double _trainer, _meter, _seconds;
-
-    /// <summary>A step of <paramref name="dt"/> seconds with the trainer's and the meter's power.</summary>
-    public void Add(double dt, int trainerW, int meterW)
-    {
-        if (dt <= 0 || dt > 2 || trainerW < MinW || meterW < MinW) return;
-        double keep = Math.Exp(-dt / TauSeconds);
-        _trainer = _trainer * keep + trainerW * dt;
-        _meter = _meter * keep + meterW * dt;
-        _seconds += dt;
-    }
-
-    public void Clear() => _trainer = _meter = _seconds = 0;
-
-    /// <summary>Whether the ratio has been learned (else <see cref="Ratio"/> is 1).</summary>
-    public bool Learned => _seconds >= MinSeconds && _meter > 0;
-
-    /// <summary>The trainer's watts over the meter's, to 0.01 (so that a target changes only when it moves by 1 %).</summary>
-    public double Ratio => Learned ? Math.Clamp(Math.Round(_trainer / _meter, 2), MinRatio, MaxRatio) : 1;
-
-    /// <summary>The trainer's target for a target the meter should read.</summary>
-    public int Scale(int targetW) => (int)Math.Round(targetW * Ratio);
-}
-
 /// <summary>CSC Measurement (0x2A5B) of a speed and cadence sensor: its crank revolution data, when it has any.</summary>
 public readonly record struct CscMeasurement(ushort? CrankRevs, ushort? CrankEventTime)
 {
