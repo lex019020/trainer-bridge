@@ -48,6 +48,27 @@ abstract class ClickThroughForm : Form
 
     protected override bool ShowWithoutActivation => true;
 
+    /// <summary>
+    /// The window's paint through a scale, for pictures bigger than the screen gives (the previews): on a bitmap at its
+    /// dpi, since its fonts are in points, in its rounded shape.
+    /// </summary>
+    internal Bitmap PaintZoomed(float zoom, float radius)
+    {
+        var bmp = new Bitmap((int)Math.Ceiling(Width * zoom), (int)Math.Ceiling(Height * zoom));
+        bmp.SetResolution(DeviceDpi, DeviceDpi);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.ScaleTransform(zoom, zoom);
+        using (var path = Draw.Rounded(new RectangleF(0, 0, Width, Height), radius))
+        using (var back = new SolidBrush(BackColor))
+        {
+            g.FillPath(back, path);
+            g.SetClip(path);
+        }
+        OnPaint(new PaintEventArgs(g, new Rectangle(0, 0, Width, Height)));
+        return bmp;
+    }
+
     protected override CreateParams CreateParams
     {
         get

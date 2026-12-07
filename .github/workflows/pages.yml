@@ -37,7 +37,7 @@ jobs:
           mkdir -p _site/screenshots
           cp -r site/. _site/
           cp docs/logo.png docs/social-preview.png llms.txt _site/
-          cp docs/screenshots/*.png _site/screenshots/
+          cp docs/screenshots/*.png docs/screenshots/*.webp _site/screenshots/
           sed -i "s/LASTMOD/$(git log -1 --format=%cs)/" _site/sitemap.xml
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
           test -n "$version"

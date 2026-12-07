@@ -29,6 +29,7 @@ the operating system only through the interfaces from [`Platform/IPlatform.cs`](
 | `DirCon/*`, `ObcServer.cs` | Wahoo Direct Connect server (virtual FTMS trainer + Cycling Power) and OpenBikeControl |
 | `Ftms.cs`, `CyclingPower.cs`, `ZwiftClick.cs`, `TrainerCommand.cs` | FTMS, Cycling Power and Zwift Click v2 protocols |
 | `Gears.cs` | gears and physics, `TrainerSim` mode |
+| `Cinema.cs` | cinema mode: which full-screen app counts as a film, the patience before it switches, the ride's clock on the badge |
 | `BridgeConfig.cs`, `BridgeState.cs`, `OverlayState.cs`, `Log.cs` | settings, state, what the window shows, log |
 
 How it is wired up in the Windows app (`BridgeApp.cs`): `new BridgeEngine(cfg, new WindowsPlatform())`, then
@@ -50,6 +51,7 @@ A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avaloni
 | mDNS | `Net/MdnsAdvertiser.cs`: a child `dns-sd.exe`, the process is tied to a job object | `dns-sd` is built into macOS (`/usr/bin/dns-sd`, the same `-P` and `-R`); instead of a job object, kill the child process on exit. Or `NSNetService` / `DNSServiceRegister` |
 | Tray icon, gear window | `TrayContext` in `BridgeApp.cs`, `Ui/OverlayForm.cs` | a menu bar icon (`NSStatusItem`) and a borderless always-on-top window that does not take focus and lets clicks through |
 | Badges above the tiles, menu hints | `Ui/ScreenHints.cs`, `Ui/FrameForm.cs` | the same kind of always-on-top window; the logic is `engine.Junctions.Find()` and the menu navigator every ~300 ms |
+| Cinema mode | `Platform/FullScreenApp.cs` (the front window fills its screen), `Ui/CinemaBadge.cs`, `Platform/AppSound.cs` (MyWhoosh's sessions in the volume mixer, Core Audio) | the front app and its window's frame (`NSWorkspace`, `CGWindowListCopyWindowInfo`); the badge is a window like the gear window; macOS has no volume mixer, so muting one app needs a Core Audio process tap (macOS 14.2+) or stays off (`CinemaMute`) |
 | Screen capture, click | `WinScreen`, `WinPointer` | ScreenCaptureKit (or `CGWindowListCreateImage`), `CGEventPost` |
 | Keyboard | `WinKeyboard` (SendInput) | can be a stub: MyWhoosh on Windows does not see programmatic key presses anyway |
 | Console for a WinExe, install over SSH | `Program.cs` (`AttachConsole`), `scripts/laptop.ps1` | not needed |

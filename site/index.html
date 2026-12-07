@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,8 @@
 <meta name="description" content="Free, open-source Windows app that lets a Zwift Click v2 shift 24–30 virtual gears in MyWhoosh, with ERG, SIM and flat ride modes, menu control and steering, for a Bluetooth FTMS smart trainer over Direct Connect.">
 <link rel="canonical" href="https://lex019020.github.io/trainer-bridge/">
 <link rel="icon" type="image/png" href="logo.png">
-<meta name="theme-color" content="#107c41">
+<meta name="theme-color" content="#0d1110">
+<meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Trainer Bridge">
 <meta property="og:title" content="Trainer Bridge: Zwift Click v2 and virtual gears for MyWhoosh">
@@ -38,9 +39,11 @@
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "image": "https://lex019020.github.io/trainer-bridge/social-preview.png",
       "screenshot": [
-        "https://lex019020.github.io/trainer-bridge/screenshots/settings-gears.png",
-        "https://lex019020.github.io/trainer-bridge/screenshots/setup-devices.png",
-        "https://lex019020.github.io/trainer-bridge/screenshots/gear-window.png"
+        "https://lex019020.github.io/trainer-bridge/screenshots/ride-zoom.webp",
+        "https://lex019020.github.io/trainer-bridge/screenshots/ride.webp",
+        "https://lex019020.github.io/trainer-bridge/screenshots/gear-window.png",
+        "https://lex019020.github.io/trainer-bridge/screenshots/cinema-badge-erg.png",
+        "https://lex019020.github.io/trainer-bridge/screenshots/setup-devices.png"
       ],
       "featureList": [
         "Zwift Click v2 support for MyWhoosh",
@@ -48,8 +51,13 @@
         "Gears of their own on a flat road, from easy spinning to a sprint",
         "ERG, SIM and flat ride modes switched from the Click",
         "Workout intensity from the Click",
+        "A workout's sprints ridden in the gears",
         "MyWhoosh menu navigation and steering from the Click",
+        "Starting MyWhoosh, pairing its devices and saving the ride from the Click",
+        "Both Zwift Clicks stable all ride, without restarts, once the left one is enabled",
         "Turns at junctions from the Click",
+        "Cinema mode: a small badge over a full-screen film, MyWhoosh muted",
+        "Cadence from the trainer, a power meter or a cadence sensor",
         "Any Bluetooth FTMS smart trainer over Direct Connect",
         "A gear window over MyWhoosh that shows the gear, the ride mode and which devices are connected",
         "Setup wizard and automatic updates"
@@ -74,9 +82,11 @@
         { "@type": "Question", "name": "Which trainers work with Trainer Bridge?",
           "acceptedAnswer": { "@type": "Answer", "text": "A smart trainer with Bluetooth FTMS (power and simulation control). The load in the gears is calibrated on a Van Rysel D500 V2; on another trainer the gears work, but the load may differ from the calculated one." } },
         { "@type": "Question", "name": "Does MyWhoosh have to run on the same computer?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen." } },
+          "acceptedAnswer": { "@type": "Answer", "text": "No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Menus, turns at junctions, cinema mode and reading your weight need MyWhoosh full screen on the same Windows computer, because the bridge reads its screen." } },
+        { "@type": "Question", "name": "Can I watch a film while I ride?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. While a film fills the screen in front of MyWhoosh (VLC, a browser's full-screen video), the gear window gives way to a small badge in that screen's corner with the gear or the workout's intensity, the mode, the power and the ride's time, and MyWhoosh's sound is off until it is in front again. The gears and the ride mode work as usual." } },
         { "@type": "Question", "name": "Does Trainer Bridge need the internet or an account?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. It talks to GitHub only to look for a newer release, and that can be turned off." } },
+          "acceptedAnswer": { "@type": "Answer", "text": "The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned off. The Zwift Click is another matter: for both Clicks to work stably, without restarts, the left one has to be enabled about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without that everything works, and the bridge restarts the Clicks about once a minute." } },
         { "@type": "Question", "name": "Is there a version for macOS?",
           "acceptedAnswer": { "@type": "Answer", "text": "Not yet. Trainer Bridge runs on Windows 10 and 11." } }
       ]
@@ -86,173 +96,558 @@
 </script>
 <style>
   :root {
-    --bg: #f3f3f3; --surface: #ffffff; --text: #1b1b1b; --muted: #5c5c5c; --line: #e3e3e3;
-    --accent: #107c41; --accent-strong: #0b5e31; --on-accent: #ffffff; --code: #ececec;
-    color-scheme: light;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #1c1c1c; --surface: #272727; --text: #f2f2f2; --muted: #b4b4b4; --line: #3a3a3a;
-      --accent: #3fbf74; --accent-strong: #6fd796; --on-accent: #0c1f14; --code: #333333;
-      color-scheme: dark;
-    }
+    --bg: #0d1110; --bg-2: #121816; --surface: #161c1a; --surface-2: #1c2421; --line: #27302c; --line-2: #34403b;
+    --text: #eef3f0; --muted: #a3afa9; --faint: #74817b;
+    --green: #3fbf74; --green-2: #6fd796; --green-ink: #0a1f13;
+    --amber: #ffbe3c; --magenta: #c2407f; --blue: #6eb4ff;
+    --display: "Bahnschrift", "DIN Alternate", "DIN Next", "Barlow Semi Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+    --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 72px; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    margin: 0; color: var(--text); font: 16px/1.6 var(--body); overflow-x: clip;
+    background:
+      radial-gradient(1100px 620px at 8% -8%, rgba(63, 191, 116, .16), transparent 62%),
+      radial-gradient(900px 520px at 100% 34%, rgba(255, 190, 60, .06), transparent 60%),
+      radial-gradient(900px 600px at 0% 78%, rgba(63, 191, 116, .07), transparent 60%),
+      var(--bg);
   }
-  a { color: var(--accent-strong); }
-  @media (prefers-color-scheme: light) { a { color: var(--accent); } }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: .05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  a { color: var(--green-2); text-underline-offset: 3px; }
   img { max-width: 100%; height: auto; display: block; }
-  code { background: var(--code); border-radius: 4px; padding: 1px 5px; font-size: .92em; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
-  header.top { border-bottom: 1px solid var(--line); background: var(--surface); }
-  header.top .wrap { display: flex; align-items: center; gap: 12px; min-height: 60px; flex-wrap: wrap; }
-  header.top .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; color: var(--text); text-decoration: none; margin-right: auto; }
-  header.top nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; }
+  code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: .9em; }
+  b { font-weight: 600; color: var(--text); }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* header */
+  header.top { position: sticky; top: 0; z-index: 50; background: rgba(13, 17, 16, .72); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); border-bottom: 1px solid rgba(255, 255, 255, .06); }
+  header.top .wrap { display: flex; align-items: center; gap: 18px; min-height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 19px var(--display); letter-spacing: .01em; color: var(--text); text-decoration: none; margin-right: auto; }
+  header.top nav { display: flex; gap: 20px; font-size: 14.5px; }
   header.top nav a { color: var(--muted); text-decoration: none; }
   header.top nav a:hover { color: var(--text); }
-  .hero { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; align-items: center; padding: 48px 0 24px; }
-  .hero h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.12; margin: 0 0 16px; letter-spacing: -.01em; }
-  .hero h1 span { color: var(--accent); display: block; }
-  .lede { font-size: 18px; color: var(--muted); margin: 0 0 24px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; background: var(--green); color: var(--green-ink); font-weight: 600; font-size: 14px; text-decoration: none; }
+  .pill .i { width: 18px; height: 18px; stroke-width: 2.2; }
+
+  /* hero */
+  .hero { position: relative; display: grid; grid-template-columns: 1fr 1.08fr; gap: 56px; align-items: center; padding: 60px 0 40px; }
+  .road { position: absolute; top: -60px; left: -20px; width: calc(100% + 40px); height: 760px; z-index: -1; opacity: .5; pointer-events: none; }
+  .kicker { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; font: 600 13px var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--green); }
+  .kicker::before { content: ""; width: 34px; height: 3px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--amber) 0 10px, transparent 10px 15px); }
+  .hero h1 { font: 700 clamp(38px, 5.6vw, 64px)/1.02 var(--display); letter-spacing: -.01em; margin: 0 0 22px; }
+  .hero h1 span { display: block; background: linear-gradient(92deg, var(--green-2), var(--green) 55%, #2c9f5c); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: 18.5px; color: var(--muted); margin: 0 0 28px; max-width: 34em; }
+  .lede b { color: var(--text); }
   .buttons { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-  .btn { display: inline-block; padding: 10px 20px; border-radius: 6px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  .btn:hover { filter: brightness(1.06); }
-  .small { font-size: 14px; color: var(--muted); }
-  .shot { border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.16), 0 0 0 1px var(--line); }
-  .strip { margin: 28px 0 8px; }
-  .strip img { border-radius: 8px; margin: 0 auto; }
-  .caption { text-align: center; font-size: 14px; color: var(--muted); margin: 8px 0 0; }
-  section { padding: 36px 0 8px; }
-  h2 { font-size: 28px; margin: 0 0 18px; line-height: 1.25; }
-  h3 { font-size: 18px; margin: 0 0 6px; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 13px 22px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .03); color: var(--text); transition: transform .15s, box-shadow .2s, background .2s; }
+  .btn:hover { transform: translateY(-1px); background: rgba(255, 255, 255, .06); }
+  .btn.primary { background: linear-gradient(180deg, #4fd283, var(--green)); border-color: transparent; color: var(--green-ink); box-shadow: 0 10px 30px -8px rgba(63, 191, 116, .55), inset 0 1px 0 rgba(255, 255, 255, .35); }
+  .btn.primary:hover { box-shadow: 0 14px 36px -8px rgba(63, 191, 116, .7), inset 0 1px 0 rgba(255, 255, 255, .35); }
+  .btn .i { stroke-width: 2.1; }
+  .small { font-size: 13.5px; color: var(--faint); margin: 0; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 30px; padding: 0; list-style: none; }
+  .stats li { padding: 12px 12px 10px; border-radius: 12px; background: rgba(255, 255, 255, .025); border: 1px solid var(--line); }
+  .stats b { display: block; font: 700 26px/1.1 var(--display); color: var(--text); }
+  .stats span { font-size: 12.5px; color: var(--muted); line-height: 1.35; display: block; margin-top: 3px; }
+  .stats li:nth-child(2) b { color: var(--amber); }
+  .stats li:nth-child(1) b { color: var(--green-2); }
+  .hero-shot { margin: 0; }
+  .hero-shot img { filter: drop-shadow(0 24px 40px rgba(0, 0, 0, .55)); }
+  .hero-shot figcaption { font-size: 13px; color: var(--faint); text-align: center; margin-top: 10px; }
+
+  /* sections */
+  section { padding: 64px 0 8px; }
+  h2 { font: 700 clamp(28px, 3.6vw, 40px)/1.12 var(--display); margin: 0 0 14px; letter-spacing: -.005em; }
+  .intro { color: var(--muted); font-size: 17px; max-width: 46em; margin: 0 0 30px; }
+  h3 { font: 600 20px/1.25 var(--display); margin: 0 0 8px; letter-spacing: .005em; }
+  .card { background: linear-gradient(180deg, var(--surface-2), var(--surface)); border: 1px solid var(--line); border-radius: 16px; padding: 22px 22px 20px; }
   .card p { margin: 0; color: var(--muted); font-size: 15px; }
-  .flow { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; justify-content: center; margin: 8px 0 14px; }
-  .node { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; text-align: center; min-width: 170px; }
-  .node b { display: block; }
-  .node span { font-size: 13px; color: var(--muted); }
-  .node.me { border: 2px solid var(--accent); }
-  .link { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 10px; font-size: 12px; color: var(--muted); min-width: 110px; text-align: center; }
-  .link::after { content: "⟷"; font-size: 22px; color: var(--accent); line-height: 1; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  ol.steps { margin: 0; padding-left: 22px; }
-  ol.steps li { margin-bottom: 10px; }
-  ul.need { margin: 0; padding-left: 20px; }
-  ul.need li { margin-bottom: 6px; }
-  details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin-bottom: 10px; }
-  summary { font-weight: 600; cursor: pointer; }
+  .card p + p, .card p + ul, .card ul + p, .card svg + p { margin-top: 10px; }
+
+  /* features */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .feature { transition: transform .2s, border-color .2s; }
+  .feature:hover { transform: translateY(-3px); border-color: rgba(63, 191, 116, .4); }
+  .tile { width: 48px; height: 48px; border-radius: 13px; display: grid; place-items: center; margin-bottom: 14px; color: var(--green-2);
+          background: linear-gradient(145deg, rgba(63, 191, 116, .22), rgba(63, 191, 116, .05)); border: 1px solid rgba(63, 191, 116, .35); }
+  .tile.amber { color: var(--amber); background: linear-gradient(145deg, rgba(255, 190, 60, .2), rgba(255, 190, 60, .04)); border-color: rgba(255, 190, 60, .35); }
+  .tile.blue { color: var(--blue); background: linear-gradient(145deg, rgba(110, 180, 255, .2), rgba(110, 180, 255, .04)); border-color: rgba(110, 180, 255, .35); }
+  .tile .i { width: 26px; height: 26px; }
+  kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; margin: 0 1px; border-radius: 8px; font: 700 15px/1 var(--display); color: var(--text);
+        background: linear-gradient(180deg, #333d39, #252d2a); border: 1px solid #47534e; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .35); vertical-align: 1px; }
+  kbd.b { background: linear-gradient(180deg, #d0508e, var(--magenta)); border-color: #e070a6; }
+  kbd.g { background: linear-gradient(180deg, #a3a9b0, #8e949c); border-color: #b9bec4; color: #14181b; font: 700 18px/1 var(--body); }
+
+  /* cinema */
+  .split { display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px; align-items: center; }
+  ul.ticks { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 12px; }
+  ul.ticks li { display: flex; gap: 12px; align-items: flex-start; color: var(--muted); }
+  ul.ticks li .i { color: var(--green); margin-top: 1px; }
+  ul.ticks.amber li .i { color: var(--amber); }
+  .screen { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; border: 1px solid var(--line-2);
+            box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .7), 0 0 0 6px rgba(255, 255, 255, .02); background: #000; }
+  .screen .scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .screen .badge { position: absolute; left: 2.6%; top: 3.4%; width: 46%; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .5)); }
+  .screen .muted { position: absolute; right: 3%; bottom: 13%; display: flex; align-items: center; gap: 7px; padding: 6px 12px 6px 9px; border-radius: 999px;
+                   background: rgba(10, 12, 14, .78); color: #e9eef0; font-size: 13px; border: 1px solid rgba(255, 255, 255, .12); }
+  .screen .muted .i { width: 18px; height: 18px; color: var(--amber); }
+  .screen .bar { position: absolute; left: 3%; right: 3%; bottom: 4%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .18); }
+  .screen .bar::before { content: ""; position: absolute; inset: 0 62% 0 0; border-radius: 2px; background: #e9eef0; }
+
+  /* clicks */
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .pucks { display: flex; justify-content: center; gap: 30px; margin: 4px 0 18px; }
+  .pucks figure { margin: 0; text-align: center; }
+  .pucks svg { width: 132px; height: 132px; display: block; margin: 0 auto 6px; }
+  .pucks figcaption { font: 600 15px var(--display); color: var(--text); }
+  .pucks figcaption span { display: block; font: 400 12.5px var(--body); color: var(--faint); }
+  dl.keys { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: baseline; font-size: 15px; color: var(--muted); }
+  dl.keys dt { white-space: nowrap; text-align: right; }
+  dl.keys dd { margin: 0; }
+  .keys-head { grid-column: 1 / -1; text-align: left !important; font: 600 13px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--green); margin-top: 6px; }
+  .keys-head:first-child { margin-top: 0; }
+  .note { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .03); border: 1px dashed var(--line-2); font-size: 14px; color: var(--muted); }
+  .card p.note { margin-top: 16px; font-size: 14px; }
+  .note .i { color: var(--amber); width: 20px; height: 20px; margin-top: 1px; }
+  svg.stable { width: 100%; height: auto; margin: 6px 0 4px; }
+  .stable text { font-family: var(--body); fill: var(--muted); font-size: 13px; }
+  .stable .lab { fill: var(--text); font-weight: 600; font-family: var(--display); font-size: 15px; }
+  .stable .sm { font-size: 11.5px; fill: var(--faint); }
+
+  /* diagram */
+  .diagram { position: relative; padding: 18px 10px 10px; border-radius: 20px; border: 1px solid var(--line); background:
+             radial-gradient(500px 260px at 50% 46%, rgba(63, 191, 116, .10), transparent 70%), linear-gradient(180deg, var(--bg-2), var(--surface)); }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .diagram .tall { display: none; }
+  .dg text { font-family: var(--body); }
+  .dg .name { font: 600 16px var(--display); fill: var(--text); }
+  .dg .sub { font-size: 12.5px; fill: var(--muted); }
+  .dg .lbl { font-size: 12.5px; fill: var(--muted); paint-order: stroke; stroke: #141a18; stroke-width: 6px; stroke-linejoin: round; }
+  .dg .lbl.amber { fill: var(--amber); }
+  .dg .node { fill: #1a2120; stroke: var(--line-2); stroke-width: 1.5; }
+  .dg .node.me { fill: #15241c; stroke: var(--green); stroke-width: 2; }
+  .dg .wire { fill: none; stroke: #3c4a44; stroke-width: 2.5; }
+  .dg .flow { fill: none; stroke: var(--green); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1 13; animation: flow 1.1s linear infinite; }
+  .dg .or { fill: none; stroke: var(--amber); stroke-width: 2; stroke-dasharray: 6 7; opacity: .85; }
+  .dg .ico { color: var(--green-2); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  @keyframes flow { to { stroke-dashoffset: -14; } }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; margin: 14px 0 4px; font-size: 13.5px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 26px; height: 0; border-top: 3px dotted var(--green); }
+  .legend i.or { border-top: 2px dashed var(--amber); }
+  .how-text { color: var(--muted); max-width: 52em; margin: 22px 0 0; }
+
+  /* need */
+  .need-card h3 { display: flex; align-items: center; gap: 12px; }
+  .need-card h3 .tile { margin: 0; width: 40px; height: 40px; border-radius: 11px; }
+  .need-card h3 .tile .i { width: 22px; height: 22px; }
+  .need-card.full { border-color: rgba(63, 191, 116, .38); background: linear-gradient(180deg, #19261f, var(--surface)); }
+  .card p.after { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line-2); }
+
+  /* steps */
+  ol.road-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; position: relative; counter-reset: step; }
+  ol.road-steps::before { content: ""; position: absolute; top: 25px; left: 9%; right: 9%; height: 4px; border-radius: 2px;
+                          background: repeating-linear-gradient(90deg, rgba(255, 190, 60, .55) 0 22px, transparent 22px 36px); }
+  ol.road-steps li { position: relative; font-size: 14.5px; color: var(--muted); text-align: center; }
+  ol.road-steps li::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 50%;
+                             font: 700 24px var(--display); color: var(--green-2); background: var(--bg-2); border: 2px solid var(--green); box-shadow: 0 0 0 6px var(--bg), 0 0 24px rgba(63, 191, 116, .35); position: relative; }
+  ol.road-steps li b { display: block; font: 600 17px var(--display); color: var(--text); margin-bottom: 4px; }
+
+  /* cta + faq */
+  .cta { margin-top: 70px; padding: 44px 30px; border-radius: 22px; text-align: center; position: relative; overflow: hidden; border: 1px solid rgba(63, 191, 116, .35);
+         background: radial-gradient(600px 220px at 50% 0%, rgba(63, 191, 116, .28), transparent 70%), linear-gradient(180deg, #17261e, var(--surface)); }
+  .cta h2 { margin-bottom: 8px; }
+  .cta p { color: var(--muted); margin: 0 0 22px; }
+  .cta .buttons { justify-content: center; }
+  details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; margin-bottom: 10px; }
+  details[open] { border-color: var(--line-2); }
+  summary { font: 600 17px var(--display); cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; font: 400 24px/1 var(--display); color: var(--green); transition: transform .2s; }
+  details[open] summary::after { transform: rotate(45deg); }
   details p { margin: 10px 0 0; color: var(--muted); }
-  footer { margin-top: 40px; border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 14px; color: var(--muted); }
+  footer { margin-top: 56px; border-top: 1px solid var(--line); padding: 26px 0 44px; font-size: 13.5px; color: var(--faint); }
   footer p { margin: 0 0 8px; }
-  @media (max-width: 860px) {
-    .hero { grid-template-columns: 1fr; gap: 24px; padding-top: 32px; }
+
+  /* motion */
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  .hero .anim { animation: rise .8s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--d, 0) * 90ms); }
+  .js .reveal { opacity: 0; transform: translateY(20px); transition: opacity .7s ease, transform .7s cubic-bezier(.2, .7, .2, 1); transition-delay: calc(var(--d, 0) * 70ms); }
+  .js .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .js .reveal { opacity: 1; transform: none; }
+  }
+
+  @media (max-width: 980px) {
+    header.top nav { display: none; }
+    .hero { grid-template-columns: 1fr; gap: 36px; padding-top: 40px; }
+    .split { grid-template-columns: 1fr; gap: 28px; }
     .grid { grid-template-columns: 1fr 1fr; }
     .two { grid-template-columns: 1fr; }
+    ol.road-steps { grid-template-columns: 1fr; gap: 14px; }
+    ol.road-steps::before { top: 10px; bottom: 10px; left: 26px; right: auto; width: 4px; height: auto;
+                            background: repeating-linear-gradient(180deg, rgba(255, 190, 60, .55) 0 22px, transparent 22px 36px); }
+    ol.road-steps li { text-align: left; padding-left: 76px; min-height: 54px; }
+    ol.road-steps li::before { position: absolute; left: 0; top: 0; margin: 0; }
   }
-  @media (max-width: 560px) {
+  @media (max-width: 640px) {
     .grid { grid-template-columns: 1fr; }
-    header.top nav { gap: 12px; }
-    .link { min-width: 100%; padding: 6px 0; }
-    .link::after { content: "↕"; }
-    .node { width: 100%; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .diagram .wide { display: none; }
+    .diagram .tall { display: block; max-width: 420px; margin: 0 auto; }
+    .pucks { gap: 14px; }
+    .pucks svg { width: 112px; height: 112px; }
+    dl.keys { gap: 10px 10px; font-size: 14.5px; }
   }
 </style>
 </head>
 <body>
+<svg class="sprite" aria-hidden="true">
+  <defs>
+    <!-- the devices, as the gear window draws them (a 32 grid) -->
+    <symbol id="d-trainer" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 27 15.4 14.8" stroke-width="4.1"/><circle cx="19.5" cy="9.5" r="7"/><circle cx="19.5" cy="9.5" r="2.6" fill="currentColor" stroke="none"/><path d="M22.65 15.8 27 27.5" stroke-width="2.1"/><path d="M3 28.5h6M24 28.5h6"/></g></symbol>
+    <symbol id="d-right" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6.5" y="6.5" width="19" height="19" rx="5.5" transform="rotate(45 16 16)"/><g fill="currentColor" stroke="none"><circle cx="16" cy="10.6" r="2.1"/><circle cx="10.6" cy="16" r="2.1"/><circle cx="21.4" cy="16" r="2.1"/><circle cx="16" cy="21.4" r="2.1"/></g></g></symbol>
+    <symbol id="d-left" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6.5" y="6.5" width="19" height="19" rx="5.5" transform="rotate(45 16 16)"/><circle cx="16" cy="16" r="5.6"/></g></symbol>
+    <symbol id="d-app" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="6" width="26" height="17" rx="3"/><path d="M16 23v4.5M10 27.5h12"/></g></symbol>
+    <!-- icons (a 24 grid) -->
+    <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path stroke-width="2.6" d="M18.8 12h2.5M16.8 16.8l1.8 1.8M12 18.8v2.5M7.2 16.8l-1.8 1.8M5.2 12H2.7M7.2 7.2 5.4 5.4M12 5.2V2.7M16.8 7.2l1.8-1.8"/></symbol>
+    <symbol id="i-climb" viewBox="0 0 24 24"><path d="M2.5 19.5 8 12l3.5 3.5L17 7l4.5 12.5z"/><path d="M14.5 4.5h4v4"/></symbol>
+    <symbol id="i-crank" viewBox="0 0 24 24"><circle cx="9.5" cy="11.5" r="6"/><circle cx="9.5" cy="11.5" r="1.4" fill="currentColor"/><path d="m9.5 11.5 8.5 7" stroke-width="2.6"/><path d="M15.5 20.5h5"/></symbol>
+    <symbol id="i-modes" viewBox="0 0 24 24"><rect x="2" y="7.5" width="20" height="9" rx="4.5"/><rect x="12.8" y="9.6" width="7.2" height="4.8" rx="2.4" fill="currentColor"/><path d="M6 12h.01M9 12h.01" stroke-width="2.6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2.5 5 13.5h6.2l-1.2 8 9-11.5h-6.3z"/></symbol>
+    <symbol id="i-window" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M6.5 9v6M10 9h5M10 13h3"/><circle cx="17.5" cy="15" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="17" rx="2.5"/><path d="M7 8h10M7 16h6"/><rect x="5" y="10" width="14" height="4" rx="1.5"/></symbol>
+    <symbol id="i-turn" viewBox="0 0 24 24"><path d="M12 21.5V12M12 12 5.5 5.5M12 12l6.5-6.5M12 12V3"/><path d="M5.5 10V5.5H10M14 5.5h4.5V10M9.3 5.7 12 3l2.7 2.7"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4 20 10.5-10.5M13 8l3 3"/><path d="M17.5 2.5v3M16 4h3M20 9.5v2.6M18.7 10.8h2.6M9.5 3v2.4M8.3 4.2h2.4"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="13" rx="2.5"/><path d="M10 8.3v5.4l4.6-2.7z" fill="currentColor"/><path d="M8 21h8"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3.5 9.5H7L11.5 6v12L7 14.5H3.5z"/><path d="m15.5 9.5 5 5M20.5 9.5l-5 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.3 2.8 2.8 5.6-5.8"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.2 2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.9l-5.3 2.8 1.1-6-4.4-4.2 6-.8z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3.5v11.5M7 10.5l5 4.8 5-4.8M4.5 19.5h15"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.3C5.2 16 3 12.6 3 9.6A4.6 4.6 0 0 1 12 7.4a4.6 4.6 0 0 1 9 2.2c0 3-2.2 6.4-9 10.7z"/><path d="M6.6 12h2.6l1.4-2.4 2 4.6 1.5-2.2h3.2"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M22 10.5v3"/><rect x="5" y="9.5" width="4" height="5" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4.5 12h15M13.5 6l6 6-6 6"/></symbol>
+  </defs>
+</svg>
+
 <header class="top">
   <div class="wrap">
     <a class="brand" href="./"><img src="logo.png" width="32" height="32" alt="">Trainer Bridge</a>
     <nav aria-label="Sections">
       <a href="#features">Features</a>
+      <a href="#cinema">Cinema mode</a>
+      <a href="#click">Zwift Click</a>
       <a href="#how">How it works</a>
-      <a href="#start">Get started</a>
+      <a href="#need">What you need</a>
       <a href="#faq">Questions</a>
-      <a href="https://github.com/lex019020/trainer-bridge">GitHub</a>
     </nav>
+    <a class="pill" href="https://github.com/lex019020/trainer-bridge/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download</a>
   </div>
 </header>
 
 <main class="wrap">
   <div class="hero">
+    <svg class="road" viewBox="0 0 1140 760" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffbe3c" stop-opacity="0"/><stop offset=".55" stop-color="#ffbe3c" stop-opacity=".14"/><stop offset="1" stop-color="#ffbe3c" stop-opacity="0"/></linearGradient></defs>
+      <path d="M520 40 L-40 760 M620 40 L1180 760" stroke="url(#fade)" stroke-width="3" fill="none"/>
+      <path d="M570 40 L570 760" stroke="url(#fade)" stroke-width="5" stroke-dasharray="34 30" fill="none"/>
+    </svg>
     <div>
-      <h1>Zwift Click v2 and virtual gears <span>for MyWhoosh on Windows</span></h1>
-      <p class="lede">Trainer Bridge is a free, open-source app for the computer next to your trainer. MyWhoosh connects
-        to it as a Direct Connect trainer, and it drives your smart trainer over Bluetooth: a Zwift Click v2 then shifts
-        24–30 virtual gears, switches between ERG, SIM and flat riding, works the menus and steers.</p>
-      <div class="buttons">
-        <a class="btn primary" href="https://github.com/lex019020/trainer-bridge/releases/latest">Download for Windows</a>
-        <a class="btn" href="https://github.com/lex019020/trainer-bridge">Source on GitHub</a>
+      <p class="kicker anim" style="--d:0">Free · open source · Windows 10/11</p>
+      <h1 class="anim" style="--d:1">Zwift Click v2 and virtual gears <span>for MyWhoosh on Windows</span></h1>
+      <p class="lede anim" style="--d:2">Trainer Bridge is a free, open-source app for the computer next to your trainer. MyWhoosh connects
+        to it as a Direct Connect trainer, and it drives your smart trainer over Bluetooth: a <b>Zwift Click v2</b> then shifts
+        <b>24–30 virtual gears</b>, switches between <b>ERG, SIM and flat riding</b>, works the menus and steers.</p>
+      <div class="buttons anim" style="--d:3">
+        <a class="btn primary" href="https://github.com/lex019020/trainer-bridge/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download for Windows</a>
+        <a class="btn" href="https://github.com/lex019020/trainer-bridge"><svg class="i"><use href="#i-code"/></svg>Source on GitHub</a>
       </div>
-      <p class="small">Version VERSION · Windows 10/11 · one self-contained .exe, no .NET needed · GPL-3.0 · no account</p>
+      <p class="small anim" style="--d:3">Version VERSION · one self-contained .exe, no .NET needed · GPL-3.0</p>
+      <ul class="stats anim" style="--d:4">
+        <li><b>24–30</b><span>virtual gears, as in Zwift or your own</span></li>
+        <li><b>3</b><span>ride modes from the Click: SIM, FLAT, ERG</span></li>
+        <li><b>1 .exe</b><span>plus Apple Bonjour; updates itself</span></li>
+        <li><b>Free</b><span>open source, GPL-3.0</span></li>
+      </ul>
     </div>
-    <img class="shot" src="screenshots/settings-gears.png" width="1016" height="759"
-         alt="Trainer Bridge settings, Gears page: gear tables as in Zwift, for climbs, in fine steps or your own, with the gears drawn on a line">
-  </div>
-
-  <div class="strip">
-    <img src="screenshots/gear-window.png" width="924" height="148" loading="lazy"
-         alt="The gear window over MyWhoosh: gear 12 of 24 in SIM, a workout at 105 % in ERG while B is held to switch, and gear 11 of FLAT's 30 with both Clicks; at the bottom of each, green drawings of the trainer, the Clicks and the screen">
-    <p class="caption">The gear window sits over MyWhoosh: the gear or the workout's intensity, the ride mode, and a drawing for each link (the trainer, each Click, MyWhoosh): green when connected, amber while it reconnects, red and struck through when it is not.</p>
+    <figure class="hero-shot anim" style="--d:2">
+      <img src="screenshots/ride-zoom.webp" width="1640" height="1679"
+           alt="MyWhoosh in a workout on a city road before a junction, the gear window at its bottom left; under it the same window enlarged: 100 % in ERG, target 124 W, the trainer, both Clicks and MyWhoosh connected">
+      <figcaption>A workout in ERG at 100 %, with both Clicks: the gear window over MyWhoosh, and enlarged. The riders' names are blurred.</figcaption>
+    </figure>
   </div>
 
   <section id="features">
-    <h2>What it does</h2>
+    <p class="kicker">What it does</p>
+    <h2>Virtual gears in MyWhoosh, on the handlebar</h2>
+    <p class="intro">The trainer does the road physics, the bridge turns your gear into its settings, and the Click puts it all under your thumbs.</p>
     <div class="grid">
-      <div class="card"><h3>Virtual gears</h3><p>“+” is harder, “B” is easier; hold to keep shifting. Gears as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), in fine steps (30) or your own table, each explained for your weight. On a flat road (FLAT) the gears are its own: 30 from easy spinning to a sprint.</p></div>
-      <div class="card"><h3>Road feel</h3><p>The trainer computes the road physics itself (FTMS simulation) with the grades from MyWhoosh, so resistance answers your cadence at once, and each shift is one command.</p></div>
-      <div class="card"><h3>ERG, SIM and FLAT</h3><p>Hold B for 3 seconds to switch. In a workout the trainer holds MyWhoosh's target and the Click changes the intensity by 5 %; in free ride ERG holds a power of your own.</p></div>
-      <div class="card"><h3>Menus and steering</h3><p>A left Zwift Click v2 (optional) moves the frame in MyWhoosh menus and steers on the road; everything else works with the right Click alone.</p></div>
-      <div class="card"><h3>Turns at junctions</h3><p>Z turns left, Y goes straight, A turns right: the bridge finds MyWhoosh's turn tiles on the screen and picks one.</p></div>
-      <div class="card"><h3>Easy to set up and keep</h3><p>A setup wizard checks the computer and finds the trainer and Clicks; the app remembers your gear and modes and updates itself while you are not riding.</p></div>
+      <div class="card feature reveal" style="--d:0"><div class="tile"><svg class="i"><use href="#i-cog"/></svg></div><h3>Virtual gears</h3><p><kbd class="g">+</kbd> is harder, the left Click's <kbd class="g">−</kbd> (or <kbd class="b">B</kbd>) easier; hold to keep shifting. As in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), in fine steps (30) or your own table, each explained for your weight. On a flat road (FLAT) the gears are its own: 30 from easy spinning to a sprint.</p></div>
+      <div class="card feature reveal" style="--d:1"><div class="tile"><svg class="i"><use href="#i-climb"/></svg></div><h3>Road feel</h3><p>The trainer computes the road physics itself (FTMS simulation) with the grades from MyWhoosh, so resistance answers your cadence at once, and each shift is one command.</p></div>
+      <div class="card feature reveal" style="--d:2"><div class="tile"><svg class="i"><use href="#i-crank"/></svg></div><h3>Cadence</h3><p>The trainer's, checked against its speed and 0 soon after you stop pedalling; or the pedals' own, from a power meter or a cadence sensor on the bike.</p></div>
+      <div class="card feature reveal" style="--d:0"><div class="tile amber"><svg class="i"><use href="#i-modes"/></svg></div><h3>ERG, SIM and FLAT</h3><p>Hold <kbd class="b">B</kbd> for 3 seconds to switch. In a workout the trainer holds MyWhoosh's target and the Click changes the intensity by 5 %; a workout starts in the mode you set before it. In free ride ERG holds a power of your own.</p></div>
+      <div class="card feature reveal" style="--d:1"><div class="tile amber"><svg class="i"><use href="#i-bolt"/></svg></div><h3>Sprints in the gears</h3><p>When a workout ridden in ERG jumps to a sprint (twice the target before and 400 W or more), the trainer lets go and you sprint in the FLAT gears, from one that suits your cadence; ERG again after it.</p></div>
+      <div class="card feature reveal" style="--d:2"><div class="tile"><svg class="i"><use href="#i-window"/></svg></div><h3>The gear window</h3><p>Over MyWhoosh: the gear or the workout's intensity, the mode, the grade and power or the target, and a drawing for each link: green when connected, amber while it reconnects, red when it is not.</p></div>
+      <div class="card feature reveal" style="--d:0"><div class="tile blue"><svg class="i"><use href="#i-menu"/></svg></div><h3>MyWhoosh from the Click</h3><p>A frame jumps between MyWhoosh's buttons and <kbd class="g">+</kbd> presses one, so menus, workouts and routes need no mouse; on the road the left Click's <kbd>←</kbd> <kbd>→</kbd> steer. The Click also starts MyWhoosh, pairs its devices and saves the ride at the end.</p></div>
+      <div class="card feature reveal" style="--d:1"><div class="tile blue"><svg class="i"><use href="#i-turn"/></svg></div><h3>Turns at junctions</h3><p>The left Click's <kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> pick the road (Z, Y and A on the right one): the bridge finds MyWhoosh's turn tiles on the screen and clicks one.</p></div>
+      <div class="card feature reveal" style="--d:2"><div class="tile"><svg class="i"><use href="#i-wand"/></svg></div><h3>Easy to set up and keep</h3><p>A setup wizard checks the computer and finds the trainer and Clicks. The bridge reads your weight from MyWhoosh, remembers each rider's gear and modes, and updates itself while you are not riding.</p></div>
+    </div>
+  </section>
+
+  <section id="cinema">
+    <div class="split">
+      <div class="reveal">
+        <p class="kicker">Cinema mode</p>
+        <h2>Watch a film, keep riding</h2>
+        <p class="intro" style="margin-bottom:0">A film full screen in front of MyWhoosh? The gear window gives way to a small badge in that screen's corner,
+          and MyWhoosh goes quiet until it is back in front.</p>
+        <ul class="ticks">
+          <li><svg class="i"><use href="#i-film"/></svg><span>VLC, a browser's full-screen video: anything that fills the screen.</span></li>
+          <li><svg class="i"><use href="#i-window"/></svg><span>The badge shows the gear or the workout's intensity, the mode, the power and the ride's time.</span></li>
+          <li><svg class="i"><use href="#i-mute"/></svg><span>MyWhoosh's sound is off while the film is in front.</span></li>
+          <li><svg class="i"><use href="#i-cog"/></svg><span>The gears and the ride mode work as usual.</span></li>
+        </ul>
+      </div>
+      <div class="screen reveal" style="--d:1" role="img" aria-label="A full-screen film, a mountain road at dusk, with cinema mode's badge in its top left corner: 100 % in ERG, target 180 W, 12:30 of the ride; at the bottom right a note that MyWhoosh is muted">
+        <svg class="scene" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1631"/><stop offset=".42" stop-color="#3b2d63"/><stop offset=".62" stop-color="#c46a5a"/><stop offset=".7" stop-color="#f4a259"/></linearGradient>
+            <radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe3a1"/><stop offset=".45" stop-color="#ffc56b" stop-opacity=".9"/><stop offset="1" stop-color="#f4a259" stop-opacity="0"/></radialGradient>
+            <linearGradient id="asphalt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2236"/><stop offset="1" stop-color="#0b0a10"/></linearGradient>
+          </defs>
+          <rect width="160" height="90" fill="url(#sky)"/>
+          <circle cx="108" cy="58" r="20" fill="url(#sun)"/>
+          <path d="M0 62 14 50l10 6 14-13 12 10 16-14 14 12 12-9 16 12 14-8 14 8 10-5v41H0z" fill="#3a2b52" opacity=".85"/>
+          <path d="M0 68 18 59l14 6 18-9 20 10 18-8 22 9 16-6 20 7 14-3v25H0z" fill="#1d1529"/>
+          <path d="M76 63h8l34 27H42z" fill="url(#asphalt)"/>
+          <path d="M80 64v3M80 70v4M80 77v6" stroke="#ffbe3c" stroke-width=".9" opacity=".8"/>
+          <rect width="160" height="9" fill="#000"/><rect y="81" width="160" height="9" fill="#000"/>
+        </svg>
+        <img class="badge" src="screenshots/cinema-badge-erg.png" width="726" height="102" alt="">
+        <div class="muted"><svg class="i"><use href="#i-mute"/></svg>MyWhoosh muted</div>
+        <div class="bar"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="click">
+    <p class="kicker">Zwift Click v2</p>
+    <h2>Every button has a job</h2>
+    <p class="intro">The right Click is all you need; a left one adds an easier gear and arrows for menus, steering and turns.</p>
+    <div class="two">
+      <div class="card reveal">
+        <div class="pucks" aria-hidden="true">
+          <figure>
+            <svg viewBox="0 0 120 120">
+              <defs><linearGradient id="puck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a4541"/><stop offset="1" stop-color="#1f2624"/></linearGradient></defs>
+              <rect x="25" y="25" width="70" height="70" rx="20" transform="rotate(45 60 60)" fill="url(#puck)" stroke="#55635d" stroke-width="2"/>
+              <circle cx="60" cy="60" r="26" fill="#1a201e" stroke="#4d5a55" stroke-width="2"/>
+              <g fill="#cfd8d3"><path d="m60 39 6 7h-12z"/><path d="m60 81-6-7h12z"/><path d="m39 60 7-6v12z"/><path d="m81 60-7 6V54z"/></g>
+              <circle cx="60" cy="60" r="5" fill="#2c3532"/>
+            </svg>
+            <figcaption>Left Click<span>optional: − and arrows</span></figcaption>
+          </figure>
+          <figure>
+            <svg viewBox="0 0 120 120">
+              <rect x="25" y="25" width="70" height="70" rx="20" transform="rotate(45 60 60)" fill="url(#puck)" stroke="#55635d" stroke-width="2"/>
+              <g stroke="#56645e" stroke-width="1.5" font-family="Bahnschrift, 'Segoe UI', sans-serif" font-weight="700" font-size="13" text-anchor="middle">
+                <circle cx="60" cy="37" r="11" fill="#2a3330"/><circle cx="37" cy="60" r="11" fill="#2a3330"/><circle cx="83" cy="60" r="11" fill="#2a3330"/><circle cx="60" cy="83" r="11" fill="#c2407f" stroke="#e070a6"/>
+                <g stroke="none" fill="#eef3f0"><text x="60" y="41.5">Y</text><text x="37" y="64.5">Z</text><text x="83" y="64.5">A</text><text x="60" y="87.5">B</text></g>
+              </g>
+            </svg>
+            <figcaption>Right Click<span>+ and Y, Z, A, B</span></figcaption>
+          </figure>
+        </div>
+        <dl class="keys">
+          <dt class="keys-head">Right Click</dt>
+          <dt><kbd class="g">+</kbd></dt><dd>a harder gear; in a workout +5 %, in your own ERG +10 W</dd>
+          <dt><kbd class="b">B</kbd></dt><dd>an easier gear; held 3 s it switches SIM, FLAT and ERG</dd>
+          <dt><kbd>Z</kbd><kbd>Y</kbd><kbd>A</kbd></dt><dd>at a junction left, straight, right; in menus they move the frame, + presses</dd>
+          <dt><kbd>Y</kbd> held</dt><dd>pause</dd>
+          <dt class="keys-head">Left Click</dt>
+          <dt><kbd class="g">−</kbd></dt><dd>an easier gear, so that B only switches the mode</dd>
+          <dt><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd></dt><dd>turns at junctions, and the frame in menus</dd>
+          <dt><kbd>←</kbd><kbd>→</kbd> held</dt><dd>steer (without a left Click, Z and A held)</dd>
+        </dl>
+        <p class="note"><svg class="i"><use href="#i-battery"/></svg><span>The gear window shows each Click's link and warns when a battery is at 25 % or less.</span></p>
+      </div>
+      <div class="card reveal" style="--d:1">
+        <h3>Stable all ride: the left Click enabled</h3>
+        <svg class="stable" viewBox="0 0 460 132" role="img" aria-label="Not enabled: the Clicks are restarted about once a minute. Enabled, with both Clicks: no restarts all ride.">
+          <text class="lab" x="0" y="31">Not enabled</text>
+          <text class="sm" x="0" y="48">restarted about once a minute</text>
+          <path d="M175 28H450" stroke="#ffbe3c" stroke-width="7" stroke-linecap="round" stroke-dasharray="40 15" opacity=".9"/>
+          <g fill="none" stroke="#ffbe3c" stroke-width="1.6" stroke-linecap="round" opacity=".9">
+            <path d="M226 14a4 4 0 1 1-3 1.4"/><path d="M281 14a4 4 0 1 1-3 1.4"/><path d="M336 14a4 4 0 1 1-3 1.4"/><path d="M391 14a4 4 0 1 1-3 1.4"/><path d="M446 14a4 4 0 1 1-3 1.4"/>
+          </g>
+          <text class="lab" x="0" y="89">Enabled, both Clicks</text>
+          <text class="sm" x="0" y="106">no restarts, no lost presses</text>
+          <path d="M175 86H440" stroke="#3fbf74" stroke-width="7" stroke-linecap="round"/>
+          <circle cx="446" cy="86" r="10" fill="#3fbf74"/><path d="m441 86.5 3.5 3.5 6.5-7" fill="none" stroke="#0a1f13" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <text class="sm" x="175" y="128">0</text><text class="sm" x="450" y="128" text-anchor="end">5 min</text>
+        </svg>
+        <p>A Click v2 does not keep going by itself: the right one falls asleep 66 s after the last press, and the left one
+          stops sending presses about 50 s after it connects unless Zwift has enabled it. So the bridge restarts them about
+          once a minute; each is back in a few seconds, and a press in those seconds is lost.</p>
+        <p>With both Clicks, and the left one enabled, they <b>work stably all ride long</b>: no restarts, no lost presses,
+          and after a drop the bridge connects them again by itself.</p>
+        <ul class="ticks">
+          <li><svg class="i"><use href="#i-globe"/></svg><span>Enabling goes through Zwift's servers, so it <b>needs the internet</b>, about once a day.</span></li>
+          <li><svg class="i"><use href="#i-arrow"/></svg><span><b>The Zwift app</b> with a free Zwift account: pair the Click there, no ride needed. Once Zwift knows
+            your Clicks, the bridge can do it for you when it starts MyWhoosh from the Click.</span></li>
+          <li><svg class="i"><use href="#i-arrow"/></svg><span><b>Or an unlock helper</b>: it does not come with the bridge, ask the developer at
+            <a href="mailto:lex019020@proton.me">lex019020@proton.me</a>.</span></li>
+        </ul>
+        <p class="note"><svg class="i"><use href="#i-check"/></svg><span>Without it everything works, with the restarts. The right Click alone is always restarted.</span></p>
+      </div>
     </div>
   </section>
 
   <section id="how">
-    <h2>How it works</h2>
-    <div class="flow" role="img" aria-label="MyWhoosh talks to Trainer Bridge over the network (Direct Connect); Trainer Bridge talks to the smart trainer and the Zwift Clicks over Bluetooth LE">
-      <div class="node"><b>MyWhoosh</b><span>this PC, a phone or a tablet</span></div>
-      <div class="link">Direct Connect<br>(network)</div>
-      <div class="node me"><b>Trainer Bridge</b><span>Windows PC</span></div>
-      <div class="link">Bluetooth LE<br>(FTMS)</div>
-      <div class="node"><b>Smart trainer</b><span>+ Zwift Click v2</span></div>
+    <p class="kicker">How it works</p>
+    <h2>One bridge between MyWhoosh and your trainer</h2>
+    <div class="diagram reveal">
+      <svg class="dg wide" viewBox="0 0 1040 450" role="img" aria-label="MyWhoosh, on this PC, a phone or a tablet, talks to Trainer Bridge over the network (Direct Connect). Trainer Bridge talks to the smart trainer over Bluetooth LE FTMS, and to the Zwift Clicks over Bluetooth LE. A heart-rate strap connects to MyWhoosh; a power meter connects to MyWhoosh, or to the bridge.">
+        <!-- wires -->
+        <path class="wire" d="M262 198H398"/><path class="flow" d="M262 198H398"/>
+        <path class="wire" d="M642 178C716 178 716 88 790 88"/><path class="flow" d="M642 178C716 178 716 88 790 88"/>
+        <path class="wire" d="M790 308C716 308 716 218 642 218"/><path class="flow" d="M790 308C716 308 716 218 642 218"/>
+        <path class="wire" d="M130 340V248"/>
+        <path class="wire" d="M340 340 232 248"/>
+        <path class="or" d="M470 340 512 262"/>
+        <text class="lbl" x="330" y="186" text-anchor="middle">Direct Connect</text>
+        <text class="lbl" x="330" y="222" text-anchor="middle">network</text>
+        <text class="lbl" x="716" y="112" text-anchor="middle">Bluetooth LE · FTMS</text>
+        <text class="lbl" x="716" y="296" text-anchor="middle">Bluetooth LE</text>
+        <text class="lbl" x="140" y="300">Bluetooth</text>
+        <text class="lbl amber" x="506" y="306">or to the bridge:</text>
+        <text class="lbl amber" x="506" y="323">its cadence and power</text>
+        <!-- nodes -->
+        <rect class="node" x="20" y="150" width="242" height="96" rx="16"/>
+        <svg class="ico" x="38" y="174" width="48" height="48"><use href="#d-app"/></svg>
+        <text class="name" x="98" y="193">MyWhoosh</text><text class="sub" x="98" y="215">this PC, a phone or a tablet</text>
+        <rect class="node me" x="398" y="132" width="244" height="132" rx="18"/>
+        <image href="logo.png" x="416" y="166" width="58" height="58"/>
+        <text class="name" x="488" y="186">Trainer Bridge</text><text class="sub" x="488" y="208">Windows PC</text><text class="sub" x="488" y="226">gears, modes, menus</text>
+        <rect class="node" x="790" y="40" width="232" height="96" rx="16"/>
+        <svg class="ico" x="806" y="62" width="50" height="50"><use href="#d-trainer"/></svg>
+        <text class="name" x="868" y="83">Smart trainer</text><text class="sub" x="868" y="105">with Bluetooth FTMS</text>
+        <rect class="node" x="790" y="260" width="232" height="96" rx="16"/>
+        <svg class="ico" x="800" y="286" width="42" height="42"><use href="#d-left"/></svg>
+        <svg class="ico" x="830" y="286" width="42" height="42"><use href="#d-right"/></svg>
+        <text class="name" x="882" y="303">Zwift Click v2</text><text class="sub" x="882" y="325">right; a left one optional</text>
+        <rect class="node" x="20" y="340" width="222" height="84" rx="16"/>
+        <svg class="ico" x="38" y="362" width="40" height="40" style="color:#ff7a8a"><use href="#i-heart"/></svg>
+        <text class="name" x="92" y="377">Heart-rate strap</text><text class="sub" x="92" y="398">paired in MyWhoosh</text>
+        <rect class="node" x="282" y="340" width="222" height="84" rx="16"/>
+        <svg class="ico" x="298" y="362" width="40" height="40"><use href="#i-crank"/></svg>
+        <text class="name" x="352" y="377">Power meter</text><text class="sub" x="352" y="398">MyWhoosh or the bridge</text>
+      </svg>
+      <svg class="dg tall" viewBox="0 0 360 720" role="img" aria-label="The smart trainer and the Zwift Clicks talk to Trainer Bridge over Bluetooth LE; Trainer Bridge talks to MyWhoosh over the network (Direct Connect). A heart-rate strap connects to MyWhoosh; a power meter connects to MyWhoosh, or to the bridge.">
+        <path class="wire" d="M92 112C92 156 150 150 150 196"/><path class="flow" d="M92 112C92 156 150 150 150 196"/>
+        <path class="wire" d="M268 112C268 156 210 150 210 196"/><path class="flow" d="M268 112C268 156 210 150 210 196"/>
+        <path class="wire" d="M180 316V392"/><path class="flow" d="M180 316V392"/>
+        <path class="wire" d="M92 568C92 530 130 520 130 478"/>
+        <path class="wire" d="M240 568C240 530 220 520 220 478"/>
+        <path class="or" d="M318 568C352 470 352 330 302 290"/>
+        <text class="lbl" x="180" y="160" text-anchor="middle">Bluetooth LE</text>
+        <text class="lbl" x="190" y="352">Direct Connect · network</text>
+        <text class="lbl" x="22" y="530">Bluetooth</text>
+        <text class="lbl amber" x="350" y="420" text-anchor="end">or to</text>
+        <text class="lbl amber" x="350" y="436" text-anchor="end">the bridge</text>
+        <rect class="node" x="8" y="20" width="168" height="92" rx="14"/>
+        <svg class="ico" x="20" y="34" width="40" height="40"><use href="#d-trainer"/></svg>
+        <text class="name" x="20" y="92">Smart trainer</text><text class="sub" x="66" y="52">FTMS</text>
+        <rect class="node" x="184" y="20" width="168" height="92" rx="14"/>
+        <svg class="ico" x="194" y="34" width="36" height="36"><use href="#d-left"/></svg>
+        <svg class="ico" x="220" y="34" width="36" height="36"><use href="#d-right"/></svg>
+        <text class="name" x="196" y="92">Zwift Click v2</text>
+        <rect class="node me" x="40" y="196" width="280" height="120" rx="16"/>
+        <image href="logo.png" x="58" y="226" width="54" height="54"/>
+        <text class="name" x="126" y="246">Trainer Bridge</text><text class="sub" x="126" y="268">Windows PC</text><text class="sub" x="126" y="286">gears, modes, menus</text>
+        <rect class="node" x="40" y="392" width="240" height="86" rx="14"/>
+        <svg class="ico" x="56" y="412" width="44" height="44"><use href="#d-app"/></svg>
+        <text class="name" x="112" y="430">MyWhoosh</text><text class="sub" x="112" y="451">this PC, phone, tablet</text>
+        <rect class="node" x="8" y="568" width="168" height="84" rx="14"/>
+        <svg class="ico" x="20" y="580" width="32" height="32" style="color:#ff7a8a"><use href="#i-heart"/></svg>
+        <text class="name" x="20" y="632">Heart rate</text><text class="sub" x="60" y="601">in MyWhoosh</text>
+        <rect class="node" x="184" y="568" width="168" height="84" rx="14"/>
+        <svg class="ico" x="196" y="580" width="32" height="32"><use href="#i-crank"/></svg>
+        <text class="name" x="196" y="632">Power meter</text><text class="sub" x="236" y="601">either way</text>
+      </svg>
+      <div class="legend"><span><i></i>what the bridge passes on</span><span><i class="or"></i>a choice: a power meter in the bridge instead of MyWhoosh</span></div>
     </div>
-    <p>MyWhoosh sees “Trainer Bridge” as an ordinary Direct Connect trainer for power, cadence and control, and sends it
+    <p class="how-text">MyWhoosh sees “Trainer Bridge” as an ordinary Direct Connect trainer for power, cadence and control, and sends it
       the grade or the workout's target power. The bridge holds the only Bluetooth link to the trainer, turns the grade
-      and your gear into the trainer's simulation settings, and listens to the Clicks.</p>
+      and your gear into the trainer's simulation settings, and listens to the Clicks. A heart-rate strap is paired in
+      MyWhoosh as usual; a power meter too, or in the bridge for the pedals' cadence, and then its power goes to MyWhoosh
+      through the bridge.</p>
+  </section>
+
+  <section id="need">
+    <p class="kicker">What you need</p>
+    <h2>From the minimum to the full setup</h2>
+    <div class="two">
+      <div class="card need-card reveal">
+        <h3><span class="tile"><svg class="i"><use href="#i-check"/></svg></span>The minimum</h3>
+        <p>Enough for MyWhoosh's grades and workouts on your trainer, with the bridge's gears:</p>
+        <ul class="ticks">
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>A Windows 10 or 11 PC</b> with Bluetooth LE, near the trainer.</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b><a href="https://support.apple.com/en-us/106380">Apple Bonjour</a></b> (Bonjour Print Services):
+            MyWhoosh finds the bridge through it.</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>A smart trainer with Bluetooth FTMS.</b> On one other than a Van Rysel D500 V2 the gears work, the
+            load may differ from the calculated one.</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>MyWhoosh</b> on this PC, or on a phone, tablet or another computer on the same network.</span></li>
+        </ul>
+        <p class="after">No Click is needed: without one the tray menu shifts the gears (Gear + and Gear −), and a workout's ERG
+          works as usual. A right Zwift Click v2 puts the gears, the ride mode and a workout's intensity on the
+          handlebar. The bridge needs no internet and no account.</p>
+      </div>
+      <div class="card need-card full reveal" style="--d:1">
+        <h3><span class="tile amber"><svg class="i"><use href="#i-star"/></svg></span>The full setup</h3>
+        <p>For everything the bridge can do:</p>
+        <ul class="ticks amber">
+          <li><svg class="i"><use href="#i-star"/></svg><span><b>MyWhoosh full screen on the same PC</b>, on a 16:9 screen (mapped at 1920×1080): menus from the
+            Click, turns at junctions, cinema mode and your weight from MyWhoosh all come from its screen.</span></li>
+          <li><svg class="i"><use href="#i-star"/></svg><span><b>Both Zwift Click v2s</b>, the left one <b>enabled about once a day over the internet</b> (the Zwift
+            app or an unlock helper, <a href="#click">how</a>): both stable all ride, without restarts, with − for
+            an easier gear and arrows for menus, steering and turns.</span></li>
+          <li><svg class="i"><use href="#i-star"/></svg><span><b>A Van Rysel D500 V2 with a Zwift Cog</b>, the trainer the gears are calibrated on, so the load is the
+            calculated one. On another trainer the calibration can be tuned from the ride log.</span></li>
+          <li><svg class="i"><use href="#i-star"/></svg><span><b>In the settings</b>: start with Windows, use your weight from MyWhoosh, connect your devices in
+            MyWhoosh, start MyWhoosh with a Click button. Then the Click does the rest: it starts MyWhoosh (hold Y),
+            works the menus, rides, and saves the ride at the end (hold B, then A).</span></li>
+        </ul>
+      </div>
+    </div>
   </section>
 
   <section id="start">
-    <div class="two">
-      <div class="card">
-        <h2>What you need</h2>
-        <ul class="need">
-          <li>Windows 10 or 11 with Bluetooth LE.</li>
-          <li><a href="https://support.apple.com/en-us/106380">Apple Bonjour</a> (Bonjour Print Services): MyWhoosh finds the bridge through it.</li>
-          <li>A smart trainer with Bluetooth FTMS. Calibrated on a Van Rysel D500 V2 with a Zwift Cog; on other trainers the gears work, the load may differ.</li>
-          <li>A right Zwift Click v2 for the gears; a left one is optional.</li>
-          <li>MyWhoosh on the same PC (needed for menus and junctions) or on a device on the same network.</li>
-        </ul>
-      </div>
-      <div class="card">
-        <h2>Get started</h2>
-        <ol class="steps">
-          <li><a href="https://github.com/lex019020/trainer-bridge/releases/latest">Download</a> <code>TrainerBridge-&lt;version&gt;-win-x64.zip</code>, unzip it anywhere and run <code>TrainerBridge.exe</code>.</li>
-          <li>The setup wizard checks the computer, finds the trainer and the Clicks (turn the pedals, press a button) and asks about you and the gears.</li>
-          <li>In MyWhoosh, Settings → Equipment: Virtual Shifting off, Direct Connect on. Pick “Trainer Bridge” as the smart trainer, power and cadence.</li>
-          <li>Ride. The <a href="https://github.com/lex019020/trainer-bridge#readme">README</a> has every detail.</li>
-        </ol>
-      </div>
-    </div>
+    <p class="kicker">Get started</p>
+    <h2>Riding in five steps</h2>
+    <ol class="road-steps">
+      <li class="reveal" style="--d:0"><b>Download</b>The zip of the <a href="https://github.com/lex019020/trainer-bridge/releases/latest">latest release</a>: unzip it anywhere and run <code>TrainerBridge.exe</code>.</li>
+      <li class="reveal" style="--d:1"><b>The wizard</b>It checks the computer, finds the trainer and the Clicks (turn the pedals, press a button) and asks about you and the gears.</li>
+      <li class="reveal" style="--d:2"><b>MyWhoosh</b>Settings → Equipment: Virtual Shifting off, Direct Connect on (and Reset H/W Save Data if MyWhoosh knew the trainer before). Pick “Trainer Bridge” as the smart trainer, power and cadence, or hold A on the Click and the bridge pairs it.</li>
+      <li class="reveal" style="--d:3"><b>The left Click</b>For stable Clicks, without restarts, choose in the settings how it gets enabled: the Zwift app or an unlock helper.</li>
+      <li class="reveal" style="--d:4"><b>Ride</b>The <a href="https://github.com/lex019020/trainer-bridge#readme">README</a> has every detail.</li>
+    </ol>
   </section>
 
   <section id="faq">
-    <h2>Questions</h2>
+    <p class="kicker">Questions</p>
+    <h2>Good to know</h2>
     <details open>
       <summary>Can I use a Zwift Click with MyWhoosh?</summary>
       <p>Yes, a Zwift Click v2, through Trainer Bridge on a Windows computer: the bridge connects to the Click over
@@ -267,12 +662,23 @@
     </details>
     <details>
       <summary>Does MyWhoosh have to run on the same computer?</summary>
-      <p>No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Turns at
-        junctions and menu control need MyWhoosh on the same Windows computer, because the bridge reads its screen.</p>
+      <p>No: MyWhoosh on a phone, tablet or another computer on the same network finds the bridge too. Menus, turns
+        at junctions, cinema mode and reading your weight need MyWhoosh full screen on the same Windows computer,
+        because the bridge reads its screen.</p>
+    </details>
+    <details>
+      <summary>Can I watch a film while I ride?</summary>
+      <p>Yes. While a film fills the screen in front of MyWhoosh (VLC, a browser's full-screen video), the gear window
+        gives way to a small badge in that screen's corner with the gear or the workout's intensity, the mode, the power
+        and the ride's time, and MyWhoosh's sound is off until it is in front again. The gears and the ride mode work as
+        usual.</p>
     </details>
     <details>
       <summary>Does it need the internet or an account?</summary>
-      <p>No. It talks to GitHub only to look for a newer release, and that can be turned off.</p>
+      <p>The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned
+        off. The Zwift Click is another matter: for both Clicks to work stably, without restarts, the left one has to be enabled
+        about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without
+        that everything works, and the bridge restarts the Clicks about once a minute.</p>
     </details>
     <details>
       <summary>Is there a version for macOS?</summary>
@@ -280,6 +686,15 @@
         <a href="https://github.com/lex019020/trainer-bridge/blob/main/docs/macos.md">docs/macos.md</a>.</p>
     </details>
   </section>
+
+  <div class="cta reveal">
+    <h2>Ride MyWhoosh with gears</h2>
+    <p>Free and open source. One .exe for Windows 10 and 11 and Apple Bonjour beside it: the wizard on the first start checks for it.</p>
+    <div class="buttons">
+      <a class="btn primary" href="https://github.com/lex019020/trainer-bridge/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download for Windows</a>
+      <a class="btn" href="https://github.com/lex019020/trainer-bridge"><svg class="i"><use href="#i-code"/></svg>Source on GitHub</a>
+    </div>
+  </div>
 </main>
 
 <footer>
@@ -288,5 +703,15 @@
     <p>Not affiliated with or endorsed by Zwift, MyWhoosh or Decathlon (Van Rysel); their names and products belong to their owners and are mentioned only to say what this works with.</p>
   </div>
 </footer>
+<script>
+  document.documentElement.className = 'js';
+  if ('IntersectionObserver' in window) {
+    const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }),
+      { rootMargin: '0px 0px -8% 0px' });
+    document.querySelectorAll('.reveal').forEach(el => seen.observe(el));
+  } else {
+    document.querySelectorAll('.reveal').forEach(el => el.classList.add('in'));
+  }
+</script>
 </body>
 </html>

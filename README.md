@@ -13,20 +13,28 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 [Questions and ideas](https://github.com/lex019020/trainer-bridge/issues)
 
 <p>
+  <img src="docs/screenshots/ride.webp" alt="MyWhoosh in a workout just before a junction, with the gear window at the bottom left (100 % in ERG, target 124 W, both Clicks) and the same window enlarged beside it">
+</p>
+<p>
   <img src="docs/screenshots/setup-devices.png" width="49%" alt="Setup wizard, step 2: the trainer and the right Zwift Click found and ready, the left Click optional">
   <img src="docs/screenshots/settings-gears.png" width="49%" alt="Settings, Gears, full screen on 1920×1080: SIM tables as in Zwift, for climbs, in fine steps or your own beside FLAT's own gears, each drawn on a line">
 </p>
 <p>
   <img src="docs/screenshots/gear-window.png" alt="The gear window over MyWhoosh: gear 12 of 24 in SIM, a workout at 105 % in ERG while B is held to switch, and FLAT with both Clicks">
 </p>
+<p>
+  <img src="docs/screenshots/cinema-badge.png" alt="Cinema mode's badge over a full-screen film: gear 12 in SIM, a workout at 100 % in ERG, and gear 24 in a workout's sprint">
+</p>
 
-- **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W).
+- **ERG**: the power from the MyWhoosh workout is passed to the trainer as is (up to 1000 W). Its sprints are ridden
+  in the FLAT gears, and a workout starts in the mode you set before it.
 - **Free Ride**: gears of its own on the right Zwift Click v2: "+" is harder, "B" is easier; hold to keep shifting.
   Which gears: the tray's **Gears…** — as in Zwift (24, 0.75–5.49), for climbs (24, 0.50–3.50), fine steps (30,
   0.50–3.50) or your own (easiest, hardest, step size), each with what it means for your weight. FLAT (a flat road)
   has gears of its own: 30 from 1.60 to 5.00, from easy spinning to a sprint in steps of about +10 % power.
 - **Left Zwift Click v2** (optional): its arrows move the frame in MyWhoosh menus and steer in a ride, "−" is easier.
-  Everything works with the right Click alone.
+  Everything works with the right Click alone; with the left one enabled (about once a day, over the internet: see
+  11) both work stably all ride, without restarts.
 - **Road feel**: the trainer itself computes the road physics (FTMS simulation mode), and the bridge recalculates its
   parameters for the selected gear: resistance responds to cadence right away, as outdoors, and each shift is a single
   command to the trainer. Cadence is not needed for this: the trainer works from the flywheel speed, which is rigidly
@@ -40,17 +48,32 @@ Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any t
 - **Turns at junctions**: Z — left, Y — straight, A — right; with the left Click, its ←, ↑ and → (the bridge clicks the
   MyWhoosh tile with the mouse).
 - A small always-on-top window shows the gear, the mode and whether the trainer, the Clicks and MyWhoosh are connected;
-  the tray icon has the menu and Exit. Updates install by themselves while no ride is on.
+  over a full-screen film, a small badge in that screen's corner instead, with MyWhoosh muted (cinema mode). The tray
+  icon has the menu and Exit. Updates install by themselves while no ride is on.
 
 ## Installation
 
-You need:
+**The minimum**, for MyWhoosh's grades and workouts on your trainer with the bridge's gears:
 - Windows 10/11 with Bluetooth LE;
 - **Bonjour** (an Apple service; it comes with the
   [Bonjour Print Services](https://support.apple.com/en-us/106380) package or iTunes): MyWhoosh finds the bridge on
   the network through it;
-- a trainer with FTMS (power and simulation control) and a right Zwift Click v2 (without it, ERG and gears
-  from the tray menu still work).
+- a trainer with FTMS (power and simulation control);
+- MyWhoosh on this computer, or on a phone, tablet or another computer on the same network.
+
+No Click is needed: without one the tray menu shifts the gears (Gear + and Gear −) and a workout's ERG works as
+usual; a right Zwift Click v2 puts the gears, the ride mode and the intensity on the handlebar. The bridge needs no
+internet and no account.
+
+**The full setup**, for everything the bridge does:
+- MyWhoosh full screen on the same computer, on a 16:9 screen: menus from the Click, turns at junctions, cinema mode
+  and reading your weight come from its screen ("MyWhoosh's screen" below);
+- both Zwift Click v2s, the left one enabled about once a day over the internet (11 in "How to ride"): both work
+  stably all ride, without restarts, with "−" for an easier gear and arrows for menus, steering and turns;
+- a Van Rysel D500 V2 with a Zwift Cog: the gears' calibration is tuned for it (on another trainer, see below);
+- in the settings: start with Windows and the three helpers (your weight from MyWhoosh, connecting your devices in
+  MyWhoosh, starting MyWhoosh with a Click button); then the Click starts MyWhoosh, works the menus and saves the
+  ride at the end.
 
 Download `TrainerBridge-<version>-win-x64.zip` from the repository's Releases (one self-contained
 `TrainerBridge.exe`, no .NET needed), unzip it anywhere and run `TrainerBridge.exe` (the exe is not signed, so
@@ -319,7 +342,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
     (`LeftClickKeepAliveSeconds`), the right one every 50 s, at a pause in the presses; each is back in a few seconds,
     and presses in those seconds are lost. Enabled, with both Clicks in use together, neither needs a restart: both
     work without a break (with the left one connected the right one does not fall asleep). The right Click alone is
-    restarted every 50 s either way. Two ways to enable it (`ClickUnlockBy`):
+    restarted every 50 s either way. Enabling goes through Zwift's servers, so it needs the internet (about once a
+    day); without it everything works, with the restarts. Two ways to enable it (`ClickUnlockBy`):
     - **The Zwift app** (a free Zwift account is enough): pair the Click there (start Zwift, let it find the Click,
       close it: no ride needed); it stays enabled for about a day, through reconnects and restarts. Before the bridge
       can do it for you, start Zwift once, sign in and pair the trainer and both Clicks there, so that Zwift finds them
@@ -463,6 +487,8 @@ TrainerBridge.exe --version             # the version
 TrainerBridge.exe setup-preview dir      # the wizard's pages drawn into pictures (developer tool)
 TrainerBridge.exe settings-preview dir climbing   # the settings' pages, the gears page with that table
 TrainerBridge.exe settings-preview dir 1536x826   # ... in a window that size (1920×1080 at 125 %, as maximized)
+TrainerBridge.exe overlay-preview out.png 5      # the gear window in its states, 5 times its size (the website's pictures)
+TrainerBridge.exe badge-preview out.png 3        # cinema mode's badge in its states, 3 times its size
 TrainerBridge.exe make-icon src\TrainerBridge\app.ico docs\logo.png   # the logo (Ui/AppIcon.cs) as the icon file and picture
 TrainerBridge.exe scan 15               # find the trainer and the Click, suggest addresses for config.json
 TrainerBridge.exe status                # state of the running bridge

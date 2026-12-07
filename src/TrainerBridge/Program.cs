@@ -114,12 +114,13 @@ static class Program
     }
 
     /// <summary>
-    /// Developer tool: "overlay-preview out.png" draws the gear window off screen in a few states (SIM, ERG, B held
-    /// halfway, switched) side by side.
+    /// Developer tool: "overlay-preview out.png [zoom]" draws the gear window off screen in a few states (SIM, ERG, B
+    /// held halfway, switched) side by side, zoom times its size (for the website).
     /// </summary>
     static int OverlayPreview(string[] a)
     {
         string path = a.FirstOrDefault() ?? "overlay.png";
+        float zoom = Zoom(a);
         var now = DateTime.UtcNow;
         var states = new (OverlayState State, HoldProgress? Hold)[]
         {
@@ -144,9 +145,12 @@ static class Program
             // a sprint of the workout in the FLAT gears
             (new OverlayState(24, 30, "SPRINT", "target 844  now 812 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true,
                 SimAvailable: false, NextMode: "FLAT"), null),
+            // a workout in ERG with both Clicks (the ride picture: docs/screenshots/ride.webp)
+            (new OverlayState(12, 24, "ERG", "target 124 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, "100", "%",
+                LeftClick: LinkDot.On, DownLetter: "−", SimAvailable: false, NextMode: "FLAT"), null),
         };
         var shots = states.Select(x => OverlayForm.Preview(x.State, x.Hold, Color.FromArgb(194, 64, 127), Color.FromArgb(142, 148, 156),
-            Color.FromArgb(142, 148, 156))).ToList();
+            Color.FromArgb(142, 148, 156), zoom)).ToList();
         using var sheet = new Bitmap(shots.Sum(b => b.Width + 10), shots.Max(b => b.Height));
         using (var g = Graphics.FromImage(sheet))
         {
@@ -158,10 +162,14 @@ static class Program
         return Print(path);
     }
 
-    /// <summary>Developer tool: "badge-preview out.png" draws cinema mode's badge in a few states, one under another.</summary>
+    /// <summary>
+    /// Developer tool: "badge-preview out.png [zoom]" draws cinema mode's badge in a few states, one under another, zoom
+    /// times its size.
+    /// </summary>
     static int BadgePreview(string[] a)
     {
         string path = a.FirstOrDefault() ?? "badge.png";
+        float zoom = Zoom(a);
         var states = new[]
         {
             new OverlayState(12, 24, "SIM", "3.2 %  245 W", LinkDot.On, LinkDot.On, LinkDot.On, null, true, RideTime: "1:23:45"),
@@ -173,10 +181,10 @@ static class Program
             new OverlayState(24, 30, "SPRINT", "target 844  now 812 W", LinkDot.On, LinkDot.On, LinkDot.On, "SPRINT: gear 24", true),
             new OverlayState(12, 24, "—", "trainer free", LinkDot.On, LinkDot.On, LinkDot.Off, "waiting for MyWhoosh", false),
         };
-        var shots = states.Select(st => CinemaBadge.Preview(st)).ToList();
+        var shots = states.Select(st => CinemaBadge.Preview(st, zoom: zoom)).ToList();
         // B held halfway in a workout: the countdown
-        shots.Add(CinemaBadge.Preview(states[2] with { NextMode = "FLAT" },
-            new HoldProgress("B", HoldStage.Started, DateTime.UtcNow.AddMilliseconds(-1700), 3000, "ERG / SIM")));
+        shots.Add(CinemaBadge.Preview(states[3] with { NextMode = "FLAT" },
+            new HoldProgress("B", HoldStage.Started, DateTime.UtcNow.AddMilliseconds(-1700), 3000, "ERG / SIM"), zoom));
         using var sheet = new Bitmap(shots.Max(b => b.Width) + 20, shots.Sum(b => b.Height + 10) + 10);
         using (var g = Graphics.FromImage(sheet))
         {
@@ -187,6 +195,11 @@ static class Program
         sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         return Print(path);
     }
+
+    /// <summary>A preview's zoom: its second argument (1 when there is none).</summary>
+    static float Zoom(string[] a) =>
+        a.Length > 1 && float.TryParse(a[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var z) && z > 0
+            ? z : 1;
 
     /// <summary>"set KEY VALUE": one setting (a string, number, true/false or enum name) into config.json, the rest kept.</summary>
     static int SetConfig(string[] a)

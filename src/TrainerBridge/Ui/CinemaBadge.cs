@@ -172,14 +172,15 @@ sealed class CinemaBadge : ClickThroughForm
         }
     }
 
-    /// <summary>The badge drawn off screen in one state (overlay-preview).</summary>
-    public static Bitmap Preview(OverlayState st, HoldProgress? hold = null)
+    /// <summary>The badge drawn off screen in one state (badge-preview), <paramref name="zoom"/> times its size.</summary>
+    public static Bitmap Preview(OverlayState st, HoldProgress? hold = null, float zoom = 1)
     {
         using var f = new CinemaBadge(() => st);
         f._last = st;
         f._hold = hold;
         f._screen = Rectangle.Empty;
         f.Place();
+        if (zoom != 1) return f.PaintZoomed(zoom, f.Height / 2f);
         var bmp = new Bitmap(f.Width, f.Height);
         f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
         return bmp;

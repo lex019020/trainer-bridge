@@ -23,14 +23,14 @@ sealed class GearsPanel : TableLayoutPanel
     readonly ComboBox _steps, _flatSteps;
     readonly ToggleSwitch _repeat, _smooth, _sprints;
     readonly Label _summary, _flatNote;
-    readonly SettingsGroup.Row _startRow;
+    readonly SettingsGroup.Row _startRow, _sprintRow, _sprintMinRow;
     readonly GearStrip _strip = new(), _flatStrip = new() { Legend = "blue: the FLAT gears   grey: the SIM gears" };
     readonly TableLayoutPanel _cards, _flatCards, _simColumn = Column(), _flatColumn = Column();
     readonly Label _flatTitle;
-    readonly SettingsGroup _rows = new();
+    readonly SettingsGroup _rows = new(), _sprintRows = new();
     readonly InfoBar? _ownBar;
     bool _wide;
-    int _rowsAt;
+    int _rowsAt, _sprintRowsAt;
     double _massKg;
 
     /// <summary>From this page width on (at 100 %) SIM and FLAT sit side by side.</summary>
@@ -59,7 +59,7 @@ sealed class GearsPanel : TableLayoutPanel
         _cards = new TableLayoutPanel
         {
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = 2, RowCount = 2,
-            BackColor = Color.Transparent, Margin = new Padding(0, 0, 0, 6),
+            BackColor = Color.Transparent, Margin = Padding.Empty,   // (each card keeps 6 px below it)
         };
         _cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -97,6 +97,8 @@ sealed class GearsPanel : TableLayoutPanel
         _strip.Margin = new Padding(0, 6, 0, 0);
         stripCard.Add(_strip);
         Put(_simColumn, stripCard);
+        _simColumn.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _sprintRowsAt = _simColumn.RowCount++;  // the sprint rows go here when SIM and FLAT sit side by side
 
         // FLAT: no climbs there, so gears of its own around the cruising gear, up to a sprint
         _flatTitle = Fluent.Label("On a flat road (FLAT)", Fluent.BodyStrong, null, new Padding(0, 12, 0, 0));
@@ -151,9 +153,9 @@ sealed class GearsPanel : TableLayoutPanel
         _rows.AddRow("Hold + or − to keep shifting",
             $"after {cfg.GearRepeatDelayMs / 1000.0:0.0#} s, one gear every {cfg.GearRepeatMs / 1000.0:0.0#} s", _repeat);
         _rows.AddRow("Smooth shifts", "the resistance changes over about a second, as a real bike speeds up", _smooth);
-        _rows.AddRow("Sprints in the gears",
+        _sprintRow = _sprintRows.AddRow("Sprints in the gears",
             $"in an ERG workout, a target {cfg.SprintJump:0.#}× the one before or more: the FLAT gears, ERG again after it", _sprints);
-        _rows.AddRow("A sprint from", "W: the least target that is a sprint (MyWhoosh's, before your intensity)", _sprintMin);
+        _sprintMinRow = _sprintRows.AddRow("A sprint from", "W: the least target that is a sprint (MyWhoosh's, before your intensity)", _sprintMin);
         Arrange(wide: false, px: v => v);   // (before the window scales to the screen: plain numbers)
 
         var chosen = _options.FirstOrDefault(o => o.Preset == cfg.Gears) ?? _options[0];
@@ -325,7 +327,7 @@ sealed class GearsPanel : TableLayoutPanel
 
     /// <summary>
     /// SIM and FLAT one under the other, then the rows; or side by side (<paramref name="wide"/>), the rows under FLAT
-    /// (SIM's cards are the taller ones). The warning, if any, goes across. <paramref name="px"/> turns sizes at 100 %
+    /// (SIM's cards are the taller ones) and the sprint rows under SIM, so that a 1080p screen at 125 % needs no scrolling. The warning, if any, goes across. <paramref name="px"/> turns sizes at 100 %
     /// into this screen's.
     /// </summary>
     void Arrange(bool wide, Func<int, int> px)
@@ -346,16 +348,19 @@ sealed class GearsPanel : TableLayoutPanel
         {
             Controls.Add(_flatColumn, 1, row);
             _flatColumn.Controls.Add(_rows, 0, _rowsAt);
+            _simColumn.Controls.Add(_sprintRows, 0, _sprintRowsAt);
         }
         else
         {
             Across(_flatColumn);
             Across(_rows);
+            Across(_sprintRows);
         }
         _simColumn.Margin = new Padding(0, 0, wide ? px(12) : 0, 0);
         _flatColumn.Margin = new Padding(wide ? px(12) : 0, 0, 0, 0);
         _flatTitle.Margin = new Padding(0, wide ? 0 : px(12), 0, 0);
         _rows.Margin = new Padding(0, wide ? px(6) : 0, 0, 0);
+        _sprintRows.Margin = new Padding(0, wide ? 0 : px(6), 0, 0);
         ResumeLayout(true);
     }
 
@@ -375,6 +380,7 @@ sealed class GearsPanel : TableLayoutPanel
         if (_ownBar is not null) _ownBar.Message.MaximumSize = new Size(Math.Max(200, width - this.Px(60)), 0);
         _startRow.Description!.MaximumSize = new Size(Math.Max(200, width - this.Px(160)), 0);
         if (wide) width = (width - this.Px(24)) / 2;    // each column's
+        foreach (var r in new[] { _sprintRow, _sprintMinRow }) r.Description!.MaximumSize = new Size(Math.Max(200, width - this.Px(160)), 0);
         int half = Math.Max(160, width / 2 - this.Px(3 + 28 + 28 + 4));
         foreach (var o in _options) { o.Card.Description.MaximumSize = new Size(half, 0); o.Card.Title.MaximumSize = new Size(half, 0); }
         int whole = Math.Max(300, width - this.Px(28 + 28 + 4));

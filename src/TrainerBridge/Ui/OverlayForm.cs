@@ -329,8 +329,9 @@ sealed class OverlayForm : ClickThroughForm
         g.DrawArc(pen, cx - ringR, cy - ringR, 2 * ringR, 2 * ringR, -90, sweep);
     }
 
-    /// <summary>The window drawn off screen in one state (overlay-preview).</summary>
-    public static Bitmap Preview(OverlayState st, HoldProgress? hold, Color switchColor, Color upColor, Color? minusColor = null)
+    /// <summary>The window drawn off screen in one state (overlay-preview), <paramref name="zoom"/> times its size.</summary>
+    public static Bitmap Preview(OverlayState st, HoldProgress? hold, Color switchColor, Color upColor, Color? minusColor = null,
+        float zoom = 1)
     {
         using var f = new OverlayForm(() => st, "TopRight", switchColor, upColor, minusColor);
         float s = f.DeviceDpi / 96f;
@@ -343,6 +344,7 @@ sealed class OverlayForm : ClickThroughForm
             f._hold = hold;
             f._holdEndUtc = hold.Stage == HoldStage.Fired ? hold.StartUtc.AddMilliseconds(hold.DurationMs) : DateTime.UtcNow;
         }
+        if (zoom != 1) return f.PaintZoomed(zoom, 14 * s);
         var bmp = new Bitmap(f.Width, f.Height);
         f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
         return bmp;
