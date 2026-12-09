@@ -100,6 +100,9 @@ public sealed class BridgeEngine : IAsyncDisposable
         // (Auto) its frames tell whether it has, and only then does it go without its RESET
         if (!string.IsNullOrWhiteSpace(cfg.LeftClickAddress))
             _left = platform.CreateClick(cfg.LeftClickAddress, cfg.LeftClickKeepAlive, cfg.LeftClickKeepAliveSeconds, ClickSide.Left);
+        // the official app's init GET after the handshake (off by default, its effect being measured live)
+        foreach (var click in new[] { _click, _left })
+            if (click is not null) click.SendInitGet = cfg.ClickSendInitGet;
         if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
         if (string.IsNullOrWhiteSpace(cfg.CadenceAddress)) _cadenceDevice = _meter;

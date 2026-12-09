@@ -58,6 +58,11 @@ public sealed class BridgeConfig
     /// only while the puck is not known to be enabled (by the Zwift app or an unlock helper).
     /// </summary>
     public int LeftClickKeepAliveSeconds { get; set; } = 40;
+    /// <summary>
+    /// Experimental, off by default: right after the handshake send each Click the GET request the official app sends
+    /// (<c>00 08 80 08</c>). Its effect on the left puck's presses stopping about 50 s after it connects is being measured.
+    /// </summary>
+    public bool ClickSendInitGet { get; set; } = false;
     /// <summary>Bike power meter (Cycling Power); empty = do not connect.</summary>
     public string PowerMeterAddress { get; set; } = "";
     /// <summary>

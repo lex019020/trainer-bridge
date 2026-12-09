@@ -133,6 +133,8 @@ public interface IClickDevice : IDeviceLink
     /// <see cref="ClickUnlockMethod"/> was chosen). The bridge works without it and ships no such program.
     /// </summary>
     string? UnlockHelper { get; set; }
+    /// <summary>After the handshake, send the official app's init GET (<see cref="ZwiftClick.InitGet"/>, <see cref="BridgeConfig.ClickSendInitGet"/>).</summary>
+    bool SendInitGet { get; set; }
     /// <summary>Buttons that went down (rising edges only).</summary>
     event Action<ClickButtons>? Pressed;
     event Action<ClickButtons>? Released;

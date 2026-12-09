@@ -72,10 +72,12 @@ static class Tests
 
     /// <summary>
     /// click-test N [--keepalive none|handshake|battery|get|reset|auto] [--every S] [--left ADDRESS] [--reset-on-lock]
-    /// [--frames] [--send HEX,...]: log presses and connection events. --left: the left puck at that address (the bridge
-    /// may keep running: it holds only the right one); auto: the left puck's RESET only while it is not known to be
-    /// enabled (its verdict is logged in every mode); --reset-on-lock answers a lock frame with a RESET
-    /// at once; --frames logs every frame in words with the time since the puck connected.
+    /// [--frames] [--send HEX,...] [--init-get]: log presses and connection events. --left: the left puck at
+    /// that address (the bridge may keep running: it holds only the right one); auto: the left puck's RESET only while it
+    /// is not known to be enabled (its verdict is logged in every mode); --reset-on-lock answers a lock frame with a RESET
+    /// at once; --frames logs every frame in words with the time since the puck connected; --send writes those frames
+    /// after each handshake, 1.5 s apart; --init-get sends the official app's init GET (00 08 80 08) right after the
+    /// handshake (ClickSendInitGet).
     /// </summary>
     public static async Task<int> ClickTest(string[] a)
     {
@@ -103,6 +105,7 @@ static class Tests
         {
             ResetOnLock = a.Contains("--reset-on-lock"),
             LogFrames = a.Contains("--frames"),
+            SendInitGet = a.Contains("--init-get"),
         };
         if (Option(a, "--send") is { } send)
             foreach (var hex in send.Split(',', StringSplitOptions.RemoveEmptyEntries))
@@ -110,7 +113,8 @@ static class Tests
         var start = DateTime.UtcNow;
         click.Pressed += b => Log.Info($">>> PRESSED {b} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
         click.ReadyChanged += r => Log.Info($"click ready: {r} at {(DateTime.UtcNow - start).TotalSeconds:0.0} s");
-        Log.Info($"click-test {seconds} s, {side} puck, keep-alive {ka} every {every} s{(click.ResetOnLock ? ", RESET on a lock" : "")}; " +
+        Log.Info($"click-test {seconds} s, {side} puck, keep-alive {ka} every {every} s{(click.ResetOnLock ? ", RESET on a lock" : "")}" +
+            $"{(click.SendInitGet ? ", init GET" : "")}; " +
             (side == ClickSide.Left ? "press the arrows and − on the left Click" : "press + and B on the right Click"));
         try { await click.RunAsync(cts.Token); } catch (OperationCanceledException) { }
         Log.Info($"click-test done: locks {click.Locks}, RESETs sent {click.ResetsSent}, came back {click.ResetsRecovered}" +

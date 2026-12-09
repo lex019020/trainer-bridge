@@ -88,6 +88,8 @@ sealed class ClickClient : BleLink, IClickDevice
     public string? UnlockHelper { get; set; } = "";
     /// <summary>Log every frame in words with the time since the puck connected (test command).</summary>
     public bool LogFrames { get; set; }
+    /// <summary>After the handshake, send the init GET write the official app sends (00 08 80 08).</summary>
+    public bool SendInitGet { get; set; }
     /// <summary>Locks seen (left puck).</summary>
     public int Locks { get; private set; }
 
@@ -156,6 +158,11 @@ sealed class ClickClient : BleLink, IClickDevice
         _undecidedLogged = false;
         if (!await WriteAsync(rx, ZwiftClick.Handshake, ct)) return false;
         Log.Info($"{_tag}: handshake sent");
+        if (ZwiftClick.InitGetFor(SendInitGet) is { } initGet)
+        {
+            await WriteAsync(rx, initGet, ct);
+            Log.Info($"{_tag}: init GET sent");
+        }
         await ReadBatteryAsync(dev, ct);
         foreach (var frame in SendAfterHandshake)
         {
