@@ -33,8 +33,17 @@ public static class ZwiftClick
     public static readonly Guid SyncRx = new("00000003-19ca-4651-86e5-fa29dcdd09d1");  // write without response
     public static readonly Guid SyncTx = new("00000004-19ca-4651-86e5-fa29dcdd09d1");  // indicate: replies
 
-    /// <summary>"RideOn" followed by 02 03, the right Click v2 handshake.</summary>
-    public static readonly byte[] Handshake = [0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E, 0x02, 0x03];
+    /// <summary>
+    /// "RideOn" followed by 02 04, the handshake the official app writes (seen in an HCI capture). The pucks indicate back
+    /// "RideOn 02 03": that last byte is their own state, not an echo of ours.
+    /// </summary>
+    public static readonly byte[] Handshake = [0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E, 0x02, 0x04];
+
+    /// <summary>The init GET the official app writes once shortly after the handshake (00 08 80 08).</summary>
+    public static readonly byte[] InitGet = [0x00, 0x08, 0x80, 0x08];
+
+    /// <summary>The init GET to send after the handshake: <see cref="InitGet"/> when switched on, null when off.</summary>
+    public static byte[]? InitGetFor(bool enabled) => enabled ? InitGet : null;
 
     public const byte OpControllerNotification = 0x23;
     public const byte OpBattery = 0x19;
