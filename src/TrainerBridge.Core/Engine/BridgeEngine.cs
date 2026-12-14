@@ -103,9 +103,11 @@ public sealed class BridgeEngine : IAsyncDisposable
         // the official app's init GET after the handshake (off by default, its effect being measured live)
         foreach (var click in new[] { _click, _left })
             if (click is not null) click.SendInitGet = cfg.ClickSendInitGet;
-        if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
+        // the power meter for MyWhoosh's power, or only for the ride CSV (LogPowerMeter: the trainer's power still goes out)
+        if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && (cfg.PowerSource != PowerSource.Trainer || cfg.LogPowerMeter))
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
-        if (string.IsNullOrWhiteSpace(cfg.CadenceAddress)) _cadenceDevice = _meter;
+        // with no cadence device of its own the cadence is the power meter's only when its power is used too
+        if (string.IsNullOrWhiteSpace(cfg.CadenceAddress)) _cadenceDevice = cfg.PowerSource != PowerSource.Trainer ? _meter : null;
         else if (_meter is not null && DeviceScan.Parse(cfg.CadenceAddress) is { } c && c == DeviceScan.Parse(cfg.PowerMeterAddress))
             _cadenceDevice = _meter;   // one connection to the meter for both
         else (_cadenceDevice, _cadenceOwn) = (platform.CreateCadenceSensor(cfg.CadenceAddress), true);
@@ -965,21 +967,29 @@ public sealed class BridgeEngine : IAsyncDisposable
     }
 
     StreamWriter? _rideCsv;
+    DateTime _rideLineUtc;
 
     /// <summary>
     /// One line per second while MyWhoosh controls the ride: what the trainer was told and what it did, to calibrate
-    /// the gear model against the real trainer (logs/ride-*.csv next to the bridge log).
+    /// the gear model against the real trainer (logs/ride-*.csv next to the bridge log), and the power meter's power
+    /// and cadence when the bridge holds one (<see cref="RideCsv.Header"/>), to compare the two.
     /// </summary>
     void WriteRideLine()
     {
         try
         {
             string line;
+            var now = DateTime.UtcNow;
+            // the meter's mean since the row before (a row is about a second, some a little more): no reading is left out
+            double since = _rideLineUtc == default ? 1 : Math.Clamp((now - _rideLineUtc).TotalSeconds, 0.5, PowerAverage.MaxSeconds);
+            _rideLineUtc = now;
             lock (_gate)
             {
                 var ride = _ride.Snapshot();
                 if (ride.Free) return;
                 var d = _trainer.LastData;
+                var meterPower = _meter is { IsFresh: true } ? _meter.AveragePowerW(since)?.ToString() ?? "" : "";
+                var meterCadence = _meter is { IsFresh: true } && DeviceCadence(_meter) is { } rpm ? rpm.ToString("0", System.Globalization.CultureInfo.InvariantCulture) : "";
                 var sent = _trainer.Desired switch
                 {
                     TrainerCommand.Simulation sim => $"sim,{sim.Sim.GradePercent:0.00},{sim.Sim.Crr:0.0000},{sim.Sim.CwKgPerM:0.00},",
@@ -989,16 +999,16 @@ public sealed class BridgeEngine : IAsyncDisposable
                 };
                 line = string.Join(",", DateTime.Now.ToString("HH:mm:ss"), ride.ModeName, ride.Gear, ride.Ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
                     ride.AppGrade.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), sent,
-                    (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0);
+                    (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0,
+                    meterPower, meterCadence);
                 line = line.Replace(';', ',');
             }
             if (_rideCsv is null)
             {
-                var dir = Path.Combine(BridgeConfig.DataDirectory, "logs");
-                var path = Path.Combine(dir, $"ride-{DateTime.Now:yyyy-MM-dd}.csv");
-                bool fresh = !File.Exists(path);
+                var path = RideCsv.PathFor(Path.Combine(BridgeConfig.DataDirectory, "logs"), DateTime.Now);
+                bool fresh = !File.Exists(path) || new FileInfo(path).Length == 0;
                 _rideCsv = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
-                if (fresh) _rideCsv.WriteLine("time,mode,gear,ratio,app_grade,cmd,grade,crr,cw,watts_or_level,speed_kmh,cadence,power");
+                if (fresh) _rideCsv.WriteLine(RideCsv.Header);
             }
             _rideCsv.WriteLine(line);
         }
@@ -1197,7 +1207,7 @@ public sealed class BridgeEngine : IAsyncDisposable
                     ClickUnlockMethod.Helper => "the external helper, when there is one",
                     _ => "none",
                 });
-            if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W ({_cfg.MeterSmoothingS:0.#} s: {_meter.AveragePowerW(_cfg.MeterSmoothingS)} W) {_meter.LastCadence:0} rpm");
+            if (_meter is not null) sb.AppendLine($"meter{(_cfg.PowerSource == PowerSource.Trainer ? " (for the ride CSV only)" : "")}: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W ({_cfg.MeterSmoothingS:0.#} s: {_meter.AveragePowerW(_cfg.MeterSmoothingS)} W) {_meter.LastCadence:0} rpm");
             if (_cadenceOwn) sb.AppendLine($"cadence device: ready {_cadenceDevice!.IsReady}, fresh {_cadenceDevice.IsFresh}, {_cadenceDevice.LastCadence:0} rpm");
             if (_cadenceDevice is not null) sb.AppendLine($"cadence from {(DeviceCadence(_cadenceDevice) is null ? "the trainer (the bike's device sends none now)" : _cadenceOwn ? "the cadence device" : "the power meter")}");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : $"not registered: {_mdns.Problem ?? "?"}")}");

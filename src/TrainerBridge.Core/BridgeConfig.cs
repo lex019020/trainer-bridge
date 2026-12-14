@@ -76,6 +76,14 @@ public sealed class BridgeConfig
     /// </summary>
     public double MeterSmoothingS { get; set; } = 3;
     /// <summary>
+    /// For an experiment, off by default: with <see cref="PowerSource.Trainer"/> the bridge still connects to the power
+    /// meter at <see cref="PowerMeterAddress"/>, only to write its power and cadence in the ride CSV next to the trainer's
+    /// (to see how far the trainer's power drifts over a ride; <c>TrainerBridge power-report</c> sums it up). MyWhoosh
+    /// still gets the trainer's power and cadence, and it cannot pair the meter itself while the bridge holds it (most
+    /// take one connection). With Auto or Meter the bridge holds the meter anyway, and the CSV has its columns then too.
+    /// </summary>
+    public bool LogPowerMeter { get; set; } = false;
+    /// <summary>
     /// The cadence sent to MyWhoosh and used by the gears: empty = the trainer's (checked against its flywheel speed), or
     /// the address of a power meter (its crank turns, Cycling Power) or a cadence sensor (Cycling Speed and Cadence) on
     /// the bike. A device that takes one connection (a power meter, usually) stops advertising while the bridge holds it:
