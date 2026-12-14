@@ -409,6 +409,11 @@ Then, with the bridge running, in the device connection window:
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`. `MeterSmoothingS` (3) — the power meter's power is its mean over this
   many seconds (0: each reading as it comes); a single-sided crank's figure swings from one pedal stroke to the next.
+- `LogPowerMeter` (false) — an experiment: with `PowerSource: Trainer` the bridge still connects to the power meter at
+  `PowerMeterAddress`, only to write its power and cadence into the ride log next to the trainer's; MyWhoosh still
+  gets the trainer's power and cadence, and cannot pair that power meter itself (most take one connection).
+  `TrainerBridge.exe power-report` then shows, ride by ride, how far apart the two are and whether the gap grows as the
+  trainer warms up (see "Commands").
 - `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
   and Cadence) at this address; empty (default): the trainer's. A device that takes one connection (a power meter,
   usually) is not found by MyWhoosh while the bridge holds it: a power meter chosen in Settings sends its power through
@@ -506,8 +511,19 @@ TrainerBridge.exe log 50                # tail of the running bridge's log
 TrainerBridge.exe trainer-test info     # trainer capabilities (no load)
 TrainerBridge.exe click-test 60         # Click presses to the console
 TrainerBridge.exe meter-test 60         # power meter data to the console
+TrainerBridge.exe power-report          # the trainer's power against the power meter's in the last day's ride logs
+TrainerBridge.exe power-report 2026-12-14 --block 10   # ... of that day, in 10-minute blocks (or name the files)
 TrainerBridge.exe dircon-probe          # connect to a DirCon trainer like MyWhoosh does (a check of the server)
 ```
+
+The ride log `logs\ride-YYYY-MM-DD.csv` has a row per second while MyWhoosh rides: the mode, the gear, what the
+trainer was told, its speed, cadence and power (`power`), and, when the bridge holds a power meter (`LogPowerMeter`,
+or `PowerSource` `Auto` / `Meter`), the meter's mean power since the row before (`meter_power`) and its cadence
+(`meter_cadence`). `power-report` reads them: for each ride (from its first pedal stroke; 5 minutes without one begin
+another) the meter's power over the trainer's in blocks of minutes, the line through them (how much the gap changes per
+hour as the trainer warms up), and, when the power varied by 60 W or more, whether the gap is an offset in watts or a
+percentage (ride some steps or sprints for that). A single-sided meter doubles one leg, so its gap holds the legs'
+balance too.
 
 The `trainer-test power|sim ... --yes` commands change the trainer's load — use them only when someone is pedaling
 the bike and MyWhoosh is not connected to the trainer. The bridge must be closed then (the trainer and the Click hold
