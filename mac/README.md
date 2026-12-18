@@ -4,7 +4,7 @@ Native Swift menu-bar & HUD application for macOS 13+ (Universal Binary: Apple S
 
 ## Install from Release DMG
 
-1. Download `TrainerBridge-<version>-macos-universal.dmg` from GitHub Releases.
+1. Download `TrainerBridge-<version>-macos-universal.dmg` from a `mac-v<version>` GitHub Release (macOS releases are versioned independently in `mac/VERSION` so they never interfere with Windows `v<version>` releases).
 2. Open the `.dmg` and drag **TrainerBridge.app** into **Applications**.
 3. On first launch of an unsigned open-source build, clear macOS's quarantine flag once in Terminal:
    ```bash

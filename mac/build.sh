@@ -25,10 +25,12 @@ for arg in "$@"; do
     esac
 done
 
-# Read version from Directory.Build.props unless overridden
+# Read version from mac/VERSION unless overridden
 if [ -z "${VERSION:-}" ]; then
-    VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$REPO/Directory.Build.props" | head -n 1 | tr -d '[:space:]')"
-    VERSION="${VERSION:-0.5.0}"
+    if [ -f "$ROOT/VERSION" ]; then
+        VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+    fi
+    VERSION="${VERSION:-0.1.0}"
 fi
 
 SOURCES=(

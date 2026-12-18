@@ -1,0 +1,63 @@
+# Separate macOS release pipeline: completely independent from Windows releases (release.yml / vX.Y.Z).
+# Triggered when mac/VERSION changes on main, or manually via Actions -> release (macOS) -> Run workflow.
+# Uses tag prefix "mac-v<version>" and "--latest=false" so GitHub's /releases/latest stays on Windows releases
+# (required by the Windows auto-updater in ReleaseCheck.cs).
+name: release (macOS)
+
+on:
+  push:
+    branches: [main]
+    paths: [mac/VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
+jobs:
+  release-mac:
+    name: release (macOS Universal)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: version
+        run: |
+          v="$(tr -d '[:space:]' < mac/VERSION)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=mac-v$v" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/mac-v$v" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "mac-v$v is released already: nothing to do"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "releasing mac-v$v"
+          fi
+
+      - name: Build Universal DMG + ZIP
+        if: steps.version.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./mac/release.sh
+
+      - name: Publish macOS release
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          v="$VERSION"
+          gh release create "$TAG" \
+            "artifacts/TrainerBridge-$v-macos-universal.dmg" \
+            "artifacts/TrainerBridge-$v-macos-universal.zip" \
+            "artifacts/TrainerBridge-$v-macos-universal.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Trainer Bridge macOS $v" \
+            --latest=false \
+            --generate-notes

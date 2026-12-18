@@ -1,7 +1,6 @@
 # A release by itself: when a change of main brings a new <Version> in Directory.Build.props, this tests, builds the
-# Windows self-contained zip (scripts/release.ps1) and macOS Universal DMG + ZIP (mac/release.sh), and publishes the
-# GitHub release v<version>. A version that already has its tag is left alone, so other changes of that file publish
-# nothing. Run by hand: Actions → release → Run.
+# self-contained zip (scripts/release.ps1) and publishes the GitHub release v<version> with it. A version that already
+# has its tag is left alone, so other changes of that file publish nothing. Run by hand: Actions → release → Run.
 name: release
 
 on:
@@ -22,9 +21,6 @@ jobs:
     name: release (Windows)
     runs-on: windows-latest
     timeout-minutes: 30
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      exists: ${{ steps.version.outputs.exists }}
     steps:
       - uses: actions/checkout@v7
 
@@ -68,29 +64,3 @@ jobs:
           if (Test-Path "docs/releases/v$v.md") { $a += @('--notes-file', "docs/releases/v$v.md") }
           gh release create @a
           if ($LASTEXITCODE -ne 0) { exit 1 }
-
-  release-mac:
-    name: release (macOS Universal)
-    needs: release
-    if: needs.release.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build Universal DMG + ZIP
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-        run: ./mac/release.sh
-
-      - name: Upload macOS artifacts to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          v="$VERSION"
-          gh release upload "v$v" \
-            "artifacts/TrainerBridge-$v-macos-universal.dmg" \
-            "artifacts/TrainerBridge-$v-macos-universal.zip" \
-            "artifacts/TrainerBridge-$v-macos-universal.sha256" \
-            --clobber
