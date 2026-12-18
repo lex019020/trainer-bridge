@@ -43,3 +43,16 @@ jobs:
           name: test-results
           path: TestResults
           if-no-files-found: ignore
+
+  build-mac:
+    name: build (macOS Universal)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build Universal TrainerBridge.app
+        run: ./mac/build.sh --universal
+
+      - name: Verify Universal binary
+        run: lipo -info mac/build/TrainerBridge.app/Contents/MacOS/TrainerBridgeMac
