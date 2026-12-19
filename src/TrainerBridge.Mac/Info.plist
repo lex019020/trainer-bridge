@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Trainer Bridge</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleName</key>
+    <string>Trainer Bridge</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Trainer Bridge connects to your FTMS smart trainer and Zwift Click v2 controllers over Bluetooth LE.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Trainer Bridge advertises a virtual Direct Connect trainer and OpenBikeControl remote to MyWhoosh on your local network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_wahoo-fitness-tnp._tcp.</string>
+        <string>_openbikecontrol._tcp.</string>
+    </array>
+</dict>
+</plist>

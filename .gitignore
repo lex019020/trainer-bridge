@@ -8,3 +8,4 @@ TestResults/
 *.log
 /screenshots/
 scripts/laptop.host
+mac/build/
