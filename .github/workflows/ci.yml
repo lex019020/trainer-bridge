@@ -1,5 +1,4 @@
-# Builds the solution and runs the unit tests for every pull request and every change of main.
-# Windows only: the app is WinForms + WinRT, and the tests draw on System.Drawing.
+# Builds the Windows solution + unit tests and the macOS app for every pull request and every change of main.
 name: build and test
 
 on:
@@ -43,3 +42,23 @@ jobs:
           name: test-results
           path: TestResults
           if-no-files-found: ignore
+
+  build-mac:
+    name: build (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install macOS workload
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app || true
+          dotnet workload install macos --skip-manifest-update
+
+      - name: Build TrainerBridge.Mac
+        run: dotnet build src/TrainerBridge.Mac/TrainerBridge.Mac.csproj -c Release
