@@ -36,7 +36,8 @@ jobs:
           dotnet workload install macos --skip-manifest-update
           sdk_ver=$(ls -d "$DOTNET_ROOT"/packs/Microsoft.macOS.Sdk.net10.0_* | sed 's/.*_//' | sort -V | tail -n 1)
           if [ -d "/Applications/Xcode_${sdk_ver}.app" ]; then
-            sudo xcode-select -s "/Applications/Xcode_${sdk_ver}.app"
+            xcode_real=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "/Applications/Xcode_${sdk_ver}.app")
+            sudo xcode-select -s "$xcode_real"
           fi
           xcodebuild -version
 
