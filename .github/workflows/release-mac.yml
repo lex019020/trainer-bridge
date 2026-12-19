@@ -32,7 +32,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Install macOS workload
-        run: dotnet workload install macos
+        run: dotnet workload install macos --skip-manifest-update
 
       - name: Version
         id: version
