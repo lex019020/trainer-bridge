@@ -32,7 +32,13 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Install macOS workload
-        run: dotnet workload install macos --skip-manifest-update
+        run: |
+          dotnet workload install macos --skip-manifest-update
+          sdk_ver=$(ls -d "$DOTNET_ROOT"/packs/Microsoft.macOS.Sdk.net10.0_* | sed 's/.*_//' | sort -V | tail -n 1)
+          if [ -d "/Applications/Xcode_${sdk_ver}.app" ]; then
+            sudo xcode-select -s "/Applications/Xcode_${sdk_ver}.app"
+          fi
+          xcodebuild -version
 
       - name: Version
         id: version
