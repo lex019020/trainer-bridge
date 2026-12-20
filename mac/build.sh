@@ -33,7 +33,7 @@ if [ "$UNIVERSAL" = true ]; then
     echo "Publishing TrainerBridge.Mac $VERSION (Universal: osx-arm64 + osx-x64)..."
     dotnet publish "$PROJ" -c Release \
         -p:Version="$VERSION" \
-        -p:RuntimeIdentifiers="osx-arm64;osx-x64" \
+        -p:RuntimeIdentifiers="osx-arm64%3Bosx-x64" \
         -p:EnableCodeSigning=false
     SEARCH_DIR="$REPO/src/TrainerBridge.Mac/bin/Release/net10.0-macos"
 else
