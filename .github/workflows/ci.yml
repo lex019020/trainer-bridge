@@ -64,5 +64,14 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Build TrainerBridge.Mac
-        run: dotnet build src/TrainerBridge.Mac/TrainerBridge.Mac.csproj -c Release
+      - name: Build TrainerBridge.Mac (Universal)
+        run: |
+          ./mac/build.sh --universal
+          ditto -c -k --sequesterRsrc --keepParent mac/build/TrainerBridge.app mac/build/TrainerBridge-macos-universal.zip
+
+      - name: Upload macOS app bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-app-universal
+          path: mac/build/TrainerBridge-macos-universal.zip
+          retention-days: 7

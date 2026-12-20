@@ -35,7 +35,7 @@ if [ "$UNIVERSAL" = true ]; then
         -p:Version="$VERSION" \
         -p:RuntimeIdentifiers="osx-arm64;osx-x64" \
         -p:EnableCodeSigning=false
-    BUILT="$REPO/src/TrainerBridge.Mac/bin/Release/net10.0-macos/TrainerBridge.Mac.app"
+    SEARCH_DIR="$REPO/src/TrainerBridge.Mac/bin/Release/net10.0-macos"
 else
     ARCH="$(uname -m)"
     RID="osx-arm64"
@@ -44,13 +44,30 @@ else
     dotnet publish "$PROJ" -c Release -r "$RID" \
         -p:Version="$VERSION" \
         -p:EnableCodeSigning=false
-    BUILT="$REPO/src/TrainerBridge.Mac/bin/Release/net10.0-macos/$RID/TrainerBridge.Mac.app"
+    SEARCH_DIR="$REPO/src/TrainerBridge.Mac/bin/Release/net10.0-macos/$RID"
 fi
 
-if [ ! -d "$BUILT" ]; then
-    echo "Expected app bundle not found at: $BUILT" >&2
+# .NET 10 macOS SDK names the bundle after ApplicationTitle ("Trainer Bridge.app"),
+# while older SDKs used AssemblyName ("TrainerBridge.Mac.app"). Check publish/ and root.
+BUILT=""
+for candidate in \
+    "$SEARCH_DIR/Trainer Bridge.app" \
+    "$SEARCH_DIR/publish/Trainer Bridge.app" \
+    "$SEARCH_DIR/TrainerBridge.Mac.app" \
+    "$SEARCH_DIR/publish/TrainerBridge.Mac.app"; do
+    if [ -d "$candidate" ]; then
+        BUILT="$candidate"
+        break
+    fi
+done
+
+if [ -z "$BUILT" ]; then
+    echo "Expected app bundle not found under: $SEARCH_DIR" >&2
+    find "$SEARCH_DIR" -maxdepth 3 -name "*.app" 2>/dev/null || true
     exit 1
 fi
+
+echo "Found built bundle: $BUILT"
 
 rm -rf "$OUT"
 mkdir -p "$(dirname "$OUT")"
@@ -64,4 +81,11 @@ else
     codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$OUT"
 fi
 
+EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$OUT/Contents/Info.plist")"
+EXEC_PATH="$OUT/Contents/MacOS/$EXEC_NAME"
 echo "Built: $OUT (version $VERSION)"
+lipo -info "$EXEC_PATH"
+if [ "$UNIVERSAL" = true ]; then
+    lipo -info "$EXEC_PATH" | grep -q "arm64"
+    lipo -info "$EXEC_PATH" | grep -q "x86_64"
+fi
