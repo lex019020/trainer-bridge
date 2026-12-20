@@ -11,8 +11,14 @@ namespace TrainerBridge.Mac.Ble;
 /// </summary>
 sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
 {
+    static readonly TimeSpan ActivityTimeout = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan SetupTimeout = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(8);
+
     readonly MacBleCentral _ble;
     readonly PeripheralDelegate _delegate;
+    readonly SerialEventDispatcher _events = new();
     readonly SemaphoreSlim _cpLock = new(1, 1);
     readonly SemaphoreSlim _wake = new(0);
 
@@ -21,21 +27,27 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
     CBCharacteristic? _bikeData;
     CBCharacteristic? _status;
 
+    bool _bikeDataSubscribed;
+    bool _cpSubscribed;
+    bool _sharedNoteLogged;
+    int _consecutiveWriteErrors;
+    TimeSpan _setupBackoff = MinBackoff;
+
     TaskCompletionSource<FtmsResult?>? _pending;
     byte _pendingOp;
 
     volatile bool _ready;
+    volatile bool _settingUp;
     volatile bool _hasControl;
     volatile bool _wanted = true;
+    volatile bool _disposed;
     volatile TrainerCommand? _desired;
     TrainerCommand? _applied;
 
+    DateTime _setupStartedUtc = DateTime.UtcNow;
     DateTime _lastActivityUtc = DateTime.UtcNow;
     DateTime _lastPowerLog;
     int _lastLoggedWatts = int.MinValue;
-    bool _disposed;
-
-    static readonly TimeSpan ActivityTimeout = TimeSpan.FromSeconds(10);
 
     public MacTrainerDevice(MacBleCentral ble, string address)
     {
@@ -71,11 +83,23 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                var now = DateTime.UtcNow;
+
+                if (_settingUp && !_ready && now - _setupStartedUtc > SetupTimeout)
+                {
+                    _ble.Dispatch(() =>
+                    {
+                        if (_settingUp && !_ready && !_disposed)
+                            FailSetup($"GATT setup timed out after {SetupTimeout.TotalSeconds:0} s");
+                    });
+                    continue;
+                }
+
                 // The trainer sends Indoor Bike Data ~4 Hz even at 0 rpm; >10 s of silence means a stalled link.
-                if (_ready && DateTime.UtcNow - _lastActivityUtc > ActivityTimeout)
+                if (_ready && now - _lastActivityUtc > ActivityTimeout)
                 {
                     Log.Warn($"trainer: no data for {ActivityTimeout.TotalSeconds:0} s — reconnecting");
-                    _lastActivityUtc = DateTime.UtcNow;
+                    _lastActivityUtc = now;
                     _ble.ForceReconnect(this);
                 }
             }
@@ -92,7 +116,14 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
     {
         if (command == _desired) return;
         _desired = command;
-        _wake.Release();
+        SignalWake();
+    }
+
+    void SignalWake()
+    {
+        if (_disposed) return;
+        try { _wake.Release(); }
+        catch (ObjectDisposedException) { }
     }
 
     public async Task CommandLoopAsync(CancellationToken ct)
@@ -101,6 +132,7 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
         {
             try { await _wake.WaitAsync(TimeSpan.FromSeconds(1), ct); }
             catch (OperationCanceledException) { break; }
+            catch (ObjectDisposedException) { break; }
             while (_wake.CurrentCount > 0) _wake.Wait(0);
             if (!_ready) continue;
             try
@@ -114,13 +146,13 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
                 if (!_hasControl)
                 {
                     _applied = null;
-                    if (!await TakeControlAsync(ct)) { await Task.Delay(2000, ct); _wake.Release(); continue; }
+                    if (!await TakeControlAsync(ct)) { await Task.Delay(2000, ct); SignalWake(); continue; }
                 }
                 if (cmd == _applied) continue;
                 var r = await SendAsync(cmd.Encode(), ct);
                 if (r == FtmsResult.ControlNotPermitted)
                 {
-                    Log.Warn("trainer: control not permitted, requesting again");
+                    Log.Warn("trainer: control not permitted (another app such as MyWhoosh connected directly over Bluetooth?), requesting again");
                     if (await TakeControlAsync(ct)) r = await SendAsync(cmd.Encode(), ct);
                 }
                 LogCommand(cmd, r);
@@ -145,12 +177,13 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
 
     public async Task<FtmsResult?> SendAsync(byte[] command, CancellationToken ct)
     {
+        if (_disposed) return null;
         await _cpLock.WaitAsync(ct);
         try
         {
             var p = _peripheral;
             var cp = _cp;
-            if (p is null || cp is null || !_ready) return null;
+            if (_disposed || p is null || cp is null || !_ready) return null;
 
             var tcs = new TaskCompletionSource<FtmsResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingOp = command[0];
@@ -162,7 +195,7 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
 
             _ble.Dispatch(() =>
             {
-                if (_peripheral == p && _cp == cp && _ready)
+                if (!_disposed && _peripheral == p && _cp == cp && _ready)
                     p.WriteValue(NSData.FromArray(command), cp, writeType);
                 else
                     tcs.TrySetResult(null);
@@ -180,7 +213,7 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
 
     public async Task ReleaseAsync()
     {
-        if (!_ready || !_hasControl) return;
+        if (_disposed || !_ready || !_hasControl) return;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         try
         {
@@ -207,13 +240,19 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
 
     public void OnConnected(CBPeripheral peripheral)
     {
+        if (_disposed) return;
         Log.Info($"trainer: connected ({peripheral.Name ?? PeripheralId.ToString()})");
         _peripheral = peripheral;
         _cp = null;
         _bikeData = null;
         _status = null;
+        _bikeDataSubscribed = false;
+        _cpSubscribed = false;
+        _consecutiveWriteErrors = 0;
         _hasControl = false;
         _applied = null;
+        _setupStartedUtc = DateTime.UtcNow;
+        _settingUp = true;
         SetReady(false);
         peripheral.Delegate = _delegate;
         peripheral.DiscoverServices([BleUuid.ToCbuuid(Uuids.FtmsService)]);
@@ -221,25 +260,41 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
 
     public void OnDisconnected(CBPeripheral peripheral, NSError? error)
     {
+        if (_disposed) return;
         Log.Warn($"trainer: disconnected ({error?.LocalizedDescription ?? "clean"}) — reconnecting");
         ClearLink();
     }
 
     public void OnFailedToConnect(CBPeripheral peripheral, NSError? error)
     {
+        if (_disposed) return;
         Log.Warn($"trainer: failed to connect ({error?.LocalizedDescription ?? "?"}) — retrying");
         ClearLink();
     }
 
     public void OnBluetoothUnavailable() => ClearLink();
 
+    void FailSetup(string reason)
+    {
+        if (_disposed) return;
+        var delay = _setupBackoff;
+        _setupBackoff = TimeSpan.FromSeconds(Math.Min(_setupBackoff.TotalSeconds * 2, MaxBackoff.TotalSeconds));
+        Log.Warn($"trainer: {reason}; reconnecting in {delay.TotalSeconds:0} s");
+        ClearLink();
+        _ble.ForceReconnect(this, delay);
+    }
+
     void ClearLink()
     {
+        _settingUp = false;
         _hasControl = false;
         _applied = null;
         _cp = null;
         _bikeData = null;
         _status = null;
+        _bikeDataSubscribed = false;
+        _cpSubscribed = false;
+        _consecutiveWriteErrors = 0;
         _pending?.TrySetResult(null);
         SetReady(false);
     }
@@ -252,71 +307,134 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
         {
             _applied = null;
             _lastActivityUtc = DateTime.UtcNow;
-            _wake.Release();
+            SignalWake();
         }
-        try { ReadyChanged?.Invoke(value); }
-        catch (Exception ex) { Log.Warn($"trainer: ReadyChanged: {ex.Message}"); }
+        var handler = ReadyChanged;
+        if (handler is not null)
+            _events.Post(() =>
+            {
+                try { handler(value); }
+                catch (Exception ex) { Log.Warn($"trainer: ReadyChanged: {ex.Message}"); }
+            });
     }
 
-    // ------------------------------------------------------------------ CBPeripheralDelegate handlers
+    // ------------------------------------------------------------------ CBPeripheralDelegate handlers (on BLE queue)
 
     void OnDiscoveredService(CBPeripheral peripheral, NSError? error)
     {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
         if (error is not null || peripheral.Services is null)
         {
-            if (error is not null) Log.Warn($"trainer: discover services: {error.LocalizedDescription}");
+            FailSetup($"discover services failed ({error?.LocalizedDescription ?? "no services"})");
             return;
         }
+        CBService? ftms = null;
         foreach (var s in peripheral.Services)
         {
             if (BleUuid.ToGuid(s.UUID) == Uuids.FtmsService)
             {
-                peripheral.DiscoverCharacteristics([
-                    BleUuid.ToCbuuid(Uuids.IndoorBikeData),
-                    BleUuid.ToCbuuid(Uuids.FtmsControlPoint),
-                    BleUuid.ToCbuuid(Uuids.FitnessMachineStatus),
-                ], s);
+                ftms = s;
+                break;
             }
         }
+        if (ftms is null)
+        {
+            FailSetup("FTMS service (0x1826) not found");
+            return;
+        }
+        peripheral.DiscoverCharacteristics([
+            BleUuid.ToCbuuid(Uuids.IndoorBikeData),
+            BleUuid.ToCbuuid(Uuids.FtmsControlPoint),
+            BleUuid.ToCbuuid(Uuids.FitnessMachineStatus),
+        ], ftms);
     }
 
     void OnDiscoveredCharacteristics(CBPeripheral peripheral, CBService service, NSError? error)
     {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
         if (error is not null || service.Characteristics is null)
         {
-            if (error is not null) Log.Warn($"trainer: discover characteristics: {error.LocalizedDescription}");
+            FailSetup($"discover characteristics failed ({error?.LocalizedDescription ?? "none"})");
             return;
         }
         foreach (var c in service.Characteristics)
         {
             var g = BleUuid.ToGuid(c.UUID);
-            if (g == Uuids.IndoorBikeData)
-            {
-                _bikeData = c;
-                peripheral.SetNotifyValue(true, c);
-            }
-            else if (g == Uuids.FtmsControlPoint)
-            {
-                _cp = c;
-                peripheral.SetNotifyValue(true, c);
-            }
-            else if (g == Uuids.FitnessMachineStatus)
-            {
-                _status = c;
-                peripheral.SetNotifyValue(true, c);
-            }
+            if (g == Uuids.IndoorBikeData) _bikeData = c;
+            else if (g == Uuids.FtmsControlPoint) _cp = c;
+            else if (g == Uuids.FitnessMachineStatus) _status = c;
         }
         if (_bikeData is null || _cp is null)
         {
-            Log.Warn("trainer: Indoor Bike Data or Control Point missing");
+            FailSetup("Indoor Bike Data or Control Point missing");
             return;
         }
-        Log.Info("trainer: FTMS ready");
-        SetReady(true);
+
+        // Wait for UpdatedNotificationState to confirm subscriptions before marking ready / writing Control Point.
+        peripheral.SetNotifyValue(true, _bikeData);
+        peripheral.SetNotifyValue(true, _cp);
+        if (_status is not null) peripheral.SetNotifyValue(true, _status);
     }
 
-    void OnUpdatedValue(CBCharacteristic characteristic, NSError? error)
+    void OnUpdatedNotificationState(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
     {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        var g = BleUuid.ToGuid(characteristic.UUID);
+        if (error is not null || !characteristic.IsNotifying)
+        {
+            string why = error?.LocalizedDescription ?? "notifications not active";
+            if (g == Uuids.IndoorBikeData || g == Uuids.FtmsControlPoint)
+                FailSetup($"notify failed on {BleUuid.Short(characteristic.UUID)}: {why}");
+            else
+                Log.Warn($"trainer: optional notify failed on {BleUuid.Short(characteristic.UUID)}: {why}");
+            return;
+        }
+
+        if (g == Uuids.IndoorBikeData) _bikeDataSubscribed = true;
+        else if (g == Uuids.FtmsControlPoint) _cpSubscribed = true;
+
+        if (!_ready && _bikeDataSubscribed && _cpSubscribed)
+        {
+            _settingUp = false;
+            _setupBackoff = MinBackoff;
+            Log.Info("trainer: FTMS ready");
+            if (!_sharedNoteLogged)
+            {
+                _sharedNoteLogged = true;
+                Log.Info("trainer: note — macOS CoreBluetooth cannot lock FTMS exclusively; ensure MyWhoosh is not paired to the trainer directly over Bluetooth");
+            }
+            SetReady(true);
+        }
+    }
+
+    void OnWroteValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+    {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        if (BleUuid.ToGuid(characteristic.UUID) != Uuids.FtmsControlPoint) return;
+
+        if (error is null)
+        {
+            _consecutiveWriteErrors = 0;
+            return;
+        }
+
+        Log.Warn($"trainer: control point write error: {error.LocalizedDescription} ({error.Domain} {error.Code})");
+        _pending?.TrySetResult(null);
+
+        _consecutiveWriteErrors++;
+        bool linkError = error.Domain == "CBErrorDomain" && error.Code is (int)CBError.NotConnected
+            or (int)CBError.ConnectionFailed or (int)CBError.ConnectionTimeout or (int)CBError.PeripheralDisconnected;
+        if (linkError || _consecutiveWriteErrors >= 3)
+        {
+            Log.Warn("trainer: control point write unreachable — reconnecting");
+            ClearLink();
+            _ble.ForceReconnect(this, MinBackoff);
+        }
+    }
+
+    void OnUpdatedValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+    {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
         if (error is not null)
         {
             Log.Warn($"trainer: value error on {BleUuid.Short(characteristic.UUID)}: {error.LocalizedDescription}");
@@ -344,9 +462,10 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
             Log.Info($"trainer: status {Ftms.DescribeStatus(b)}");
             if (b.Length > 0 && b[0] == 0xFF)
             {
+                Log.Warn("trainer: control permission lost (on macOS another app such as MyWhoosh over Bluetooth may have taken FTMS control)");
                 _hasControl = false;
                 _applied = null;
-                _wake.Release();
+                SignalWake();
             }
         }
     }
@@ -356,10 +475,13 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
         if (_disposed) return ValueTask.CompletedTask;
         _disposed = true;
         _wanted = false;
+        _ble.Dispatch(() =>
+        {
+            if (_peripheral is { } p) p.WeakDelegate = null;
+            _peripheral = null;
+        });
         _ble.Unregister(this);
         ClearLink();
-        _cpLock.Dispose();
-        _wake.Dispose();
         return ValueTask.CompletedTask;
     }
 
@@ -377,16 +499,22 @@ sealed class MacTrainerDevice : ITrainerDevice, IMacBleConsumer
             catch (Exception ex) { Log.Warn($"trainer: char callback: {ex.Message}"); }
         }
 
-        public override void UpdatedCharacterteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
-        {
-            try { owner.OnUpdatedValue(characteristic, error); }
-            catch (Exception ex) { Log.Warn($"trainer: value callback: {ex.Message}"); }
-        }
-
         public override void UpdatedNotificationState(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
         {
-            if (error is not null)
-                Log.Warn($"trainer: notify error on {BleUuid.Short(characteristic.UUID)}: {error.LocalizedDescription}");
+            try { owner.OnUpdatedNotificationState(peripheral, characteristic, error); }
+            catch (Exception ex) { Log.Warn($"trainer: notify callback: {ex.Message}"); }
+        }
+
+        public override void WroteCharacteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+        {
+            try { owner.OnWroteValue(peripheral, characteristic, error); }
+            catch (Exception ex) { Log.Warn($"trainer: write callback: {ex.Message}"); }
+        }
+
+        public override void UpdatedCharacterteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+        {
+            try { owner.OnUpdatedValue(peripheral, characteristic, error); }
+            catch (Exception ex) { Log.Warn($"trainer: value callback: {ex.Message}"); }
         }
     }
 }

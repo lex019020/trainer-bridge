@@ -8,12 +8,22 @@ namespace TrainerBridge.Mac.Ble;
 /// <summary>Bike Cycling Power meter (service 0x1818, measurement 0x2A63) over CoreBluetooth.</summary>
 sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
 {
+    static readonly TimeSpan SetupTimeout = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(8);
+
     readonly MacBleCentral _ble;
     readonly PeripheralDelegate _delegate;
+    readonly SerialEventDispatcher _events = new();
     readonly CrankCadence _cadence = new();
     readonly PowerAverage _average = new();
 
+    CBPeripheral? _peripheral;
+    TimeSpan _setupBackoff = MinBackoff;
+    DateTime _setupStartedUtc = DateTime.UtcNow;
+
     volatile bool _ready;
+    volatile bool _settingUp;
     volatile bool _disposed;
 
     public MacPowerMeterDevice(MacBleCentral ble, string address)
@@ -44,14 +54,33 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
             return;
         }
         _ble.Register(this);
-        try { await Task.Delay(Timeout.Infinite, ct); }
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                if (_settingUp && !_ready && DateTime.UtcNow - _setupStartedUtc > SetupTimeout)
+                {
+                    _ble.Dispatch(() =>
+                    {
+                        if (_settingUp && !_ready && !_disposed)
+                            FailSetup($"GATT setup timed out after {SetupTimeout.TotalSeconds:0} s");
+                    });
+                }
+            }
+        }
         catch (OperationCanceledException) { }
         finally { _ble.Unregister(this); }
     }
 
     public void OnConnected(CBPeripheral peripheral)
     {
+        if (_disposed) return;
         Log.Info($"meter: connected ({peripheral.Name ?? PeripheralId.ToString()})");
+        _peripheral = peripheral;
+        _setupStartedUtc = DateTime.UtcNow;
+        _settingUp = true;
+        SetReady(false);
         peripheral.Delegate = _delegate;
         peripheral.DiscoverServices([BleUuid.ToCbuuid(Uuids.CyclingPowerService)]);
     }
@@ -60,8 +89,19 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     public void OnFailedToConnect(CBPeripheral peripheral, NSError? error) => ResetLink();
     public void OnBluetoothUnavailable() => ResetLink();
 
+    void FailSetup(string reason)
+    {
+        if (_disposed) return;
+        var delay = _setupBackoff;
+        _setupBackoff = TimeSpan.FromSeconds(Math.Min(_setupBackoff.TotalSeconds * 2, MaxBackoff.TotalSeconds));
+        Log.Warn($"meter: {reason}; reconnecting in {delay.TotalSeconds:0} s");
+        ResetLink();
+        _ble.ForceReconnect(this, delay);
+    }
+
     void ResetLink()
     {
+        _settingUp = false;
         _cadence.Reset();
         _average.Clear();
         SetReady(false);
@@ -71,32 +111,72 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     {
         if (_ready == value) return;
         _ready = value;
-        try { ReadyChanged?.Invoke(value); } catch { }
+        var handler = ReadyChanged;
+        if (handler is not null)
+            _events.Post(() =>
+            {
+                try { handler(value); }
+                catch (Exception ex) { Log.Warn($"meter: ReadyChanged: {ex.Message}"); }
+            });
     }
 
     void OnDiscoveredService(CBPeripheral peripheral, NSError? error)
     {
-        if (error is not null || peripheral.Services is null) return;
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        if (error is not null || peripheral.Services is null)
+        {
+            FailSetup($"discover services failed ({error?.LocalizedDescription ?? "none"})");
+            return;
+        }
+        CBService? power = null;
         foreach (var s in peripheral.Services)
-            if (BleUuid.ToGuid(s.UUID) == Uuids.CyclingPowerService)
-                peripheral.DiscoverCharacteristics([BleUuid.ToCbuuid(Uuids.CyclingPowerMeasurement)], s);
+        {
+            if (BleUuid.ToGuid(s.UUID) == Uuids.CyclingPowerService) { power = s; break; }
+        }
+        if (power is null)
+        {
+            FailSetup("Cycling Power service (0x1818) not found");
+            return;
+        }
+        peripheral.DiscoverCharacteristics([BleUuid.ToCbuuid(Uuids.CyclingPowerMeasurement)], power);
     }
 
     void OnDiscoveredCharacteristics(CBPeripheral peripheral, CBService service, NSError? error)
     {
-        if (error is not null || service.Characteristics is null) return;
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        if (error is not null || service.Characteristics is null)
+        {
+            FailSetup($"discover characteristics failed ({error?.LocalizedDescription ?? "none"})");
+            return;
+        }
         foreach (var c in service.Characteristics)
         {
             if (BleUuid.ToGuid(c.UUID) == Uuids.CyclingPowerMeasurement)
             {
                 peripheral.SetNotifyValue(true, c);
-                SetReady(true);
+                return;
             }
         }
+        FailSetup("Cycling Power Measurement (0x2A63) missing");
     }
 
-    void OnUpdatedValue(CBCharacteristic characteristic, NSError? error)
+    void OnUpdatedNotificationState(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
     {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        if (BleUuid.ToGuid(characteristic.UUID) != Uuids.CyclingPowerMeasurement) return;
+        if (error is not null || !characteristic.IsNotifying)
+        {
+            FailSetup($"notify failed on {BleUuid.Short(characteristic.UUID)}: {error?.LocalizedDescription ?? "not active"}");
+            return;
+        }
+        _settingUp = false;
+        _setupBackoff = MinBackoff;
+        SetReady(true);
+    }
+
+    void OnUpdatedValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+    {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
         if (error is not null || BleUuid.ToGuid(characteristic.UUID) != Uuids.CyclingPowerMeasurement) return;
         var b = BleUuid.ToBytes(characteristic.Value);
         if (CyclingPowerMeasurement.Parse(b) is not { } m) return;
@@ -111,6 +191,11 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     {
         if (_disposed) return ValueTask.CompletedTask;
         _disposed = true;
+        _ble.Dispatch(() =>
+        {
+            if (_peripheral is { } p) p.WeakDelegate = null;
+            _peripheral = null;
+        });
         _ble.Unregister(this);
         ResetLink();
         return ValueTask.CompletedTask;
@@ -126,9 +211,13 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
         {
             try { owner.OnDiscoveredCharacteristics(peripheral, service, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
         }
+        public override void UpdatedNotificationState(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+        {
+            try { owner.OnUpdatedNotificationState(peripheral, characteristic, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
+        }
         public override void UpdatedCharacterteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
         {
-            try { owner.OnUpdatedValue(characteristic, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
+            try { owner.OnUpdatedValue(peripheral, characteristic, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
         }
     }
 }

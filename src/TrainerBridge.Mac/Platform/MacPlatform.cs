@@ -6,12 +6,13 @@ using TrainerBridge.Mac.Net;
 namespace TrainerBridge.Mac.Platform;
 
 /// <summary>
-/// macOS implementation of <see cref="IPlatform"/>: CoreBluetooth BLE devices, built-in <c>/usr/bin/dns-sd</c> mDNS,
+/// macOS implementation of <see cref="IPlatform"/>: CoreBluetooth BLE devices, in-process <c>DNSServiceRegister</c> mDNS,
 /// and NSWorkspace MyWhoosh detection. Milestone 1 leaves screen capture, pointer, OCR, and Zwift launcher off.
 /// </summary>
 sealed class MacPlatform : IPlatform
 {
     readonly List<MacClickDevice> _clicks = new();
+    MacMdnsAdvertiser? _mdns;
 
     public MacBleCentral Ble { get; }
 
@@ -38,7 +39,13 @@ sealed class MacPlatform : IPlatform
 
     public ICadenceDevice CreateCadenceSensor(string address) => new MacCadenceDevice(Ble, address);
 
-    public IMdnsAdvertiser CreateMdns() => new MacMdnsAdvertiser();
+    public IMdnsAdvertiser CreateMdns() => _mdns = new MacMdnsAdvertiser();
+
+    public void DisposeMdns()
+    {
+        _mdns?.Dispose();
+        _mdns = null;
+    }
 
     public IScreen Screen { get; } = new NullScreen();
     public IPointer Pointer { get; } = new NullPointer();

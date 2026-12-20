@@ -14,8 +14,14 @@ namespace TrainerBridge.Mac.Ble;
 /// </summary>
 sealed class MacClickDevice : IClickDevice, IMacBleConsumer
 {
+    static readonly TimeSpan SetupTimeout = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan DisconnectGrace = TimeSpan.FromHours(24);
+    static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(8);
+
     readonly MacBleCentral _ble;
     readonly PeripheralDelegate _delegate;
+    readonly SerialEventDispatcher _events = new();
     readonly ClickSide _side;
     readonly string _tag;
     readonly ClickKeepAlive _keepAlive;
@@ -29,7 +35,8 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
     CBCharacteristic? _syncRx;
     CBCharacteristic? _batteryChar;
 
-    int _subscribedCount;
+    bool _asyncSubscribed;
+    bool _syncTxSubscribed;
     bool _handshakeSent;
     bool _batteryNotified;
     bool _resting;
@@ -37,12 +44,16 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
     ClickUnlock _unlockLogged;
     uint? _lastMap;
     int _getPage;
+    TimeSpan _setupBackoff = MinBackoff;
 
     volatile bool _ready;
     volatile bool _connected;
+    volatile bool _settingUp;
     volatile bool _disposed;
     bool _lastWanted = true;
 
+    DateTime _setupStartedUtc = DateTime.UtcNow;
+    DateTime _disconnectedAtUtc = DateTime.MinValue;
     DateTime _connectedAt = DateTime.UtcNow;
     DateTime _lastPress = DateTime.MinValue;
     DateTime _lastAnyFrameUtc = DateTime.UtcNow;
@@ -117,6 +128,14 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
                     if (!wanted)
                     {
                         Log.Info($"{_tag}: not needed now, letting it sleep");
+                        _ble.Dispatch(() =>
+                        {
+                            _settingUp = false;
+                            _connected = false;
+                            ClearCharacteristics();
+                            ReleaseHeldButtons();
+                            SetReady(false);
+                        });
                         _ble.Disconnect(this);
                     }
                     else
@@ -127,6 +146,26 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
                 }
                 if (!wanted) continue;
 
+                // Watchdog for connected-but-not-ready GATT setup stalls.
+                if (_settingUp && !_connected && now - _setupStartedUtc > SetupTimeout)
+                {
+                    _ble.Dispatch(() =>
+                    {
+                        if (_settingUp && !_connected && !_disposed)
+                            FailSetup($"GATT setup timed out after {SetupTimeout.TotalSeconds:0} s");
+                    });
+                    continue;
+                }
+
+                // Clear IsReady if the puck stays asleep/disconnected past the 24 h nap grace (matching Windows BleLink).
+                if (_ready && !_connected && !_settingUp && _disconnectedAtUtc != DateTime.MinValue && now - _disconnectedAtUtc > DisconnectGrace)
+                {
+                    _ble.Dispatch(() =>
+                    {
+                        if (_ready && !_connected && !_settingUp) SetReady(false);
+                    });
+                }
+
                 bool left = _side == ClickSide.Left;
 
                 // Silent-link watchdog (left puck sends 0x2A battery voltage every ~5 s; right puck is legitimately silent when idle).
@@ -134,6 +173,15 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
                 {
                     Log.Warn($"{_tag}: silent for >30 s (stalled BLE link) — forcing reconnect");
                     _lastAnyFrameUtc = now;
+                    _ble.Dispatch(() =>
+                    {
+                        if (_disposed) return;
+                        _settingUp = false;
+                        _connected = false;
+                        ClearCharacteristics();
+                        ReleaseHeldButtons();
+                        SetReady(false);
+                    });
                     _ble.ForceReconnect(this);
                     continue;
                 }
@@ -212,16 +260,47 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
     /// <summary>Manual recovery from the menu bar: RESET if connected, otherwise force reconnect.</summary>
     public void ResetOrReconnect()
     {
-        if (PeripheralId is null) return;
-        if (_connected && _syncRx is not null) SendReset("manual reset");
-        else _ble.ForceReconnect(this);
+        if (PeripheralId is null || _disposed) return;
+        _ble.Dispatch(() =>
+        {
+            if (_disposed) return;
+            if (_connected && _peripheral is not null && _syncRx is not null)
+                SendResetOnQueue("manual reset");
+            else
+            {
+                _settingUp = false;
+                _connected = false;
+                ClearCharacteristics();
+                ReleaseHeldButtons();
+                SetReady(false);
+                _ble.ForceReconnect(this);
+            }
+        });
     }
 
     void SendReset(string why)
     {
+        // Advance _connectedAt immediately so the 500 ms loop does not queue duplicate RESETs before the BLE queue runs.
+        _connectedAt = DateTime.UtcNow;
+        _ble.Dispatch(() => SendResetOnQueue(why));
+    }
+
+    void SendResetOnQueue(string why)
+    {
+        if (_disposed) return;
+        var p = _peripheral;
+        var rx = _syncRx;
+        if (!_connected || p is null || rx is null)
+        {
+            Log.Warn($"{_tag}: {why}, RESET skipped (link not ready)");
+            return;
+        }
         _connectedAt = _plannedResetAt = DateTime.UtcNow;
         ResetsSent++;
-        WriteSyncRx([ZwiftClick.OpReset]);
+        var type = rx.Properties.HasFlag(CBCharacteristicProperties.WriteWithoutResponse)
+            ? CBCharacteristicWriteType.WithoutResponse
+            : CBCharacteristicWriteType.WithResponse;
+        p.WriteValue(NSData.FromArray([ZwiftClick.OpReset]), rx, type);
         Log.Info($"{_tag}: {why}, RESET #{ResetsSent} sent");
     }
 
@@ -229,6 +308,7 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
     {
         _ble.Dispatch(() =>
         {
+            if (_disposed) return;
             var p = _peripheral;
             var rx = _syncRx;
             if (p is null || rx is null) return;
@@ -243,7 +323,7 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
     {
         _ble.Dispatch(() =>
         {
-            if (_peripheral is { } p && _batteryChar is { } b) p.ReadValue(b);
+            if (!_disposed && _peripheral is { } p && _batteryChar is { } b) p.ReadValue(b);
         });
     }
 
@@ -285,22 +365,65 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
         BatteryUtc = DateTime.UtcNow;
     }
 
-    // ------------------------------------------------------------------ IMacBleConsumer (on BLE queue)
-
-    public void OnConnected(CBPeripheral peripheral)
+    void ClearCharacteristics()
     {
-        var now = DateTime.UtcNow;
-        _peripheral = peripheral;
         _asyncChar = null;
         _syncTx = null;
         _syncRx = null;
         _batteryChar = null;
-        _subscribedCount = 0;
+        _asyncSubscribed = false;
+        _syncTxSubscribed = false;
         _handshakeSent = false;
+    }
+
+    void ReleaseHeldButtons()
+    {
+        if (_edges.Reset() is var held && held != ClickButtons.None)
+            RaiseReleased(held);
+    }
+
+    void SetReady(bool value)
+    {
+        if (_ready == value) return;
+        _ready = value;
+        var handler = ReadyChanged;
+        if (handler is not null)
+            _events.Post(() =>
+            {
+                try { handler(value); }
+                catch (Exception ex) { Log.Warn($"{_tag}: ReadyChanged: {ex.Message}"); }
+            });
+    }
+
+    void FailSetup(string reason)
+    {
+        if (_disposed) return;
+        var delay = _setupBackoff;
+        _setupBackoff = TimeSpan.FromSeconds(Math.Min(_setupBackoff.TotalSeconds * 2, MaxBackoff.TotalSeconds));
+        Log.Warn($"{_tag}: {reason}; reconnecting in {delay.TotalSeconds:0} s");
+        _settingUp = false;
+        _connected = false;
+        ClearCharacteristics();
+        ReleaseHeldButtons();
+        SetReady(false);
+        _ble.ForceReconnect(this, delay);
+    }
+
+    // ------------------------------------------------------------------ IMacBleConsumer (on BLE queue)
+
+    public void OnConnected(CBPeripheral peripheral)
+    {
+        if (_disposed) return;
+        var now = DateTime.UtcNow;
+        _peripheral = peripheral;
+        ClearCharacteristics();
         _lastMap = null;
         _totalFrames = 0;
         _lastAnyFrameUtc = now;
         _connectedAt = now;
+        _setupStartedUtc = now;
+        _disconnectedAtUtc = DateTime.MinValue;
+        _settingUp = true;
 
         if (now - _plannedResetAt < TimeSpan.FromSeconds(30))
         {
@@ -323,14 +446,18 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
 
     public void OnDisconnected(CBPeripheral peripheral, NSError? error)
     {
+        if (_disposed) return;
+        _settingUp = false;
         _connected = false;
-        _asyncChar = null;
-        _syncTx = null;
-        _syncRx = null;
-        _batteryChar = null;
-        _handshakeSent = false;
-        if (_edges.Reset() is var held && held != ClickButtons.None)
-            RaiseReleased(held);
+        _disconnectedAtUtc = DateTime.UtcNow;
+        ClearCharacteristics();
+        ReleaseHeldButtons();
+
+        if (!Wanted)
+        {
+            SetReady(false);
+            return;
+        }
 
         bool planned = DateTime.UtcNow - _plannedResetAt < TimeSpan.FromSeconds(12);
         if (!planned)
@@ -339,72 +466,123 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
 
     public void OnFailedToConnect(CBPeripheral peripheral, NSError? error)
     {
+        if (_disposed) return;
+        _settingUp = false;
         _connected = false;
         Log.Warn($"{_tag}: failed to connect ({error?.LocalizedDescription ?? "?"}) — retrying");
     }
 
     public void OnBluetoothUnavailable()
     {
+        _settingUp = false;
         _connected = false;
-        if (_edges.Reset() is var held && held != ClickButtons.None)
-            RaiseReleased(held);
-        if (_ready)
-        {
-            _ready = false;
-            try { ReadyChanged?.Invoke(false); } catch { }
-        }
+        ClearCharacteristics();
+        ReleaseHeldButtons();
+        SetReady(false);
     }
 
-    // ------------------------------------------------------------------ CBPeripheralDelegate handlers
+    // ------------------------------------------------------------------ CBPeripheralDelegate handlers (on BLE queue)
 
     void OnDiscoveredService(CBPeripheral peripheral, NSError? error)
     {
-        if (error is not null || peripheral.Services is null) return;
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        if (error is not null || peripheral.Services is null)
+        {
+            FailSetup($"discover services failed ({error?.LocalizedDescription ?? "none"})");
+            return;
+        }
+        CBService? clickSvc = null;
+        CBService? batterySvc = null;
         foreach (var s in peripheral.Services)
         {
             var g = BleUuid.ToGuid(s.UUID);
-            if (g == ZwiftClick.Service || g == ZwiftClick.ServiceAlt)
-            {
-                peripheral.DiscoverCharacteristics([
-                    BleUuid.ToCbuuid(ZwiftClick.Async),
-                    BleUuid.ToCbuuid(ZwiftClick.SyncRx),
-                    BleUuid.ToCbuuid(ZwiftClick.SyncTx),
-                ], s);
-            }
-            else if (g == BleUuid.BatteryService)
-            {
-                peripheral.DiscoverCharacteristics([BleUuid.ToCbuuid(BleUuid.BatteryLevel)], s);
-            }
+            if (g == ZwiftClick.Service || g == ZwiftClick.ServiceAlt) clickSvc ??= s;
+            else if (g == BleUuid.BatteryService) batterySvc = s;
         }
+        if (clickSvc is null)
+        {
+            FailSetup("Zwift Click service not found");
+            return;
+        }
+
+        peripheral.DiscoverCharacteristics([
+            BleUuid.ToCbuuid(ZwiftClick.Async),
+            BleUuid.ToCbuuid(ZwiftClick.SyncRx),
+            BleUuid.ToCbuuid(ZwiftClick.SyncTx),
+        ], clickSvc);
+
+        if (batterySvc is not null)
+            peripheral.DiscoverCharacteristics([BleUuid.ToCbuuid(BleUuid.BatteryLevel)], batterySvc);
     }
 
     void OnDiscoveredCharacteristics(CBPeripheral peripheral, CBService service, NSError? error)
     {
-        if (error is not null || service.Characteristics is null) return;
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        var svcUuid = BleUuid.ToGuid(service.UUID);
+
+        if (svcUuid == BleUuid.BatteryService)
+        {
+            if (error is not null || service.Characteristics is null)
+            {
+                if (error is not null) Log.Warn($"{_tag}: battery service chars: {error.LocalizedDescription}");
+                return;
+            }
+            foreach (var c in service.Characteristics)
+            {
+                if (BleUuid.ToGuid(c.UUID) == BleUuid.BatteryLevel)
+                {
+                    _batteryChar = c;
+                    peripheral.ReadValue(c);
+                }
+            }
+            return;
+        }
+
+        if (error is not null || service.Characteristics is null)
+        {
+            FailSetup($"discover characteristics failed ({error?.LocalizedDescription ?? "none"})");
+            return;
+        }
         foreach (var c in service.Characteristics)
         {
             var g = BleUuid.ToGuid(c.UUID);
-            if (g == ZwiftClick.Async) { _asyncChar = c; peripheral.SetNotifyValue(true, c); }
-            else if (g == ZwiftClick.SyncTx) { _syncTx = c; peripheral.SetNotifyValue(true, c); }
-            else if (g == ZwiftClick.SyncRx) { _syncRx = c; }
-            else if (g == BleUuid.BatteryLevel) { _batteryChar = c; peripheral.ReadValue(c); }
+            if (g == ZwiftClick.Async) _asyncChar = c;
+            else if (g == ZwiftClick.SyncTx) _syncTx = c;
+            else if (g == ZwiftClick.SyncRx) _syncRx = c;
         }
+        if (_asyncChar is null || _syncTx is null || _syncRx is null)
+        {
+            FailSetup("required Click characteristics (Async/SyncTx/SyncRx) missing");
+            return;
+        }
+        peripheral.SetNotifyValue(true, _asyncChar);
+        peripheral.SetNotifyValue(true, _syncTx);
     }
 
     void OnUpdatedNotificationState(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
     {
-        if (error is not null)
-        {
-            Log.Warn($"{_tag}: notify error on {BleUuid.Short(characteristic.UUID)}: {error.LocalizedDescription}");
-            return;
-        }
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
         var g = BleUuid.ToGuid(characteristic.UUID);
         if (g != ZwiftClick.Async && g != ZwiftClick.SyncTx) return;
-        _subscribedCount++;
-        if (_subscribedCount >= 2 && !_handshakeSent && _syncRx is { } rx)
+
+        if (error is not null || !characteristic.IsNotifying)
         {
+            FailSetup($"notify failed on {BleUuid.Short(characteristic.UUID)}: {error?.LocalizedDescription ?? "not active"}");
+            return;
+        }
+
+        if (g == ZwiftClick.Async) _asyncSubscribed = true;
+        else if (g == ZwiftClick.SyncTx) _syncTxSubscribed = true;
+
+        if (_asyncSubscribed && _syncTxSubscribed && !_handshakeSent)
+        {
+            if (_syncRx is not { } rx)
+            {
+                FailSetup("SyncRx missing before handshake");
+                return;
+            }
             _handshakeSent = true;
-            if (_edges.Reset() is var held && held != ClickButtons.None) RaiseReleased(held);
+            ReleaseHeldButtons();
             _lastMap = null;
             var now = DateTime.UtcNow;
             _unlock.Start(now);
@@ -423,19 +601,23 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
                 Log.Info($"{_tag}: init GET sent");
             }
 
+            _settingUp = false;
+            _setupBackoff = MinBackoff;
             _connected = true;
-            bool firstReady = !_ready;
-            _ready = true;
-            if (firstReady)
-            {
-                try { ReadyChanged?.Invoke(true); }
-                catch (Exception ex) { Log.Warn($"{_tag}: ReadyChanged: {ex.Message}"); }
-            }
+            SetReady(true);
         }
     }
 
-    void OnUpdatedValue(CBCharacteristic characteristic, NSError? error)
+    void OnWroteValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
     {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
+        if (error is not null)
+            Log.Warn($"{_tag}: write error on {BleUuid.Short(characteristic.UUID)}: {error.LocalizedDescription}");
+    }
+
+    void OnUpdatedValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+    {
+        if (_disposed || !ReferenceEquals(peripheral, _peripheral)) return;
         if (error is not null)
         {
             Log.Warn($"{_tag}: value error on {BleUuid.Short(characteristic.UUID)}: {error.LocalizedDescription}");
@@ -479,7 +661,7 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
             _unlock.Lock();
             Log.Info($"{_tag}: LOCKED {(now - _connectedAt).TotalSeconds:0.0} s after it connected");
             if (_keepAlive == ClickKeepAlive.Auto && KeepAwakeWhen())
-                SendReset("locked");
+                SendResetOnQueue("locked");
             return;
         }
         if (ZwiftClick.IsChallenge(b))
@@ -504,14 +686,24 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
 
     void RaisePressed(ClickButtons buttons)
     {
-        try { Pressed?.Invoke(buttons); }
-        catch (Exception ex) { Log.Warn($"{_tag}: Pressed handler: {ex.Message}"); }
+        var handler = Pressed;
+        if (handler is null) return;
+        _events.Post(() =>
+        {
+            try { handler(buttons); }
+            catch (Exception ex) { Log.Warn($"{_tag}: Pressed handler: {ex.Message}"); }
+        });
     }
 
     void RaiseReleased(ClickButtons buttons)
     {
-        try { Released?.Invoke(buttons); }
-        catch (Exception ex) { Log.Warn($"{_tag}: Released handler: {ex.Message}"); }
+        var handler = Released;
+        if (handler is null) return;
+        _events.Post(() =>
+        {
+            try { handler(buttons); }
+            catch (Exception ex) { Log.Warn($"{_tag}: Released handler: {ex.Message}"); }
+        });
     }
 
     // ------------------------------------------------------------------ Optional external unlock helper
@@ -571,9 +763,17 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
     {
         if (_disposed) return ValueTask.CompletedTask;
         _disposed = true;
+        _settingUp = false;
         _connected = false;
+        _ble.Dispatch(() =>
+        {
+            if (_peripheral is { } p) p.WeakDelegate = null;
+            _peripheral = null;
+        });
         _ble.Unregister(this);
-        if (_edges.Reset() is var held && held != ClickButtons.None) RaiseReleased(held);
+        ClearCharacteristics();
+        ReleaseHeldButtons();
+        SetReady(false);
         return ValueTask.CompletedTask;
     }
 
@@ -597,9 +797,15 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
             catch (Exception ex) { Log.Warn($"{owner._tag}: notify callback: {ex.Message}"); }
         }
 
+        public override void WroteCharacteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
+        {
+            try { owner.OnWroteValue(peripheral, characteristic, error); }
+            catch (Exception ex) { Log.Warn($"{owner._tag}: write callback: {ex.Message}"); }
+        }
+
         public override void UpdatedCharacterteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
         {
-            try { owner.OnUpdatedValue(characteristic, error); }
+            try { owner.OnUpdatedValue(peripheral, characteristic, error); }
             catch (Exception ex) { Log.Warn($"{owner._tag}: value callback: {ex.Message}"); }
         }
     }

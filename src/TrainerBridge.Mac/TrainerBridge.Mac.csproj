@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
     <ApplicationTitle>Trainer Bridge</ApplicationTitle>
-    <ApplicationId>com.local.trainerbridge.mac</ApplicationId>
+    <ApplicationId>io.github.lex019020.trainerbridge</ApplicationId>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <ApplicationVersion>$(Version)</ApplicationVersion>
     <AssemblyName>TrainerBridge.Mac</AssemblyName>

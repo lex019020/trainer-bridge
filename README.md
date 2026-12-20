@@ -538,8 +538,10 @@ MyWhoosh on the same Windows computer, because the bridge reads its screen and c
 **Does it need the internet or an account?** No. It talks to GitHub only to look for a newer release (`CheckUpdates: false`
 turns that off).
 
-**Is there a version for macOS?** Not yet: what is tied to Windows and what a macOS version needs is in
-[docs/macos.md](docs/macos.md).
+**Is there a version for macOS?** Yes — a macOS menu-bar and HUD app (`src/TrainerBridge.Mac`, built on the same
+`TrainerBridge.Core` engine) supports the trainer, both Zwift Clicks, power meter / cadence sensors, DirCon and
+OpenBikeControl; see [mac/README.md](mac/README.md). Screen-based features (junction clicks, menu control, auto-OBC,
+and cinema mode) are still Windows-only — status and architecture notes are in [docs/macos.md](docs/macos.md).
 
 ## Development
 
@@ -581,9 +583,10 @@ Code layout: `src/TrainerBridge.Core` — everything not tied to the OS, includi
 (`Engine/BridgeEngine.cs`): FTMS, the DirCon server, OpenBikeControl, the Click protocol, gear physics, junctions; it
 needs the operating system only through the interfaces in `Platform/IPlatform.cs`. `src/TrainerBridge` — their
 implementation for Windows (`Platform/WindowsPlatform.cs`: BLE on WinRT, mDNS via Bonjour `dns-sd`, screen capture
-and mouse), the window, the tray and the commands, `tests/TrainerBridge.Tests` — xUnit (MyWhoosh junction screenshots
-in `Data/`). The plan and verified facts about protocols and devices — `PLAN.md`. What is tied to Windows and what a
-macOS version needs — [docs/macos.md](docs/macos.md).
+and mouse), the window, the tray and the commands. `src/TrainerBridge.Mac` — the macOS implementation (`net10.0-macos`:
+CoreBluetooth, native Bonjour `DNSServiceRegister`, menu bar, click-through HUD; see [mac/README.md](mac/README.md)).
+`tests/TrainerBridge.Tests` — xUnit (MyWhoosh junction screenshots in `Data/`). The plan and verified facts about
+protocols and devices — `PLAN.md`. macOS port status and platform notes — [docs/macos.md](docs/macos.md).
 
 The Zwift Click and OpenBikeControl protocols were worked out from the open source code of BikeControl and
 qdomyos-zwift; the code here is original, their files were not copied (BikeControl has a non-commercial license,

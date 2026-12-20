@@ -132,9 +132,20 @@ sealed class AppDelegate : NSApplicationDelegate
     {
         var engine = _engine;
         _engine = null;
-        if (engine is null) return;
-        try { Task.Run(async () => await engine.DisposeAsync()).Wait(TimeSpan.FromSeconds(6)); }
+        var platform = _platform;
+        _platform = null;
+        if (engine is null)
+        {
+            platform?.DisposeMdns();
+            return;
+        }
+        try
+        {
+            // BridgeEngine.DisposeAsync allows up to 4 s for trainer ReleaseAsync + 3 s for task shutdown before mDNS dispose.
+            Task.Run(async () => await engine.DisposeAsync()).Wait(TimeSpan.FromSeconds(9));
+        }
         catch (Exception ex) { Log.Error("shutdown", ex); }
+        finally { platform?.DisposeMdns(); }
     }
 
     void RestartEngineWithReloadedConfig()
