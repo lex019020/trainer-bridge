@@ -3,7 +3,7 @@
 The macOS app lives in `src/TrainerBridge.Mac` (`net10.0-macos`) and runs the same `TrainerBridge.Core` engine as
 Windows through `IPlatform` (see [mac/README.md](../mac/README.md) for build and setup instructions).
 
-**Current status (Milestone 1):** FTMS trainer, right & left Zwift Click v2, Cycling Power meter, CSC cadence sensor,
+**Current status (Milestone 1, released as `mac-v0.1.0`):** FTMS trainer, right & left Zwift Click v2, Cycling Power meter, CSC cadence sensor,
 in-process Bonjour (`DNSServiceRegister`) for DirCon and OpenBikeControl, menu bar icon (`NSStatusItem`), click-through
 HUD (`NSPanel`), and MyWhoosh process detection/launch (`NSWorkspace`) are implemented. Screen-based features
 (`IScreen` / ScreenCaptureKit, `IPointer` / CGEvent, `ITextReader` / Vision, `IZwiftApp`, cinema mode, and cross-platform

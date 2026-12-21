@@ -88,7 +88,7 @@
         { "@type": "Question", "name": "Does Trainer Bridge need the internet or an account?",
           "acceptedAnswer": { "@type": "Answer", "text": "The bridge itself needs neither: it talks to GitHub only to look for a newer release, and that can be turned off. The Zwift Click is another matter: for both Clicks to work stably, without restarts, the left one has to be enabled about once a day through Zwift's servers, by the Zwift app (a free Zwift account) or an unlock helper. Without that everything works, and the bridge restarts the Clicks about once a minute." } },
         { "@type": "Question", "name": "Is there a version for macOS?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not yet. Trainer Bridge runs on Windows 10 and 11." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes, an early one for macOS 13 or later, Apple Silicon or Intel: the trainer, both Zwift Clicks, a power meter or cadence sensor and MyWhoosh over Direct Connect work as on Windows. Menus from the Click, turns at junctions, reading your weight, cinema mode, the setup wizard and enabling the left Click are Windows-only so far." } }
       ]
     }
   ]
@@ -373,7 +373,7 @@
         <a class="btn primary" href="https://github.com/lex019020/trainer-bridge/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download for Windows</a>
         <a class="btn" href="https://github.com/lex019020/trainer-bridge"><svg class="i"><use href="#i-code"/></svg>Source on GitHub</a>
       </div>
-      <p class="small anim" style="--d:3">Version VERSION · one self-contained .exe, no .NET needed · GPL-3.0</p>
+      <p class="small anim" style="--d:3">Version VERSION · one self-contained .exe, no .NET needed · GPL-3.0 · on a Mac: an <a href="https://github.com/lex019020/trainer-bridge/releases?q=mac-v&amp;expanded=true">early macOS version</a></p>
       <ul class="stats anim" style="--d:4">
         <li><b>24–30</b><span>virtual gears, as in Zwift or your own</span></li>
         <li><b>3</b><span>ride modes from the Click: SIM, FLAT, ERG</span></li>
@@ -682,8 +682,11 @@
     </details>
     <details>
       <summary>Is there a version for macOS?</summary>
-      <p>Not yet. What is tied to Windows and what a macOS version needs is written down in
-        <a href="https://github.com/lex019020/trainer-bridge/blob/main/docs/macos.md">docs/macos.md</a>.</p>
+      <p>Yes, an <a href="https://github.com/lex019020/trainer-bridge/releases?q=mac-v&amp;expanded=true">early one</a> for macOS 13 or later, Apple Silicon or Intel: the
+        trainer, both Clicks, a power meter or cadence sensor and MyWhoosh over Direct Connect work as on Windows, from
+        the menu bar. What reads MyWhoosh's screen (menus from the Click, turns at junctions, reading your weight, cinema
+        mode), the setup wizard and enabling the left Click are Windows-only so far. The app is not notarized, so macOS
+        asks once before it opens it: the release's notes say how.</p>
     </details>
   </section>
 
@@ -692,6 +695,7 @@
     <p>Free and open source. One .exe for Windows 10 and 11 and Apple Bonjour beside it: the wizard on the first start checks for it.</p>
     <div class="buttons">
       <a class="btn primary" href="https://github.com/lex019020/trainer-bridge/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download for Windows</a>
+      <a class="btn" href="https://github.com/lex019020/trainer-bridge/releases?q=mac-v&amp;expanded=true"><svg class="i"><use href="#i-down"/></svg>Early version for macOS</a>
       <a class="btn" href="https://github.com/lex019020/trainer-bridge"><svg class="i"><use href="#i-code"/></svg>Source on GitHub</a>
     </div>
   </div>
