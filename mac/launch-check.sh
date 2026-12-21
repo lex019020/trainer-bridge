@@ -34,7 +34,7 @@ if [ -n "$ENTITLEMENTS" ]; then
     /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$WORK/check.entitlements"
     codesign --force --options runtime --timestamp=none --entitlements "$WORK/check.entitlements" --sign - "$COPY"
     echo "launch check: hardened runtime, entitlements:"
-    codesign -d --entitlements - "$COPY" 2>/dev/null | grep -o "com\.apple\.security\.[a-z.-]*" | sed 's/^/  /'
+    codesign -d --entitlements - "$COPY" 2>/dev/null | grep -o "com\.apple\.security\.[a-z.-]*" | sed 's/^/  /' || true
 else
     echo "launch check: as built"
 fi
@@ -42,8 +42,11 @@ codesign -d -v "$COPY" 2>&1 | grep -E "flags=|Runtime Version" | sed 's/^/  /' |
 
 # The app logs "TrainerBridge Mac starting" to TrainerBridge/logs/bridge-<day>.log once .NET runs its start.
 count_starts() {
-    find "$HOME/Library/Application Support/TrainerBridge/logs" "$HOME/.config/TrainerBridge/logs" -name "bridge-*.log" \
-        -exec grep -h "TrainerBridge Mac starting" {} + 2>/dev/null | wc -l | tr -d ' '
+    local n=0 f
+    for f in "$HOME/Library/Application Support/TrainerBridge/logs"/bridge-*.log "$HOME/.config/TrainerBridge/logs"/bridge-*.log; do
+        if [ -f "$f" ]; then n=$((n + $(grep -c "TrainerBridge Mac starting" "$f" || true))); fi
+    done
+    echo "$n"
 }
 STARTS_BEFORE="$(count_starts)"
 
@@ -81,11 +84,11 @@ find "$HOME/.config" "$HOME/Library/Application Support" -path "*TrainerBridge*"
     while IFS= read -r -d '' log; do
         echo "--- $log" >&2
         tail -n 20 "$log" >&2
-    done
+    done || true
 find "$HOME/Library/Logs/DiagnosticReports" -name "TrainerBridge*" -newer "$MARK" -print0 2>/dev/null |
     while IFS= read -r -d '' report; do
         echo "--- $report" >&2
         head -c 3000 "$report" >&2
         echo >&2
-    done
+    done || true
 exit 1
