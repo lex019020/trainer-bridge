@@ -7,6 +7,7 @@ set -euo pipefail
 #   ./mac/build.sh --universal    # universal app bundle (osx-arm64 + osx-x64)
 # Optional env vars:
 #   CODESIGN_IDENTITY="-"         # ad-hoc (default) or Developer ID / local cert name
+#   HARDENED_RUNTIME=auto         # 1 / 0; auto = on for "Developer ID Application: ..." identities only
 #   VERSION="0.1.0"               # overrides mac/VERSION
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -75,19 +76,44 @@ ditto --norsrc "$BUILT" "$OUT"
 xattr -cr "$OUT"
 
 SIGN_ID="${CODESIGN_IDENTITY:--}"
+ENTITLEMENTS="$ROOT/TrainerBridge.entitlements"
+
+# The hardened runtime is what notarization needs, so it comes with a Developer ID certificate; under it the .NET JIT
+# needs com.apple.security.cs.allow-jit (TrainerBridge.entitlements; Apple's and Microsoft's advice). Ad-hoc and
+# self-signed identities have no Team ID: under the hardened runtime library validation would refuse the app's own
+# dylibs, so they are signed without it. HARDENED_RUNTIME=1 or 0 overrides the guess (an identity given as a SHA-1).
+case "${HARDENED_RUNTIME:-auto}" in
+    1|true) HARDENED=true ;;
+    0|false) HARDENED=false ;;
+    auto)
+        case "$SIGN_ID" in
+            "Developer ID Application"*) HARDENED=true ;;
+            *) HARDENED=false ;;
+        esac ;;
+    *) echo "HARDENED_RUNTIME must be 1, 0 or auto" >&2; exit 2 ;;
+esac
+
+if [ "$HARDENED" = true ]; then
+    LIB_OPTS=(--options runtime --timestamp)
+    APP_OPTS=(--options runtime --timestamp --entitlements "$ENTITLEMENTS")
+else
+    LIB_OPTS=(--timestamp=none)
+    APP_OPTS=(--timestamp=none)
+fi
+
 # Apple's `codesign --deep` does not recurse into Contents/MonoBundle/*.dylib, and lipo invalidates
 # original arm64 dylib signatures on Apple Silicon (causing immediate SIGKILL on launch).
 # Sign every native library inside Contents/ explicitly before signing the outer .app bundle.
-if [ "$SIGN_ID" = "-" ]; then
-    find "$OUT/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force --timestamp=none --sign - {} \;
-    codesign --force --timestamp=none --sign - "$OUT"
-else
-    find "$OUT/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force --options runtime --timestamp --sign "$SIGN_ID" {} \;
-    codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$OUT"
-fi
+echo "Signing with \"$SIGN_ID\" (hardened runtime: $HARDENED)"
+find "$OUT/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force "${LIB_OPTS[@]}" --sign "$SIGN_ID" {} \;
+codesign --force "${APP_OPTS[@]}" --sign "$SIGN_ID" "$OUT"
 
 codesign -v --strict "$OUT"
 find "$OUT/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign -v {} \;
+if [ "$HARDENED" = true ] && ! codesign -d --entitlements - "$OUT" 2>/dev/null | grep -q "com.apple.security.cs.allow-jit"; then
+    echo "The hardened-runtime signature lacks com.apple.security.cs.allow-jit, which the .NET JIT needs" >&2
+    exit 1
+fi
 
 EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$OUT/Contents/Info.plist")"
 EXEC_PATH="$OUT/Contents/MacOS/$EXEC_NAME"

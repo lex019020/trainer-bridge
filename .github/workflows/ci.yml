@@ -69,6 +69,11 @@ jobs:
           ./mac/build.sh --universal
           ditto -c -k --sequesterRsrc --keepParent mac/build/TrainerBridge.app mac/build/TrainerBridge-macos-universal.zip
 
+      # The universal app as built must start .NET and keep running on this arm64 runner. The runners have SIP off and
+      # do not enforce the hardened runtime, so `launch-check.sh --hardened` is for a real Mac (mac/README.md).
+      - name: Launch check
+        run: ./mac/launch-check.sh mac/build/TrainerBridge.app
+
       - name: Upload macOS app bundle
         uses: actions/upload-artifact@v7
         with:
