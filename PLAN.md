@@ -314,11 +314,13 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
    (RESET only before it falls asleep, with no presses) or a different keep-alive.
 7. Small things: the app icon (done, 0.4.0); do not show the gear window in MyWhoosh's menu while nobody is pedaling (currently it covers the Free Ride tile);
    Click/trainer status in the tray icon tooltip.
-8. **macOS** — in progress (PR #36, Konstantin): `src/TrainerBridge.Mac` implements `IPlatform` with CoreBluetooth,
-   in-process Bonjour (`DNSServiceRegister`), a menu-bar icon and a click-through gear window. A 31-minute ride on the
-   D500 with both Clicks and MyWhoosh went without errors (2026-12-21, macOS 26.1, Apple Silicon). No release yet
-   (`release-mac.yml` is manual, tags `mac-v*`). Not done: the screen (ScreenCaptureKit), the pointer (CGEvent), OCR
-   (Vision), the Zwift app, cinema mode, so junctions and menus are off on the Mac; see `docs/macos.md`.
+8. **macOS** — first release `mac-v0.1.0` (2026-12-21, PR #36, Konstantin): `src/TrainerBridge.Mac` implements
+   `IPlatform` with CoreBluetooth, in-process Bonjour (`DNSServiceRegister`), a menu-bar icon and a click-through gear
+   window. A 31-minute ride on the D500 with both Clicks and MyWhoosh went without errors (2026-12-21, macOS 26.1,
+   Apple Silicon). Releases are manual (`release-mac.yml`, tags `mac-v*`, never "latest"), signed ad hoc, not
+   notarized. Not done: the screen (ScreenCaptureKit), the pointer (CGEvent), OCR (Vision), the Zwift app and the
+   unlock helper, cinema mode, the setup wizard and settings window, so junctions and menus are off on the Mac;
+   Developer ID signing and notarization; Intel Macs untested; see `docs/macos.md`.
 9. Optional: the trainer's native virtual gears through its Zwift service (`00000001-19ca-…`, like Zwift Cog) —
    if the feel through FTMS grade stops being good enough. The protocol is scouted (RideOn, bikeSim with the gear
    ratio, envSim with the grade), not implemented.

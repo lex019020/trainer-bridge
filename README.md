@@ -9,8 +9,9 @@ shifts 24–30 virtual gears, switches between ERG, SIM and flat riding, moves t
 Tested on a Van Rysel D500 V2 with a Zwift Cog and a right Zwift Click v2; any trainer with FTMS should work.
 
 **[Download the latest release](https://github.com/lex019020/trainer-bridge/releases/latest)** (one
-`TrainerBridge.exe` for Windows 10/11, no .NET needed) · [Website](https://lex019020.github.io/trainer-bridge/) ·
-[Questions and ideas](https://github.com/lex019020/trainer-bridge/issues)
+`TrainerBridge.exe` for Windows 10/11, no .NET needed) ·
+[An early macOS version](https://github.com/lex019020/trainer-bridge/releases?q=mac-v&expanded=true) ·
+[Website](https://lex019020.github.io/trainer-bridge/) · [Questions and ideas](https://github.com/lex019020/trainer-bridge/issues)
 
 <p>
   <img src="docs/screenshots/ride.webp" alt="MyWhoosh in a workout just before a junction, with the gear window at the bottom left (100 % in ERG, target 124 W, both Clicks) and the same window enlarged beside it">
@@ -538,11 +539,13 @@ MyWhoosh on the same Windows computer, because the bridge reads its screen and c
 **Does it need the internet or an account?** No. It talks to GitHub only to look for a newer release (`CheckUpdates: false`
 turns that off).
 
-**Is there a version for macOS?** It is on its way, with no release yet: a menu-bar app on the same
-`TrainerBridge.Core` engine (`src/TrainerBridge.Mac`) already rides with the trainer, both Zwift Clicks, a power meter
-or cadence sensor, DirCon and OpenBikeControl, and for now is built from source ([mac/README.md](mac/README.md)).
-Screen-based features (junction clicks, menu control, auto-OBC, cinema mode) are Windows-only so far; status and
-architecture notes are in [docs/macos.md](docs/macos.md).
+**Is there a version for macOS?** Yes, an early one ([`mac-v…` releases](https://github.com/lex019020/trainer-bridge/releases?q=mac-v&expanded=true), macOS 13 or later,
+Apple Silicon or Intel), a menu-bar app on the same `TrainerBridge.Core` engine (`src/TrainerBridge.Mac`). It rides with the
+trainer, both Zwift Clicks, a power meter or cadence sensor, DirCon and OpenBikeControl. What reads MyWhoosh's screen
+(menus from the Click, turns at junctions, OpenBikeControl → Yes, reading your weight, cinema mode), the setup wizard
+and enabling the left Click are Windows-only so far. Installing is in the release's notes (the app is not notarized,
+so macOS asks once before it opens it); building from source is in [mac/README.md](mac/README.md), status and
+architecture notes in [docs/macos.md](docs/macos.md).
 
 ## Development
 
@@ -561,7 +564,9 @@ Releases are made by GitHub too (`.github/workflows/release.yml`): a pull reques
 `Directory.Build.props` publishes, once merged, the release `v<version>` with the self-contained zip
 (`scripts/release.ps1`), after the tests pass. Its text is `docs/releases/v<version>.md` (installing and what's new,
 for people), followed by GitHub's list of the merged pull requests. A version that already has its tag publishes
-nothing.
+nothing. macOS releases are separate and started by hand (`.github/workflows/release-mac.yml`): the tag
+`mac-v<version>` from `mac/VERSION`, the text `docs/releases/mac-v<version>.md`, and never marked as the latest
+release, so `/releases/latest` and the Windows updates stay on Windows.
 
 If the bridge runs on another computer (by the TV), `scripts\laptop.ps1` builds here and works with it over SSH
 (the host name from `~/.ssh/config`: the `-HostAlias` parameter, the `TRAINER_BRIDGE_HOST` variable or the

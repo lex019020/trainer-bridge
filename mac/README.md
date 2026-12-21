@@ -2,6 +2,15 @@
 
 macOS menu-bar and HUD application (`src/TrainerBridge.Mac`, `net10.0-macos`) built on the shared `TrainerBridge.Core` engine via `IPlatform` (see [`docs/macos.md`](../docs/macos.md)).
 
+## Install a Release
+
+Download `TrainerBridge-<version>-macos-universal.dmg` from the latest
+[`mac-v…` release](https://github.com/lex019020/trainer-bridge/releases?q=mac-v&expanded=true) (macOS 13+, Apple
+Silicon or Intel) and drag `TrainerBridge.app` into Applications. The app is signed ad hoc, not with a Developer ID,
+and is not notarized, so macOS refuses to open it the first time: try to open it once, then System Settings → Privacy
+& Security → **Open Anyway**, or run `xattr -cr /Applications/TrainerBridge.app`. Allow Bluetooth and Local Network
+when asked. The release notes list what works on the Mac so far.
+
 ## What Is Included (Milestone 1)
 
 - Shared `TrainerBridge.Core` engine: virtual FTMS trainer over Direct Connect, OpenBikeControl, virtual gears (`TrainerSim` / `FLAT` / `ERG` / `SPRINT`), power smoothing, cadence selection, config validation, and state persistence.
@@ -49,7 +58,7 @@ that part on a Mac with SIP on: with `--hardened mac/TrainerBridge.entitlements`
 
 ## Releases
 
-macOS releases use the separate `mac-v<version>` tag prefix with `--latest=false` (triggered manually via the `release (macOS)` workflow) so GitHub's `/releases/latest` stays on Windows releases for the Windows auto-updater.
+macOS releases use the separate `mac-v<version>` tag prefix with `--latest=false` (triggered manually via the `release (macOS)` workflow) so GitHub's `/releases/latest` stays on Windows releases for the Windows auto-updater. The version comes from [`mac/VERSION`](VERSION) (or the workflow's input), and the release text from `docs/releases/mac-v<version>.md` when that file exists, followed by GitHub's list of merged pull requests. Raise `mac/VERSION` and add that file in a pull request, merge it, then run the workflow on `main`.
 
 ## MyWhoosh Setup
 

@@ -66,6 +66,10 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           v="$VERSION"
+          # The text for people (installing, what works) is docs/releases/mac-v<version>.md, as for Windows releases;
+          # GitHub's list of the merged pull requests follows it.
+          notes=()
+          if [ -f "docs/releases/$TAG.md" ]; then notes=(--notes-file "docs/releases/$TAG.md"); fi
           gh release create "$TAG" \
             "artifacts/TrainerBridge-$v-macos-universal.dmg" \
             "artifacts/TrainerBridge-$v-macos-universal.zip" \
@@ -73,4 +77,5 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Trainer Bridge macOS $v" \
             --latest=false \
-            --generate-notes
+            --generate-notes \
+            ${notes[@]+"${notes[@]}"}
