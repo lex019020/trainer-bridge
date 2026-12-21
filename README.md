@@ -539,7 +539,7 @@ MyWhoosh on the same Windows computer, because the bridge reads its screen and c
 **Does it need the internet or an account?** No. It talks to GitHub only to look for a newer release (`CheckUpdates: false`
 turns that off).
 
-**Is there a version for macOS?** Yes, an early one ([`mac-v…` releases](https://github.com/lex019020/trainer-bridge/releases?q=mac-v&expanded=true), macOS 13 or later,
+**Is there a version for macOS?** Yes, an early one by [Konstantin Ždanović](https://github.com/zdanovic) ([`mac-v…` releases](https://github.com/lex019020/trainer-bridge/releases?q=mac-v&expanded=true), macOS 13 or later,
 Apple Silicon or Intel), a menu-bar app on the same `TrainerBridge.Core` engine (`src/TrainerBridge.Mac`). It rides with the
 trainer, both Zwift Clicks, a power meter or cadence sensor, DirCon and OpenBikeControl. What reads MyWhoosh's screen
 (menus from the Click, turns at junctions, OpenBikeControl → Yes, reading your weight, cinema mode), the setup wizard
@@ -598,9 +598,16 @@ The Zwift Click and OpenBikeControl protocols were worked out from the open sour
 qdomyos-zwift; the code here is original, their files were not copied (BikeControl has a non-commercial license,
 qdomyos-zwift is GPL-3.0).
 
+## Contributors
+
+- [lex019020](https://github.com/lex019020): the bridge.
+- [Konstantin Ždanović](https://github.com/zdanovic): the macOS version (`src/TrainerBridge.Mac`, `mac/`), pull request #36.
+
+Ideas, bug reports and pull requests are welcome: see [Development](#development).
+
 ## License
 
-Trainer Bridge — copyright (C) 2026 lex019020. This program is free software: you can redistribute it and/or modify
+Trainer Bridge — copyright (C) 2026 lex019020 and the contributors above. This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3
 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but
 WITHOUT ANY WARRANTY; see [LICENSE](LICENSE) for the full text.

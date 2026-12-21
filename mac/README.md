@@ -1,6 +1,6 @@
 # Trainer Bridge for macOS
 
-macOS menu-bar and HUD application (`src/TrainerBridge.Mac`, `net10.0-macos`) built on the shared `TrainerBridge.Core` engine via `IPlatform` (see [`docs/macos.md`](../docs/macos.md)).
+macOS menu-bar and HUD application (`src/TrainerBridge.Mac`, `net10.0-macos`) built on the shared `TrainerBridge.Core` engine via `IPlatform` (see [`docs/macos.md`](../docs/macos.md)). Ported by [Konstantin Ždanović](https://github.com/zdanovic) (#36).
 
 ## Install a Release
 
