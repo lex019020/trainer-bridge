@@ -1,5 +1,4 @@
-# Builds the solution and runs the unit tests for every pull request and every change of main.
-# Windows only: the app is WinForms + WinRT, and the tests draw on System.Drawing.
+# Builds the Windows solution + unit tests and the macOS app for every pull request and every change of main.
 name: build and test
 
 on:
@@ -43,3 +42,41 @@ jobs:
           name: test-results
           path: TestResults
           if-no-files-found: ignore
+
+  build-mac:
+    name: build (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install macOS workload
+        run: |
+          dotnet workload install macos --skip-manifest-update
+          sdk_ver=$(ls -d "$DOTNET_ROOT"/packs/Microsoft.macOS.Sdk.net10.0_* | sed 's/.*_//' | sort -V | tail -n 1)
+          if [ -d "/Applications/Xcode_${sdk_ver}.app" ]; then
+            xcode_real=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "/Applications/Xcode_${sdk_ver}.app")
+            sudo xcode-select -s "$xcode_real"
+          fi
+          xcodebuild -version
+
+      - name: Build TrainerBridge.Mac (Universal)
+        run: |
+          ./mac/build.sh --universal
+          ditto -c -k --sequesterRsrc --keepParent mac/build/TrainerBridge.app mac/build/TrainerBridge-macos-universal.zip
+
+      # The universal app as built must start .NET and keep running on this arm64 runner. The runners have SIP off and
+      # do not enforce the hardened runtime, so `launch-check.sh --hardened` is for a real Mac (mac/README.md).
+      - name: Launch check
+        run: ./mac/launch-check.sh mac/build/TrainerBridge.app
+
+      - name: Upload macOS app bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-app-universal
+          path: mac/build/TrainerBridge-macos-universal.zip
+          retention-days: 7

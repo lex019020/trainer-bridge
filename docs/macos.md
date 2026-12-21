@@ -1,7 +1,13 @@
-# macOS support: what is tied to Windows
+# macOS support: architecture and port status
 
-Right now the bridge runs only on Windows. A note for whoever makes the Mac version: what is already portable,
-what will have to be written anew, and which pitfalls have already been hit on Windows.
+The macOS app lives in `src/TrainerBridge.Mac` (`net10.0-macos`) and runs the same `TrainerBridge.Core` engine as
+Windows through `IPlatform` (see [mac/README.md](../mac/README.md) for build and setup instructions).
+
+**Current status (Milestone 1):** FTMS trainer, right & left Zwift Click v2, Cycling Power meter, CSC cadence sensor,
+in-process Bonjour (`DNSServiceRegister`) for DirCon and OpenBikeControl, menu bar icon (`NSStatusItem`), click-through
+HUD (`NSPanel`), and MyWhoosh process detection/launch (`NSWorkspace`) are implemented. Screen-based features
+(`IScreen` / ScreenCaptureKit, `IPointer` / CGEvent, `ITextReader` / Vision, `IZwiftApp`, cinema mode, and cross-platform
+unit tests) remain for Milestone 2.
 
 ## How it works now
 
@@ -41,19 +47,19 @@ how to substitute the platform.
 though they live in the app. The data folder is `Environment.SpecialFolder.ApplicationData` + `TrainerBridge`; on macOS this is
 most likely `~/.config/TrainerBridge/` (check on the Mac; for a Mac app `~/Library/Application Support` is more fitting).
 
-## What a Mac version needs
+## Platform mapping (Windows vs. macOS)
 
-A separate app (for example, `src/TrainerBridge.Mac`, `net10.0-macos` or Avalonia) with its own `IPlatform`:
+`src/TrainerBridge.Mac` (`net10.0-macos`) implements `IPlatform` (`Platform/MacPlatform.cs`):
 
-| What | Windows now | On the Mac |
+| What | Windows (`src/TrainerBridge`) | macOS (`src/TrainerBridge.Mac`) |
 |---|---|---|
-| Bluetooth LE | `Ble/*` (WinRT), the `scan`/`*-test` commands in `Tests.cs` | CoreBluetooth (.NET bindings for macOS or a cross-platform BLE library); the protocol from `ZwiftClick.cs`/`Ftms.cs`, the behavior as in `ClickClient`/`TrainerClient` |
-| mDNS | `Net/MdnsAdvertiser.cs`: a child `dns-sd.exe`, the process is tied to a job object | `dns-sd` is built into macOS (`/usr/bin/dns-sd`, the same `-P` and `-R`); instead of a job object, kill the child process on exit. Or `NSNetService` / `DNSServiceRegister` |
-| Tray icon, gear window | `TrayContext` in `BridgeApp.cs`, `Ui/OverlayForm.cs` | a menu bar icon (`NSStatusItem`) and a borderless always-on-top window that does not take focus and lets clicks through |
-| Badges above the tiles, menu hints | `Ui/ScreenHints.cs`, `Ui/FrameForm.cs` | the same kind of always-on-top window; the logic is `engine.Junctions.Find()` and the menu navigator every ~300 ms |
-| Cinema mode | `Platform/FullScreenApp.cs` (the front window fills its screen), `Ui/CinemaBadge.cs`, `Platform/AppSound.cs` (MyWhoosh's sessions in the volume mixer, Core Audio) | the front app and its window's frame (`NSWorkspace`, `CGWindowListCopyWindowInfo`); the badge is a window like the gear window; macOS has no volume mixer, so muting one app needs a Core Audio process tap (macOS 14.2+) or stays off (`CinemaMute`) |
-| Screen capture, click | `WinScreen`, `WinPointer` | ScreenCaptureKit (or `CGWindowListCreateImage`), `CGEventPost` |
-| Keyboard | `WinKeyboard` (SendInput) | can be a stub: MyWhoosh on Windows does not see programmatic key presses anyway |
+| Bluetooth LE | `Ble/*` (WinRT), the `scan`/`*-test` commands in `Tests.cs` | **Done (M1):** `Ble/*` on CoreBluetooth (`MacBleCentral`, `MacTrainerDevice`, `MacClickDevice`, `MacPowerMeterDevice`, `MacCadenceDevice`) |
+| mDNS | `Net/MdnsAdvertiser.cs`: a child `dns-sd.exe`, the process is tied to a job object | **Done (M1):** `Net/MacMdnsAdvertiser.cs` using in-process `DNSServiceRegister` / `DNSServiceRegisterRecord` (auto-unregistered on exit/crash) |
+| Tray icon, gear window | `TrayContext` in `BridgeApp.cs`, `Ui/OverlayForm.cs` | **Done (M1):** `Ui/AppDelegate.cs` (`NSStatusItem`) + `Ui/OverlayPanel.cs` / `OverlayView.cs` (borderless non-activating click-through `NSPanel`) |
+| Badges above the tiles, menu hints | `Ui/ScreenHints.cs`, `Ui/FrameForm.cs` | **Planned (M2):** always-on-top windows driven by `engine.Junctions.Find()` and `MenuNavigator` |
+| Cinema mode | `Platform/FullScreenApp.cs` (the front window fills its screen), `Ui/CinemaBadge.cs`, `Platform/AppSound.cs` (Core Audio) | **Planned (M2):** front app/window frame (`NSWorkspace`, `CGWindowListCopyWindowInfo`); Core Audio process tap (macOS 14.2+) or `CinemaMute` off |
+| Screen capture, click | `WinScreen`, `WinPointer` | **Planned (M2):** ScreenCaptureKit + `CGEventPost` (currently `NullScreen` / `NullPointer` / `NullForegroundApp` stubs) |
+| Keyboard | `WinKeyboard` (SendInput) | **Stub (`NullKeyboard`):** MyWhoosh does not see programmatic key presses anyway |
 | Console for a WinExe, install over SSH | `Program.cs` (`AttachConsole`), `scripts/laptop.ps1` | not needed |
 
 ## Pitfalls that matter on the Mac too

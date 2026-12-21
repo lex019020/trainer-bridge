@@ -106,7 +106,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
         if (string.IsNullOrWhiteSpace(cfg.CadenceAddress)) _cadenceDevice = _meter;
-        else if (_meter is not null && DeviceScan.Parse(cfg.CadenceAddress) is { } c && c == DeviceScan.Parse(cfg.PowerMeterAddress))
+        else if (_meter is not null && DeviceScan.SameAddress(cfg.CadenceAddress, cfg.PowerMeterAddress))
             _cadenceDevice = _meter;   // one connection to the meter for both
         else (_cadenceDevice, _cadenceOwn) = (platform.CreateCadenceSensor(cfg.CadenceAddress), true);
         _mdns = platform.CreateMdns();

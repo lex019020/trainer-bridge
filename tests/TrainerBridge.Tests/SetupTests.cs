@@ -115,4 +115,13 @@ public class SetupTests
     [InlineData("hello", null)]
     [InlineData("", null)]
     public void Addresses(string text, ulong? expected) => Assert.Equal(expected, DeviceScan.Parse(text));
+
+    [Fact]
+    public void SameAddressMatchesMacAndCoreBluetoothUuids()
+    {
+        Assert.True(DeviceScan.SameAddress("F8:E4:E9:01:02:03", "f8-e4-e9-01-02-03"));
+        Assert.True(DeviceScan.SameAddress("12345678-90AB-CDEF-1234-567890ABCDEF", "12345678-90ab-cdef-1234-567890abcdef"));
+        Assert.False(DeviceScan.SameAddress("12345678-90AB-CDEF-1234-567890ABCDEF", "00000000-0000-0000-0000-000000000001"));
+        Assert.False(DeviceScan.SameAddress("", ""));
+    }
 }
