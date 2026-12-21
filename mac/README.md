@@ -37,6 +37,16 @@ To sign with a local certificate or Apple Developer ID (avoids repeated Bluetoot
 CODESIGN_IDENTITY="Your Certificate Name" ./mac/build.sh
 ```
 
+A `Developer ID Application: …` identity is signed with the hardened runtime (needed for notarization) and
+[`mac/TrainerBridge.entitlements`](TrainerBridge.entitlements): `com.apple.security.cs.allow-jit`, which the .NET JIT
+needs under the hardened runtime. Other identities are signed without the hardened runtime: only Developer ID is notarized,
+and ad-hoc or self-signed signatures have no Team ID, so library validation would refuse the app's own dylibs.
+`HARDENED_RUNTIME=1` or `0` overrides this, for example for an identity given as a SHA-1 hash.
+`./mac/launch-check.sh mac/build/TrainerBridge.app` starts a built app for 15 s and fails if it dies or never logs its
+start; CI runs it on every build. GitHub's macOS runners have SIP off and do not enforce the hardened runtime, so check
+that part on a Mac with SIP on: with `--hardened mac/TrainerBridge.entitlements` the app should keep running, and with
+`--hardened` and an empty entitlements file (no `allow-jit`) it is expected to die.
+
 ## Releases
 
 macOS releases use the separate `mac-v<version>` tag prefix with `--latest=false` (triggered manually via the `release (macOS)` workflow) so GitHub's `/releases/latest` stays on Windows releases for the Windows auto-updater.

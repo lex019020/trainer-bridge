@@ -538,10 +538,11 @@ MyWhoosh on the same Windows computer, because the bridge reads its screen and c
 **Does it need the internet or an account?** No. It talks to GitHub only to look for a newer release (`CheckUpdates: false`
 turns that off).
 
-**Is there a version for macOS?** Yes — a macOS menu-bar and HUD app (`src/TrainerBridge.Mac`, built on the same
-`TrainerBridge.Core` engine) supports the trainer, both Zwift Clicks, power meter / cadence sensors, DirCon and
-OpenBikeControl; see [mac/README.md](mac/README.md). Screen-based features (junction clicks, menu control, auto-OBC,
-and cinema mode) are still Windows-only — status and architecture notes are in [docs/macos.md](docs/macos.md).
+**Is there a version for macOS?** It is on its way, with no release yet: a menu-bar app on the same
+`TrainerBridge.Core` engine (`src/TrainerBridge.Mac`) already rides with the trainer, both Zwift Clicks, a power meter
+or cadence sensor, DirCon and OpenBikeControl, and for now is built from source ([mac/README.md](mac/README.md)).
+Screen-based features (junction clicks, menu control, auto-OBC, cinema mode) are Windows-only so far; status and
+architecture notes are in [docs/macos.md](docs/macos.md).
 
 ## Development
 
