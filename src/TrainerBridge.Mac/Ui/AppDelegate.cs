@@ -239,12 +239,6 @@ sealed class AppDelegate : NSApplicationDelegate
                 Log.Warn($"mac: save discovered {key}: {ex.Message}");
             }
         });
-
-        _ = Task.Delay(duration + TimeSpan.FromSeconds(1)).ContinueWith(_ => BeginInvokeOnMainThread(() =>
-        {
-            _scanItem.Title = "Scan for Devices…";
-            _scanItem.Enabled = true;
-        }));
     }
 
     // ------------------------------------------------------------------ Menu bar UI
@@ -380,6 +374,10 @@ sealed class AppDelegate : NSApplicationDelegate
             ? $"{DotIcon(ldot)} Left Click: {DotText(ldot, false)}"
             : "⚪ Left Click: not paired";
         _appItem.Title = $"{DotIcon(st.App)} MyWhoosh: {(st.App == LinkDot.On ? "connected" : engine.StartError ?? "waiting")}";
+
+        bool scanning = _ble?.IsDiscoveryScanning ?? false;
+        _scanItem.Title = scanning ? "Scanning for Devices…" : "Scan for Devices…";
+        _scanItem.Enabled = !scanning;
     }
 
     void UpdateOverlayVisibility(bool forceCheckProcess)

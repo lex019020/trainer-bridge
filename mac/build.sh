@@ -75,11 +75,19 @@ ditto --norsrc "$BUILT" "$OUT"
 xattr -cr "$OUT"
 
 SIGN_ID="${CODESIGN_IDENTITY:--}"
+# Apple's `codesign --deep` does not recurse into Contents/MonoBundle/*.dylib, and lipo invalidates
+# original arm64 dylib signatures on Apple Silicon (causing immediate SIGKILL on launch).
+# Sign every native library inside Contents/ explicitly before signing the outer .app bundle.
 if [ "$SIGN_ID" = "-" ]; then
-    codesign --force --deep --sign - "$OUT"
+    find "$OUT/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force --timestamp=none --sign - {} \;
+    codesign --force --timestamp=none --sign - "$OUT"
 else
-    codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$OUT"
+    find "$OUT/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force --options runtime --timestamp --sign "$SIGN_ID" {} \;
+    codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$OUT"
 fi
+
+codesign -v --strict "$OUT"
+find "$OUT/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign -v {} \;
 
 EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$OUT/Contents/Info.plist")"
 EXEC_PATH="$OUT/Contents/MacOS/$EXEC_NAME"

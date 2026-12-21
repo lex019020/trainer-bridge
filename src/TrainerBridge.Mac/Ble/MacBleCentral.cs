@@ -51,12 +51,14 @@ sealed class MacBleCentral : IDisposable
     readonly HashSet<Guid> _missingLogged = new(); // accessed on _queue
 
     Action<DiscoveredMacDevice>? _discoveryCallback;
+    (TimeSpan Duration, Action<DiscoveredMacDevice>? Callback)? _pendingDiscovery;
     CancellationTokenSource? _discoveryStopCts;
     CancellationTokenSource? _findPhaseCts;
     bool _discoveryActive;
     bool _findScanActive;
     bool _centralScanning;
     bool _isScanning;
+    bool _isDiscoveryScanning;
     int _disposed;
     int _queueThreadId;
 
@@ -68,6 +70,7 @@ sealed class MacBleCentral : IDisposable
 
     public CBManagerState State => _central.State;
     public bool IsScanning { get { lock (_gate) return _isScanning; } }
+    public bool IsDiscoveryScanning { get { lock (_gate) return _isDiscoveryScanning; } }
 
     public void Dispatch(Action action)
     {
@@ -183,11 +186,25 @@ sealed class MacBleCentral : IDisposable
     /// </summary>
     public void StartDiscoveryScan(TimeSpan duration, Action<DiscoveredMacDevice>? onFound = null) => Dispatch(() =>
     {
+        if (_central.State is CBManagerState.Unknown or CBManagerState.Resetting)
+        {
+            Log.Info($"ble: Bluetooth state is {_central.State}; deferring discovery scan until PoweredOn");
+            _pendingDiscovery = (duration, onFound);
+            lock (_gate) _isDiscoveryScanning = true;
+            return;
+        }
         if (_central.State != CBManagerState.PoweredOn)
         {
             Log.Warn($"ble: cannot scan while Bluetooth state is {_central.State}");
+            lock (_gate) _isDiscoveryScanning = false;
             return;
         }
+        StartDiscoveryScanOnQueue(duration, onFound);
+    });
+
+    void StartDiscoveryScanOnQueue(TimeSpan duration, Action<DiscoveredMacDevice>? onFound)
+    {
+        _pendingDiscovery = null;
         _discoveryStopCts?.Cancel();
         _discoveryStopCts?.Dispose();
         var cts = _discoveryStopCts = new CancellationTokenSource();
@@ -196,6 +213,7 @@ sealed class MacBleCentral : IDisposable
         {
             _scanResults.Clear();
             _discoveryCallback = onFound;
+            _isDiscoveryScanning = true;
         }
         _discoveryActive = true;
 
@@ -212,7 +230,7 @@ sealed class MacBleCentral : IDisposable
         {
             if (!t.IsCanceled) Dispatch(() => StopDiscoveryScanOnQueue("timeout"));
         }, TaskScheduler.Default);
-    });
+    }
 
     public void StopDiscoveryScan(string reason = "stopped") => Dispatch(() => StopDiscoveryScanOnQueue(reason));
 
@@ -223,12 +241,17 @@ sealed class MacBleCentral : IDisposable
 
     void StopDiscoveryScanOnQueue(string reason)
     {
+        _pendingDiscovery = null;
         _discoveryStopCts?.Cancel();
         _discoveryStopCts?.Dispose();
         _discoveryStopCts = null;
         bool wasActive = _discoveryActive;
         _discoveryActive = false;
-        lock (_gate) _discoveryCallback = null;
+        lock (_gate)
+        {
+            _discoveryCallback = null;
+            _isDiscoveryScanning = false;
+        }
         if (wasActive)
             Log.Info($"ble: discovery scan stopped ({reason})");
         UpdateScanningStateOnQueue($"discovery {reason}");
@@ -422,10 +445,13 @@ sealed class MacBleCentral : IDisposable
             foreach (var c in list)
                 if (c.Wanted) AttachAndConnect(c);
             UpdateFindLoopOnQueue();
+            if (_pendingDiscovery is { } pending)
+                StartDiscoveryScanOnQueue(pending.Duration, pending.Callback);
         }
         else
         {
-            StopDiscoveryScanOnQueue($"bluetooth {st}");
+            if (st is not (CBManagerState.Unknown or CBManagerState.Resetting))
+                StopDiscoveryScanOnQueue($"bluetooth {st}");
             StopFindLoopOnQueue($"bluetooth {st}");
             foreach (var cts in _reconnectTimers.Values) { cts.Cancel(); cts.Dispose(); }
             _reconnectTimers.Clear();
@@ -558,12 +584,14 @@ sealed class MacBleCentral : IDisposable
         _findPhaseCts = null;
         foreach (var cts in _reconnectTimers.Values) { cts.Cancel(); cts.Dispose(); }
         _reconnectTimers.Clear();
+        _pendingDiscovery = null;
         _discoveryActive = false;
         _findScanActive = false;
         _centralScanning = false;
         lock (_gate)
         {
             _isScanning = false;
+            _isDiscoveryScanning = false;
             _discoveryCallback = null;
         }
         try
