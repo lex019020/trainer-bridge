@@ -715,9 +715,26 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
         var now = DateTime.UtcNow;
         if (now - _helperLookedUtc < TimeSpan.FromSeconds(10)) return _resolvedHelper = null;
         _helperLookedUtc = now;
-        var found = UnlockHelperFile.Find(UnlockHelper, AppContext.BaseDirectory);
-        if (found is not null) Log.Info($"{_tag}: unlock helper {Path.GetFileName(found)}");
+        var found = UnlockHelperFile.Find(UnlockHelper, HelperSearchFolders());
+        if (found is not null) Log.Info($"{_tag}: unlock helper {found}");
         return _resolvedHelper = found;
+    }
+
+    static string[] HelperSearchFolders()
+    {
+        var folders = new List<string>(3) { BridgeConfig.DataDirectory };
+        try
+        {
+            var bundlePath = NSBundle.MainBundle.BundlePath;
+            if (!string.IsNullOrWhiteSpace(bundlePath) && bundlePath.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+            {
+                var parent = Path.GetDirectoryName(bundlePath.TrimEnd('/'));
+                if (!string.IsNullOrWhiteSpace(parent)) folders.Add(parent);
+            }
+        }
+        catch { }
+        folders.Add(AppContext.BaseDirectory);
+        return [.. folders];
     }
 
     void TryHelperUnlock(string helper, byte[] challengeFrame)
@@ -738,25 +755,52 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
         });
     }
 
-    static async Task<byte[]?> RunHelperAsync(string helper, string challengeHex)
+    async Task<byte[]?> RunHelperAsync(string helper, string challengeHex)
     {
-        var psi = new ProcessStartInfo(helper)
+        var psi = new ProcessStartInfo
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             WorkingDirectory = Path.GetDirectoryName(helper) ?? ".",
         };
+        if (helper.EndsWith(".sh", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.FileName = "/bin/sh";
+            psi.ArgumentList.Add(helper);
+        }
+        else
+        {
+            psi.FileName = helper;
+        }
         psi.ArgumentList.Add("sign");
         psi.ArgumentList.Add(challengeHex);
         using var p = Process.Start(psi);
         if (p is null) return null;
-        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stdoutTask = p.StandardOutput.ReadToEndAsync();
+        var stderrTask = p.StandardError.ReadToEndAsync();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try { await p.WaitForExitAsync(cts.Token); }
-        catch (OperationCanceledException) { try { p.Kill(true); } catch { } return null; }
-        if (p.ExitCode != 0) return null;
-        try { return Convert.FromHexString((await stdout).Trim()); } catch { return null; }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(true); } catch { }
+            Log.Warn($"{_tag}: unlock helper timed out after 10 s");
+            return null;
+        }
+        string stdout = (await stdoutTask).Trim();
+        string stderr = (await stderrTask).Trim();
+        if (p.ExitCode != 0)
+        {
+            string err = string.IsNullOrEmpty(stderr) ? "" : $": {stderr.Split('\n')[0].Trim()}";
+            Log.Warn($"{_tag}: unlock helper exited with {p.ExitCode}{err}");
+            return null;
+        }
+        try { return Convert.FromHexString(stdout); }
+        catch
+        {
+            Log.Warn($"{_tag}: unlock helper output is not hex");
+            return null;
+        }
     }
 
     public ValueTask DisposeAsync()

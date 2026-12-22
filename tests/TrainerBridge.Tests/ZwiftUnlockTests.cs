@@ -384,4 +384,53 @@ public class ZwiftUnlockTests
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
+
+    [Fact]
+    public void Unlock_helper_file_unix_and_multi_folder_search()
+    {
+        string primary = Path.Combine(Path.GetTempPath(), "tb-helper-u1-" + Guid.NewGuid().ToString("N"));
+        string fallback = Path.Combine(Path.GetTempPath(), "tb-helper-u2-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(primary);
+        Directory.CreateDirectory(fallback);
+        try
+        {
+            var exec = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string Touch(string dir, string name, int minutesAgo, bool executable = false)
+            {
+                string f = Path.Combine(dir, name);
+                File.WriteAllText(f, "");
+                File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-minutesAgo));
+                if (executable) exec.Add(f);
+                return f;
+            }
+            bool IsExec(FileInfo f) => exec.Contains(f.FullName);
+
+            Touch(fallback, "click-unlock-helper.txt", 0, executable: true);
+            Touch(fallback, "click-unlock-helper.exe", 0, executable: true);
+            Touch(fallback, "click-unlock-helper-not-exec", 0, executable: false);
+            Assert.Null(UnlockHelperFile.FindCore("", windows: false, IsExec, primary, fallback));
+
+            var script = Touch(fallback, "click-unlock-helper.sh", 0);
+            Assert.Equal(script, UnlockHelperFile.FindCore("", windows: false, IsExec, primary, fallback));
+
+            var versioned = Touch(fallback, "click-unlock-helper-osx-arm64-0.4.8", 5, executable: true);
+            Assert.Equal(versioned, UnlockHelperFile.FindCore("", windows: false, IsExec, primary, fallback));
+
+            var exact = Touch(fallback, "click-unlock-helper", 10, executable: true);
+            Assert.Equal(exact, UnlockHelperFile.FindCore("", windows: false, IsExec, primary, fallback));
+
+            // Earlier folder (e.g. data/config folder) wins over fallback folder (e.g. .app parent / BaseDirectory)
+            var inPrimary = Touch(primary, "click-unlock-helper", 20, executable: true);
+            Assert.Equal(inPrimary, UnlockHelperFile.FindCore("", windows: false, IsExec, primary, fallback));
+
+            // Explicit configured path still wins over everything
+            var configured = Touch(fallback, "custom-helper", 30, executable: true);
+            Assert.Equal(configured, UnlockHelperFile.FindCore(configured, windows: false, IsExec, primary, fallback));
+        }
+        finally
+        {
+            Directory.Delete(primary, recursive: true);
+            Directory.Delete(fallback, recursive: true);
+        }
+    }
 }

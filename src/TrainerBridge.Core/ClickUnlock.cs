@@ -155,31 +155,70 @@ public static class ClickUnlockChoice
 }
 
 /// <summary>
-/// Where the unlock helper (<see cref="ClickUnlockMethod.Helper"/>) is: dropping it next to TrainerBridge.exe is enough.
+/// Where the unlock helper (<see cref="ClickUnlockMethod.Helper"/>) is: on Windows dropping <c>click-unlock-helper*.exe</c>
+/// next to TrainerBridge.exe is enough; on macOS/Unix dropping an executable <c>click-unlock-helper*</c> (or <c>.sh</c>)
+/// in the data/config folder or next to the app is enough.
 /// The bridge runs it as <c>&lt;helper&gt; sign &lt;challenge hex&gt;</c> in the helper's own folder.
 /// </summary>
 public static class UnlockHelperFile
 {
-    /// <summary>What it is called: click-unlock-helper.exe, or with more after the name (click-unlock-helper-2.exe, a
-    /// browser's "click-unlock-helper (1).exe").</summary>
+    /// <summary>What it is called: <c>click-unlock-helper</c> (on Windows <c>.exe</c>/<c>.cmd</c>/<c>.bat</c>; on macOS/Unix
+    /// an executable binary or <c>.sh</c>), or with more after the name (e.g. <c>click-unlock-helper-osx-arm64</c>,
+    /// a browser's <c>click-unlock-helper (1).exe</c>).</summary>
     public const string Name = "click-unlock-helper";
-    static readonly string[] Kinds = [".exe", ".cmd", ".bat"];
+    static readonly string[] WindowsKinds = [".exe", ".cmd", ".bat"];
+    static readonly HashSet<string> NonExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".txt", ".md", ".json", ".zip", ".dmg", ".tar", ".gz", ".7z", ".log", ".sha256", ".plist",
+        ".exe", ".cmd", ".bat", ".dll", ".dylib", ".pdb",
+    };
 
     /// <summary>
-    /// The configured path if that file exists, else the click-unlock-helper*.exe (or .cmd, .bat; the newest of several)
-    /// in <paramref name="folder"/> (the bridge's), or null. Only that name counts: the bridge runs no other program it finds.
+    /// The configured path if that file exists, else the matching <c>click-unlock-helper*</c> in the first folder of
+    /// <paramref name="folders"/> that contains one, or null. Only that name counts: the bridge runs no other program it finds.
     /// </summary>
-    public static string? Find(string? configured, string folder)
+    public static string? Find(string? configured, params string[] folders) =>
+        FindCore(configured, OperatingSystem.IsWindows(), isExecutable: null, folders);
+
+    internal static string? FindCore(string? configured, bool windows, Func<FileInfo, bool>? isExecutable, params string[] folders)
     {
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
+        foreach (var folder in folders)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) continue;
+            try
+            {
+                var found = new DirectoryInfo(folder).EnumerateFiles(Name + "*")
+                    .Select(f => (File: f, Kind: Rank(f, windows, isExecutable)))
+                    .Where(x => x.Kind >= 0)
+                    .OrderBy(x => x.Kind).ThenByDescending(x => x.File.LastWriteTimeUtc)
+                    .Select(x => x.File.FullName).FirstOrDefault();
+                if (found is not null) return found;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+
+    static int Rank(FileInfo f, bool windows, Func<FileInfo, bool>? isExecutable)
+    {
+        string ext = f.Extension.ToLowerInvariant();
+        if (windows) return Array.IndexOf(WindowsKinds, ext);
+        if (ext == ".sh") return 2;
+        if (NonExecutableExtensions.Contains(ext)) return -1;
+        bool exec = isExecutable is not null ? isExecutable(f) : IsUnixExecutable(f);
+        if (!exec) return -1;
+        return string.Equals(f.Name, Name, StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+    }
+
+    static bool IsUnixExecutable(FileInfo f)
+    {
+        if (OperatingSystem.IsWindows()) return false;
         try
         {
-            return new DirectoryInfo(folder).EnumerateFiles(Name + "*")
-                .Select(f => (File: f, Kind: Array.IndexOf(Kinds, f.Extension.ToLowerInvariant())))
-                .Where(x => x.Kind >= 0)
-                .OrderBy(x => x.Kind).ThenByDescending(x => x.File.LastWriteTimeUtc)
-                .Select(x => x.File.FullName).FirstOrDefault();
+            var mode = File.GetUnixFileMode(f.FullName);
+            return (mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        catch { return false; }
     }
 }

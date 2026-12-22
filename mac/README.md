@@ -72,3 +72,7 @@ On the MyWhoosh Device Connection screen:
 - Click the **OpenBikeControl** icon → **Yes**.
 
 On first launch without a configured `TrainerAddress`, Trainer Bridge automatically runs a 20-second Bluetooth scan and saves discovered CoreBluetooth UUIDs into `config.json` (accessible via **Open Config Folder** in the menu bar). You can re-run discovery anytime via **Scan for Devices…**.
+
+## Left Click Unlock Helper
+
+With `ClickUnlockBy: Helper` (the default), place your executable `click-unlock-helper` (after `chmod +x` and clearing quarantine with `xattr -d com.apple.quarantine`) in Trainer Bridge's config folder (**Open Config Folder**, `~/Library/Application Support/TrainerBridge/`) — recommended because it survives app updates without modifying the signed `.app` bundle — or next to `TrainerBridge.app`. You can also set an explicit path via `ClickUnlockHelper` in `config.json`.
