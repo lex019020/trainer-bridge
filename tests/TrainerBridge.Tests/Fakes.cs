@@ -104,7 +104,6 @@ sealed class FakePointer(Action<(int X, int Y)>? onClick = null) : IPointer
     public void Drag(int x1, int y1, int x2, int y2, int ms = 300) { lock (Other) Other.Add($"drag {x1},{y1} {x2},{y2}"); }
 }
 
-/// <summary>The window in front (MyWhoosh unless told otherwise).</summary>
 /// <summary>The same picture on a bigger screen (nearest pixel).</summary>
 sealed class BiggerScreen(FakeScreen small, int w, int h) : IScreen
 {
@@ -123,6 +122,7 @@ sealed class BiggerScreen(FakeScreen small, int w, int h) : IScreen
     public string SaveJpeg(string dir, string tag) => "";
 }
 
+/// <summary>The window in front (MyWhoosh unless told otherwise).</summary>
 sealed class FakeForeground(string name = "MyWhoosh") : IForegroundApp
 {
     public string ProcessName { get; set; } = name;
