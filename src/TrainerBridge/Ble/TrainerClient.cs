@@ -39,7 +39,7 @@ sealed class TrainerClient : BleLink, ITrainerDevice
 
     protected override async Task<bool> SetupAsync(BluetoothLEDevice dev, CancellationToken ct)
     {
-        _svc = await BleUtil.GetServiceAsync(dev, Uuids.FtmsService, ct);
+        _svc = await BleUtil.GetServiceAsync(dev, Uuids.FtmsService, ct, link: Link);
         if (_svc is null) return false;
         var open = await _svc.OpenAsync(GattSharingMode.Exclusive).AsTask(ct);
         if (open is not (GattOpenStatus.Success or GattOpenStatus.AlreadyOpened))

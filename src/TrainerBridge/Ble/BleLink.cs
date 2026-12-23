@@ -21,14 +21,15 @@ abstract class BleLink : IAsyncDisposable
     int _ready;
     int _generation;
     bool _droppedWhileReady;
-    /// <summary>The disconnect grace running now: every change of the connection ends it, so it fires only after a drop that lasted.</summary>
-    CancellationTokenSource? _grace;
+    /// <summary>When a drop makes the link lost, and what to ask again after one.</summary>
+    protected readonly LinkWatch Link;
 
     protected BleLink(string label, string address, bool waitForAdvertisement)
     {
         Label = label;
         _address = BleUtil.ParseAddress(address);
         _waitForAdvertisement = waitForAdvertisement;
+        Link = new LinkWatch(DisconnectGrace, () => SignalLost($"disconnected for {DisconnectGrace.TotalSeconds:0} s"));
     }
 
     public bool IsReady => Volatile.Read(ref _ready) == 1;
@@ -86,6 +87,9 @@ abstract class BleLink : IAsyncDisposable
         finally { _setupLock.Release(); }
         _droppedWhileReady = false;
         Volatile.Write(ref _ready, 1);
+        bool connected = _dev.ConnectionStatus == BluetoothConnectionStatus.Connected;
+        if (!connected) _droppedWhileReady = true;              // it dropped as the set-up ended: subscribe again when it is back
+        Link.SetReady(true, connected);
         ReadyChanged?.Invoke(true);
         await OnReadyAsync(ct);
         return true;
@@ -96,11 +100,7 @@ abstract class BleLink : IAsyncDisposable
         var status = sender.ConnectionStatus;
         Log.Info($"{Label}: connection {status}");
         int gen = Volatile.Read(ref _generation);
-        // Before, each drop started a timer of its own that looked only at the state when it fired: a drop, a reconnect
-        // and a drop 7 s later rebuilt the link after 1 s, and a Click (24 h of grace) piled up a timer per nap
-        // (review 2026-12-04).
-        var grace = status == BluetoothConnectionStatus.Connected ? null : new CancellationTokenSource();
-        if (Interlocked.Exchange(ref _grace, grace) is { } before) { before.Cancel(); before.Dispose(); }
+        Link.Changed(status == BluetoothConnectionStatus.Connected);
         if (status == BluetoothConnectionStatus.Connected)
         {
             // Windows restored the link by itself, but an unbonded device forgets its subscriptions: set up again.
@@ -108,12 +108,6 @@ abstract class BleLink : IAsyncDisposable
             return;
         }
         if (IsReady) _droppedWhileReady = true;
-        _ = Task.Delay(DisconnectGrace, grace!.Token).ContinueWith(t =>
-        {
-            if (t.IsCanceled) return;
-            if (gen == Volatile.Read(ref _generation) && _dev?.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
-                SignalLost($"disconnected for {DisconnectGrace.TotalSeconds:0} s");
-        }, TaskScheduler.Default);
     }
 
     async Task ResetupAsync(BluetoothLEDevice dev, int gen)
@@ -208,6 +202,7 @@ abstract class BleLink : IAsyncDisposable
     async Task DropAsync(bool final)
     {
         Interlocked.Increment(ref _generation);
+        Link.SetReady(false, connected: false);
         if (Interlocked.Exchange(ref _ready, 0) == 1) ReadyChanged?.Invoke(false);
         await _setupLock.WaitAsync();
         try { await TeardownAsync(final); } catch (Exception ex) { Log.Warn($"{Label}: teardown: {ex.Message}"); }

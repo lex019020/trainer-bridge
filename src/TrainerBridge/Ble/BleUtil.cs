@@ -14,8 +14,11 @@ static class BleUtil
 
     public static byte[] ToArray(this IBuffer buffer) => WindowsRuntimeBufferExtensions.ToArray(buffer);
 
-    /// <summary>Gets one service, trying the cache first (fast) and then the device (slow, needs a connection).</summary>
-    public static async Task<GattDeviceService?> GetServiceAsync(BluetoothLEDevice dev, Guid uuid, CancellationToken ct, int rounds = 3)
+    /// <summary>
+    /// Gets one service, trying the cache first (fast) and then the device (slow, needs a connection). With the link, the
+    /// question is asked again on a new link when the old one drops under it.
+    /// </summary>
+    public static async Task<GattDeviceService?> GetServiceAsync(BluetoothLEDevice dev, Guid uuid, CancellationToken ct, int rounds = 3, LinkWatch? link = null)
     {
         // The device may drop the link right after connecting and come back a moment later: a few rounds.
         for (int round = 0; round < rounds; round++)
@@ -23,7 +26,9 @@ static class BleUtil
             foreach (var mode in new[] { BluetoothCacheMode.Cached, BluetoothCacheMode.Uncached })
             {
                 ct.ThrowIfCancellationRequested();
-                var r = await dev.GetGattServicesForUuidAsync(uuid, mode).AsTask(ct);
+                Task<GattDeviceServicesResult> Ask(CancellationToken c) => dev.GetGattServicesForUuidAsync(uuid, mode).AsTask(c);
+                var r = link is null ? await Ask(ct)
+                    : await link.AskAsync(Ask, ct, () => Log.Info($"{dev.Name}: service {Short(uuid)} ({mode}): the link dropped and is back, asking again"));
                 if (r.Status == GattCommunicationStatus.Success && r.Services.Count > 0) return r.Services[0];
                 Log.Info($"{dev.Name}: service {Short(uuid)} ({mode}): {r.Status}, {r.Services?.Count ?? 0} found");
                 if (r.Status == GattCommunicationStatus.Success && mode == BluetoothCacheMode.Uncached) return null; // really absent
