@@ -12,12 +12,15 @@ namespace TrainerBridge.Core.Menus;
 /// the power meter) are skipped: the list is closed and the setup goes on. When it is done on the start screen and the
 /// trainer is connected, it presses Ride. OpenBikeControl alone is turned on by itself on every visit of the device screen
 /// (<paramref name="obcAutomatic"/>, no request needed): steering, the world and route lists and the menus depend on it.
+/// So are the <paramref name="bridgeTiles"/> (cadence, controls) paired with the bridge once MyWhoosh is connected to it:
+/// MyWhoosh finds its power source again by itself, but not these.
 /// When MyWhoosh shows no power source while it has long been connected to the bridge, it forgot the bridge but kept the
 /// connection, and lists the bridge again only once that is closed (<paramref name="dropBridge"/>).
 /// </summary>
 public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func<bool> obcConnected, IReadOnlyCollection<string> tiles,
     TimeSpan? settle = null, bool automatic = true, Func<DateTime>? bridgeChanged = null, Func<bool>? bridgeInUse = null,
-    TimeSpan? bridgeTileWait = null, bool obcAutomatic = true, Func<int>? dropBridge = null, MenuClock? clock = null)
+    TimeSpan? bridgeTileWait = null, bool obcAutomatic = true, Func<int>? dropBridge = null, MenuClock? clock = null,
+    IReadOnlyCollection<string>? bridgeTiles = null)
 {
     readonly MenuClock _clock = clock ?? MenuClock.System;
     DateTime Now => _clock.UtcNow;
@@ -27,9 +30,10 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     // request ends; a new session within NewSessionQuiet of the last action does not try everything again
     static readonly TimeSpan OffDevicesFor = TimeSpan.FromSeconds(20), NewSessionQuiet = TimeSpan.FromSeconds(60);
     // a blue tile is tapped only if still blue StillBlue later; the list of found devices is looked at every ListPoll
-    // and taken ListSettle after its first device showed; the OpenBikeControl question is waited for QuestionWait
+    // and taken ListSettle after its first device showed (LanSettle for the bridge alone: the network's devices show at
+    // once); the OpenBikeControl question is waited for QuestionWait
     static readonly TimeSpan StillBlue = TimeSpan.FromMilliseconds(1500), ListPoll = TimeSpan.FromMilliseconds(700),
-        ListSettle = TimeSpan.FromSeconds(3), QuestionWait = TimeSpan.FromSeconds(4), QuestionPoll = TimeSpan.FromMilliseconds(400);
+        ListSettle = TimeSpan.FromSeconds(3), LanSettle = TimeSpan.FromSeconds(1), QuestionWait = TimeSpan.FromSeconds(4), QuestionPoll = TimeSpan.FromMilliseconds(400);
     // a connection at least this old while the screen shows no power source: MyWhoosh forgot the bridge (a newer one may
     // still be on its way to the green tile)
     static readonly TimeSpan ForgottenAfter = TimeSpan.FromSeconds(20), NoSourceFor = TimeSpan.FromSeconds(1.5);
@@ -37,6 +41,11 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     // OpenBikeControl by itself: a moment after the device screen opened, once per visit
     static readonly TimeSpan ObcDelay = TimeSpan.FromSeconds(2);
     bool _obcAutoTried;
+    // the bridge's tiles by themselves: BridgeTileDelay after MyWhoosh connected to the bridge (paired by hand 1.6 s after
+    // it, they stayed), the next one AfterBridgeTile later (by hand 2.5 s: MyWhoosh keeps its connection, nothing reconnects)
+    static readonly TimeSpan BridgeTileDelay = TimeSpan.FromSeconds(3), AfterBridgeTile = TimeSpan.FromSeconds(3);
+    readonly HashSet<string> _bridgeTilesDone = new(StringComparer.OrdinalIgnoreCase);
+    volatile bool _newSession;   // told by the bridge's connection; the loop clears the set
     readonly TimeSpan _bridgeTileWait = bridgeTileWait ?? TimeSpan.FromSeconds(30);
     bool _bridgeWaitLogged;
     readonly TimeSpan _settle = settle ?? TimeSpan.FromSeconds(15);
@@ -67,6 +76,8 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
 
     /// <summary>Tiles whose device is the bridge itself (on the network): only a "LAN" device is paired there.</summary>
     static readonly HashSet<string> BridgeTiles = new(StringComparer.OrdinalIgnoreCase) { TileName.Trainer, TileName.PowerSource };
+    /// <summary>Tiles only the bridge can serve: it holds the trainer, so no other device in their list is the right one.</summary>
+    static readonly HashSet<string> LanOnlyTiles = new(BridgeTiles, StringComparer.OrdinalIgnoreCase) { TileName.SpeedControl };
     /// <summary>Tiles for a separate sensor (the bike's power meter): never the bridge.</summary>
     static readonly HashSet<string> SensorOnlyTiles = new(StringComparer.OrdinalIgnoreCase) { TileName.SecondaryPower };
 
@@ -103,6 +114,9 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     /// </summary>
     public void NewSession()
     {
+        // the bridge's tiles always: MyWhoosh connects to the bridge seconds after OpenBikeControl was turned on by itself,
+        // so the check below would leave them out in every session but the first
+        _newSession = true;
         if (_requested || Now - _lastAction < NewSessionQuiet) return;
         lock (_gate) { _tried.Clear(); _obcTried = false; _obcAutoTried = false; }
     }
@@ -163,6 +177,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             }
             return;
         }
+        if (!_requested && PairBridgeTile(ct)) return;
         if (!_requested && (!automatic || Now - _devicesSince < _settle)) return;
         if (Now < _quietUntil) return;
 
@@ -199,7 +214,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 if (NextTile(allowBridge: !bridgeBusy)?.Name != tile.Name) return;
                 foreach (var group in SameTile.Where(g => g.Contains(tile.Name, StringComparer.OrdinalIgnoreCase)).DefaultIfEmpty([tile.Name]))
                     foreach (var name in group) _tried.Add(name);
-                string result = PairTile(tile, ct);
+                string result = PairTile(tile, LanOnlyTiles.Contains(tile.Name), ct);
                 Log.Info($"auto connect: {tile.Name}: {result}");
                 _lastAction = Now;
                 // a pairing makes MyWhoosh reconnect (passing states for a few seconds); nothing found changes nothing
@@ -222,6 +237,36 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
                 else if (st.Menu!.Screen == MenuScreens.Devices && TrainerConnected())
                     menus.ClickAt(MenuScreens.Devices.Main!);      // Next (Ride): on to the home screen
             }
+        }
+    }
+
+    /// <summary>
+    /// Pairs the next of <paramref name="bridgeTiles"/> that is unconnected with the bridge, without a request. Each once per
+    /// session, and never one that was connected in it: a tile the rider forgot by hand is theirs to pair.
+    /// </summary>
+    /// <returns>True when a tile was tapped (or turned out to be connecting): the screen is looked at again later.</returns>
+    bool PairBridgeTile(CancellationToken ct)
+    {
+        var now = Now;
+        if (_newSession) { _newSession = false; _bridgeTilesDone.Clear(); }
+        if (bridgeTiles is not { Count: > 0 } || bridgeInUse?.Invoke() != true || now < _quietUntil
+            || (bridgeChanged is not null && now - bridgeChanged() < BridgeTileDelay)
+            || (obcAutomatic && !_obcAutoTried && !obcConnected()))   // OpenBikeControl first: its question covers the tiles
+            return false;
+        if (Next() is not { } tile) return false;
+        _clock.Sleep(StillBlue, ct);   // (a tile that is connecting shows blue for a second or two)
+        if (Next()?.Name != tile.Name) return true;
+        _bridgeTilesDone.Add(tile.Name);
+        Log.Info($"auto connect: {tile.Name} with the bridge, by itself: {PairTile(tile, lanOnly: true, ct)}");
+        _lastAction = Now;
+        _quietUntil = _lastAction + AfterBridgeTile;
+        return true;
+
+        DeviceTile? Next()
+        {
+            var seen = Tiles().Where(t => bridgeTiles.Contains(t.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+            foreach (var t in seen.Where(t => t.State == TileState.Connected)) _bridgeTilesDone.Add(t.Name);
+            return seen.FirstOrDefault(t => !_bridgeTilesDone.Contains(t.Name) && t.State is TileState.Unconnected or TileState.Optional);
         }
     }
 
@@ -272,11 +317,11 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
 
     /// <summary>
     /// Taps the tile, waits for the list of found devices to settle and pairs the one device that fits the tile (the
-    /// bridge for the trainer / power source, anything else but the bridge for the secondary power). Several that fit:
+    /// bridge, a network device, with <paramref name="lanOnly"/>; anything but the bridge for the secondary power). Several that fit:
     /// the list is closed again and the tile left for the rider to pair by hand (left open, a "+" meant to go on paired
     /// the frame's first one: a crank power meter of another bike as the second rider's power, 2026-12-01).
     /// </summary>
-    string PairTile(DeviceTile tile, CancellationToken ct)
+    string PairTile(DeviceTile tile, bool lanOnly, CancellationToken ct)
     {
         using var busy = menus.Busy("auto setup");
         if (!menus.ClickAt(tile.ToTarget())) return "not clicked";
@@ -291,11 +336,11 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
             if (s?.Screen == MenuScreens.NoDeviceFound) { menus.ClickAt(MenuScreens.NoDeviceFound.Back!); return "nothing found"; }
             if (s?.Screen != MenuScreens.AvailableDevices) continue;
             var pairs = s.Targets.Where(t => t.Name.StartsWith("Pair")).ToList();
+            bool lan(MenuTarget t) => t.Name.EndsWith(" LAN");
             if (pairs.Count == 0) continue;
             firstSeen ??= Now;
-            if (Now - firstSeen < ListSettle && Now < until) continue;
-            bool lan(MenuTarget t) => t.Name.EndsWith(" LAN");
-            var fit = BridgeTiles.Contains(tile.Name) ? pairs.Where(lan).ToList()
+            if (Now - firstSeen < (lanOnly && pairs.Any(lan) ? LanSettle : ListSettle) && Now < until) continue;
+            var fit = lanOnly ? pairs.Where(lan).ToList()
                 : SensorOnlyTiles.Contains(tile.Name) ? pairs.Where(t => !lan(t)).ToList()
                 : pairs;
             if (fit.Count == 1)

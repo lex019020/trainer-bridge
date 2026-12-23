@@ -308,7 +308,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             var auto = _autoConnect = new AutoConnect(Menus, Watcher, () => _obc is null || _obc.ClientCount > 0, _cfg.AutoConnectTiles,
                 automatic: _cfg.AutoConnect, bridgeChanged: () => { lock (_gate) return _clientsChangedUtc; },
                 bridgeInUse: () => _dircon?.ClientCount > 0, obcAutomatic: _cfg.AutoObc,
-                dropBridge: () => _dircon?.CloseClients() ?? 0);
+                dropBridge: () => _dircon?.CloseClients() ?? 0, bridgeTiles: _cfg.AutoBridgeTiles);
             Menus.CommandRequested += cmd => { if (cmd == MenuScreens.AutoSetup) auto.RunNow(); };
             // hold B (then A) at the end of a ride: End Ride, Upload, the rewards, on to the home screen
             var finisher = new RideFinisher(Menus, Watcher);

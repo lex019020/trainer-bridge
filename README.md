@@ -308,6 +308,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    per session. OpenBikeControl alone needs no hold: whenever a device screen shows (the start one or the one from the
    pause menu) and MyWhoosh is not connected to it, the bridge presses the icon and Yes after 2 s (`AutoObc`, on by
    default), so steering, the world and route lists and the menus work after a setup by hand too.
+   Cadence and the controls need no hold either: MyWhoosh finds its power source and heart rate again at each start, but
+   not these two. 3 s after it connected to the bridge, the bridge pairs each that is still blue with itself, once per
+   session (`AutoBridgeTiles`; leave `cadence` out of it if MyWhoosh takes the cadence from another device).
    **A forgotten bridge.** Tapping a connected tile asks "Forget this device?"; Yes on the trainer tile makes MyWhoosh
    drop the bridge but keep its network connection to it open, and while that is open MyWhoosh leaves the bridge out of
    its device lists. When a device screen shows no power source (Power Source blue) although MyWhoosh has been
@@ -415,12 +418,12 @@ Then, with the bridge running, in the device connection window:
   gets the trainer's power and cadence, and cannot pair that power meter itself (most take one connection).
   `TrainerBridge.exe power-report` then shows, ride by ride, how far apart the two are and whether the gap grows as the
   trainer warms up (see "Commands").
-- `SecondPowerMeterAddress` (empty) — for the same experiment, another power meter on the same bike (power pedals next to
-  a crank): the bridge connects to it only to write its power, cadence and left pedal's share into the ride log.
-- `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
   Any power meter or cadence sensor of the bridge is held only while MyWhoosh runs (or is connected to the bridge from
   another device): about 10 s after it is closed the meter is let go, so it can fall asleep and its maker's app can
   connect to it.
+- `SecondPowerMeterAddress` (empty) — for the same experiment, another power meter on the same bike (power pedals next to
+  a crank): the bridge connects to it only to write its power, cadence and left pedal's share into the ride log.
+- `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
   and Cadence) at this address; empty (default): the trainer's. A device that takes one connection (a power meter,
   usually) is not found by MyWhoosh while the bridge holds it: a power meter chosen in Settings sends its power through
   the bridge too (`PowerMeterAddress`, `PowerSource: Auto`). While it is not connected the trainer's cadence is used,
@@ -476,7 +479,8 @@ Then, with the bridge running, in the device connection window:
   second; `LowCadenceRpm` (20) — below it the trainer gets a light flat road instead of a power target;
   `CadenceSmoothing` (0.6); `ClickBatteryLowPercent` (25) — when the window warns about a Click's battery.
 - Helpers: `AutoConnect` (false: the device screen connects the missing devices when A is held; true: also by itself,
-  once per MyWhoosh session), `AutoObc` (true: OpenBikeControl is turned on there by itself), `ReadRider` (true: the
+  once per MyWhoosh session), `AutoObc` (true: OpenBikeControl is turned on there by itself), `AutoBridgeTiles`
+  (`["cadence", "speed / control"]`: the tiles paired there with the bridge by themselves; `[]` = none), `ReadRider` (true: the
   profile's name and weight are read), `HidePointer` (true: after the bridge clicks, the mouse pointer goes to the
   bottom right corner instead of back), `FlatAfterWorkout` (true: after a workout the road stays flat until the next
   ride).

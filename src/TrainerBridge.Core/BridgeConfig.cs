@@ -201,6 +201,12 @@ public sealed class BridgeConfig
     public bool AutoConnect { get; set; }
     /// <summary>On the device screen, turn OpenBikeControl on by itself whenever MyWhoosh is not connected to it (no hold of A needed).</summary>
     public bool AutoObc { get; set; } = true;
+    /// <summary>
+    /// On the device screen, pair these tiles with the bridge by themselves once MyWhoosh is connected to it (no hold of A
+    /// needed): MyWhoosh finds its power source and heart rate again at each start, but not these. Leave "cadence" out when
+    /// MyWhoosh takes the cadence from another device; empty = off.
+    /// </summary>
+    public string[] AutoBridgeTiles { get; set; } = ["cadence", "speed / control"];
     public string[] AutoConnectTiles { get; set; } = ["trainer", "power source", "secondary power", "heart rate", "cadence", "speed / control"];
     /// <summary>
     /// While MyWhoosh is not running the Click is left to sleep; when it wakes up (a press), offer to start MyWhoosh:

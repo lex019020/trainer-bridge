@@ -154,6 +154,105 @@ public class AutoConnectTests
         Assert.Single(rig.Pointer.Clicks);                 // the blue heart rate tile is left alone: no request
     }
 
+    static readonly string[] BridgeTiles = ["cadence", "speed / control"];
+    const int Blue = 0x3A58D2, Green = 0x3E9A51;
+    const int CadenceX = 592, ControlX = 970;
+
+    static void Tile(FakeScreen s, int x, int rgb) => s.Fill(x, 555, 368, 252, rgb);
+
+    /// <summary>
+    /// A MyWhoosh with cadence and controls (and the heart rate) unconnected: a tap on a tile shows the list of found
+    /// devices, a Pair turns the tile green.
+    /// </summary>
+    /// <param name="lan">The rows of the list, top down: true for a device on the network (the bridge).</param>
+    static Rig UnpairedBridge(params bool[] lan)
+    {
+        var devices = DevicesScreen();
+        Tile(devices, CadenceX, Blue);
+        Tile(devices, ControlX, Blue);
+        var px = devices.Px;
+        int tapped = 0;
+        return new Rig(devices, (rig, p) =>
+        {
+            if (rig.Menus.Recognize()?.Screen == MenuScreens.Devices)
+            {
+                if (p.Y is < 555 or > 807) return;
+                tapped = p.X < CadenceX ? 210 : p.X < ControlX ? CadenceX : ControlX;
+                rig.Screen.Show(MenuScreens.AvailableDevices);
+                for (int i = 0; i < lan.Length; i++)
+                {
+                    int y = 266 + 120 * i;
+                    rig.Screen.Fill(1340, y, 246, 70, 0x20242C);          // the Pair pill
+                    if (!lan[i]) continue;
+                    rig.Screen.Fill(356, y + 13, 40, 6, 0x20242C);        // the network port icon's edges
+                    rig.Screen.Fill(356, y + 50, 40, 6, 0x20242C);
+                }
+            }
+            else
+            {
+                bool pair = p.X > 1300;
+                var back = new FakeScreen(px);
+                if (pair) Tile(back, tapped, Green);
+                rig.Screen.Show(null);
+                back.Px.CopyTo(rig.Screen.Px, 0);
+            }
+        });
+    }
+
+    [Fact]
+    public void CadenceAndControlsArePairedWithTheBridgeByThemselvesOnceMyWhooshIsConnectedToIt()
+    {
+        var rig = UnpairedBridge(false, true);             // a power meter above the bridge in the list
+        bool connected = false;
+        var since = rig.Clock.UtcNow;
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, ["heart rate"], automatic: false,
+            bridgeChanged: () => since, bridgeInUse: () => connected, clock: rig.Clock, bridgeTiles: BridgeTiles);
+
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(0, rig.Clicks);                       // MyWhoosh has not connected to the bridge yet
+
+        (connected, since) = (true, rig.Clock.UtcNow);
+        rig.Run(auto, HalfAMinute, until: () => rig.Clicks >= 4);
+        Assert.True(rig.Clock.UtcNow - since < TimeSpan.FromSeconds(20), $"took {rig.Clock.UtcNow - since}");
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(4, rig.Clicks);                       // each tile once; the blue heart rate waits for a request
+        AssertNear((775, 681), rig.Pointer.Clicks[0]);
+        AssertNear((1463, 420), rig.Pointer.Clicks[1]);    // the second row: the bridge, not the meter
+        AssertNear((1153, 681), rig.Pointer.Clicks[2]);
+        AssertNear((1463, 420), rig.Pointer.Clicks[3]);
+    }
+
+    [Fact]
+    public void OnlyTheBridgeIsPairedByItself()
+    {
+        var rig = UnpairedBridge(false);                   // the list has a Bluetooth sensor only
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, [], automatic: false,
+            bridgeInUse: () => true, clock: rig.Clock, bridgeTiles: ["cadence"]);
+
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(2, rig.Clicks);                       // the tile, then back
+        Assert.True(At(MenuScreens.AvailableDevices.Back!.Area, rig.Pointer.Clicks[1]), $"back expected, got {rig.Pointer.Clicks[1]}");
+    }
+
+    /// <summary>A tile the rider disconnected stays so; the next MyWhoosh session starts afresh, whatever was done a moment before.</summary>
+    [Fact]
+    public void ATileForgottenByHandIsPairedAgainOnlyInTheNextSession()
+    {
+        var rig = UnpairedBridge(true);
+        var auto = new AutoConnect(rig.Menus, rig.Watcher, () => true, [], automatic: false,
+            bridgeInUse: () => true, clock: rig.Clock, bridgeTiles: ["cadence"]);
+
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(2, rig.Clicks);                       // paired
+        Tile(rig.Screen, CadenceX, Blue);                  // "Forget this device?" → Yes, by the rider
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(2, rig.Clicks);
+
+        auto.NewSession();
+        rig.Run(auto, HalfAMinute);
+        Assert.Equal(4, rig.Clicks);
+    }
+
     static bool At(Area a, (int X, int Y) p) => (a.Cx, a.Cy) == p;
 
     /// <summary>
