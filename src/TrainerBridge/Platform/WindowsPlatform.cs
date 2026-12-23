@@ -15,7 +15,7 @@ sealed class WindowsPlatform(bool parkPointer = false, string myWhooshLaunch = "
     public ITrainerDevice CreateTrainer(string address) => new TrainerClient(address);
     public IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, ClickSide side = ClickSide.Right) =>
         new ClickClient(address, keepAlive, keepAliveSeconds, verbose: false, side);
-    public IPowerMeterDevice CreatePowerMeter(string address) => new PowerMeterClient(address);
+    public IPowerMeterDevice CreatePowerMeter(string address, string label = "meter") => new PowerMeterClient(address, label);
     public ICadenceDevice CreateCadenceSensor(string address) => new CadenceSensorClient(address);
     public IMdnsAdvertiser CreateMdns() => new MdnsAdvertiser();
 

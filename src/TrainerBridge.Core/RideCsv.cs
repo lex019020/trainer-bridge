@@ -5,10 +5,11 @@ public static class RideCsv
 {
     /// <summary>
     /// The columns. <c>power</c> is the trainer's; <c>meter_power</c> is the power meter's mean since the row before
-    /// (so a stretch of rows averages to its true mean), <c>meter_cadence</c> its crank's: both empty while the bridge
-    /// has no fresh power meter.
+    /// (so a stretch of rows averages to its true mean), <c>meter_cadence</c> its crank's, <c>meter_left</c> the left
+    /// pedal's own watts (only a dual-sided meter tells them); <c>meter2_*</c> the same of the second power meter
+    /// (<see cref="BridgeConfig.SecondPowerMeterAddress"/>). Empty while the meter sends nothing.
     /// </summary>
-    public const string Header = "time,mode,gear,ratio,app_grade,cmd,grade,crr,cw,watts_or_level,speed_kmh,cadence,power,meter_power,meter_cadence";
+    public const string Header = "time,mode,gear,ratio,app_grade,cmd,grade,crr,cw,watts_or_level,speed_kmh,cadence,power,meter_power,meter_cadence,meter_left,meter2_power,meter2_cadence,meter2_left";
 
     /// <summary>
     /// The file for the rows from <paramref name="now"/> on: the day's file, or, when that one has other columns (written

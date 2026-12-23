@@ -84,6 +84,12 @@ public sealed class BridgeConfig
     /// </summary>
     public bool LogPowerMeter { get; set; } = false;
     /// <summary>
+    /// For an experiment: another power meter on the same bike (power pedals next to a crank, say); empty = none. The
+    /// bridge connects to it only to write its power, cadence and left pedal's share in the ride CSV
+    /// (<see cref="RideCsv.Header"/>, <c>meter2_*</c>); nothing of it is sent to MyWhoosh.
+    /// </summary>
+    public string SecondPowerMeterAddress { get; set; } = "";
+    /// <summary>
     /// The cadence sent to MyWhoosh and used by the gears: empty = the trainer's (checked against its flywheel speed), or
     /// the address of a power meter (its crank turns, Cycling Power) or a cadence sensor (Cycling Speed and Cadence) on
     /// the bike. A device that takes one connection (a power meter, usually) stops advertising while the bridge holds it:

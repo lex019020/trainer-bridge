@@ -14,7 +14,8 @@ public interface IPlatform
     /// <summary>A Zwift Click v2 puck (the right one unless <paramref name="side"/> says left); empty address = no Click.</summary>
     IClickDevice CreateClick(string address, ClickKeepAlive keepAlive, int keepAliveSeconds, ClickSide side = ClickSide.Right);
     /// <summary>A Cycling Power meter on the bike.</summary>
-    IPowerMeterDevice CreatePowerMeter(string address);
+    /// <param name="label">Its name in the log: "meter", or "meter2" for the second one.</param>
+    IPowerMeterDevice CreatePowerMeter(string address, string label = "meter");
     /// <summary>The crank's turns from a power meter or a cadence sensor on the bike (<see cref="BridgeConfig.CadenceAddress"/>).</summary>
     ICadenceDevice CreateCadenceSensor(string address);
     /// <summary>Bonjour/mDNS registration of the DirCon and OpenBikeControl services.</summary>
@@ -155,6 +156,8 @@ public interface IPowerMeterDevice : ICadenceDevice
     int? LastPowerW { get; }
     /// <summary>Its readings' mean over the last <paramref name="seconds"/> (<see cref="PowerAverage"/>); null before the first one.</summary>
     int? AveragePowerW(double seconds);
+    /// <summary>The same mean of the left pedal's own watts; null when the meter sends no balance (a single-sided one).</summary>
+    int? AverageLeftW(double seconds);
 }
 
 /// <summary>

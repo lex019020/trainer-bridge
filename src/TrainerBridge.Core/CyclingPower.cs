@@ -2,16 +2,27 @@ using System.Buffers.Binary;
 
 namespace TrainerBridge.Core;
 
-/// <summary>Cycling Power Measurement (0x2A63): instantaneous power and crank revolution data.</summary>
-public readonly record struct CyclingPowerMeasurement(int PowerW, ushort? CrankRevs, ushort? CrankEventTime)
+/// <summary>Cycling Power Measurement (0x2A63): instantaneous power, the legs' balance and crank revolution data.</summary>
+/// <param name="BalancePercent">One pedal's share of the power (a dual-sided meter); null when the meter sends none.</param>
+/// <param name="BalanceIsLeft">The meter says that share is the left pedal's (its flag says "left" or "unknown").</param>
+public readonly record struct CyclingPowerMeasurement(int PowerW, ushort? CrankRevs, ushort? CrankEventTime,
+    double? BalancePercent = null, bool BalanceIsLeft = false)
 {
+    /// <summary>The left pedal's own watts by the balance (taken as the left one's when the meter does not say whose it is).</summary>
+    public double? LeftW => PowerW * BalancePercent / 100;
+
     public static CyclingPowerMeasurement? Parse(ReadOnlySpan<byte> b)
     {
         if (b.Length < 4) return null;
         int flags = BinaryPrimitives.ReadUInt16LittleEndian(b);
         int power = BinaryPrimitives.ReadInt16LittleEndian(b[2..]);
         int p = 4;
-        if ((flags & 0x01) != 0) p += 1; // pedal power balance
+        double? balance = null;
+        if ((flags & 0x01) != 0)   // pedal power balance, in half percents
+        {
+            if (p < b.Length) balance = b[p] / 2.0;
+            p += 1;
+        }
         if ((flags & 0x04) != 0) p += 2; // accumulated torque
         if ((flags & 0x10) != 0) p += 6; // wheel revolution data
         ushort? revs = null, time = null;
@@ -20,7 +31,7 @@ public readonly record struct CyclingPowerMeasurement(int PowerW, ushort? CrankR
             revs = BinaryPrimitives.ReadUInt16LittleEndian(b[p..]);
             time = BinaryPrimitives.ReadUInt16LittleEndian(b[(p + 2)..]);
         }
-        return new CyclingPowerMeasurement(power, revs, time);
+        return new CyclingPowerMeasurement(power, revs, time, balance, balance is not null && (flags & 0x02) != 0);
     }
 
     /// <summary>Power with crank revolution data (flags bit 5), as the bridge sends it to MyWhoosh.</summary>

@@ -84,9 +84,10 @@ static class Program
         TrainerBridge trainer-test sim G N --yes     flat simulation with grade G % for N seconds
         TrainerBridge click-test N [--keepalive none|handshake|battery|get|reset|auto] [--every S]
                                   [--left ADDRESS] [--reset-on-lock] [--frames]   (the left puck: lock experiments)
-        TrainerBridge meter-test N          print power meter data for N seconds
-        TrainerBridge power-report [DAY|FILE ...] [--block MIN]   the trainer's power against the power meter's in the
-                                  ride CSVs (LogPowerMeter): drift over each ride, offset or scale (default: the last day)
+        TrainerBridge meter-test N [--second]   print power meter data for N seconds (--second: SecondPowerMeterAddress)
+        TrainerBridge power-report [DAY|FILE ...] [--block MIN]   the trainer and one or two power meters against each
+                                  other in the ride CSVs (LogPowerMeter, SecondPowerMeterAddress): the gaps, their drift
+                                  over each ride, offset or scale, the legs' balance (default: the last day)
         TrainerBridge dircon-probe [host] [port] [N]   act like MyWhoosh on a DirCon trainer (reads only)
         TrainerBridge update                install a newer release now (the bridge closed)
         TrainerBridge overlay-test N        show the overlay with sample data
@@ -127,8 +128,8 @@ static class Program
                 Console.WriteLine($"{Path.GetFileName(f)}: {PowerReport.Format(ride, block)}");
             }
         }
-        if (rides == 0) return Print($"No ride with the power meter's power in {string.Join(", ", files.Select(Path.GetFileName))} (LogPowerMeter, or PowerSource Auto)", 1);
-        Console.WriteLine("meter/trainer below 1: the trainer reads more. A single-sided meter doubles one leg: its gap mixes the trainer's error with the legs' balance.");
+        if (rides == 0) return Print($"No ride with a power meter's power in {string.Join(", ", files.Select(Path.GetFileName))} (LogPowerMeter, SecondPowerMeterAddress, or PowerSource Auto)", 1);
+        Console.WriteLine("A single-sided meter doubles one leg: its gap to the others holds the legs' balance too (a left-only one against a dual-sided meter's \"left x2\" does not).");
         return 0;
     }
 

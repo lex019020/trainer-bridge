@@ -91,6 +91,20 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void ADualSidedMetersBalance()
+    {
+        // flags 0x23: balance, its reference is the left pedal, crank data; 200 W, 47 % (in half percents), 100 revs at 2048
+        var m = CyclingPowerMeasurement.Parse([0x23, 0x00, 200, 0, 94, 100, 0, 0x00, 0x08])!.Value;
+        Assert.Equal((200, 47.0, true), (m.PowerW, m.BalancePercent!.Value, m.BalanceIsLeft));
+        Assert.Equal(94.0, m.LeftW!.Value, 3);
+        Assert.Equal(((ushort)100, (ushort)2048), (m.CrankRevs!.Value, m.CrankEventTime!.Value));
+        // the meter does not say whose share it is
+        Assert.False(CyclingPowerMeasurement.Parse([0x01, 0x00, 200, 0, 94])!.Value.BalanceIsLeft);
+        // a single-sided one sends none
+        Assert.Null(CyclingPowerMeasurement.Parse([0x20, 0x00, 200, 0, 100, 0, 0x00, 0x08])!.Value.LeftW);
+    }
+
+    [Fact]
     public void ACadenceSensorsCrankTurns()
     {
         // crank data only: flags 0x02, 16-bit revolutions, 16-bit event time (1/1024 s)

@@ -3,33 +3,37 @@ using System.Text;
 
 namespace TrainerBridge.Core;
 
-/// <summary>A stretch of a ride: the means of the seconds in it where both the trainer and the power meter were pedalled.</summary>
-public sealed record PowerBlock(double FromMin, double TrainerW, double MeterW, double Cadence, int Seconds)
+/// <summary>A stretch of a ride: each source's mean watts (<see cref="RidePower.Sources"/>) over the seconds in it where all of them were pedalled.</summary>
+public sealed record PowerBlock(double FromMin, IReadOnlyList<double> W, double Cadence, int Seconds);
+
+/// <summary>B = Scale × A + OffsetW over the ride's minutes, A's minutes between <see cref="MinW"/> and <see cref="MaxW"/>.</summary>
+public sealed record PowerFit(double Scale, double OffsetW, double MinW, double MaxW);
+
+/// <summary>Two of a ride's power sources against each other, over the seconds where both were pedalled.</summary>
+/// <param name="MinGapW">The smallest A − B of the ride's blocks (<paramref name="MaxGapW"/>: the largest): how much it wanders.</param>
+/// <param name="DriftWPerHour">How A − B changes per hour at the same power; null for a short ride, or one whose power went up (or down) with the time.</param>
+/// <param name="Fit">Null when A's minutes stayed too close together to tell an offset from a scale.</param>
+public sealed record PowerPair(string A, string B, int Seconds, double AW, double BW, double MinGapW, double MaxGapW,
+    double? DriftWPerHour, PowerFit? Fit)
 {
-    public double Ratio => MeterW / TrainerW;
-    public double DiffW => TrainerW - MeterW;
+    public double GapW => AW - BW;
+    public double Ratio => BW / AW;
 }
 
-/// <summary>meter = Scale × trainer + OffsetW over the ride's minutes, the trainer's minutes spanning <see cref="SpanW"/>.</summary>
-public sealed record PowerFit(double Scale, double OffsetW, double MinW, double MaxW)
+/// <summary>One ride of a ride CSV with a power meter's column: its power sources against each other.</summary>
+/// <param name="LeftShare">The left pedal's share of a dual-sided meter's power, by the meter's name.</param>
+public sealed record RidePower(DateTime Start, DateTime End, IReadOnlyList<string> Sources, IReadOnlyList<PowerBlock> Blocks,
+    IReadOnlyList<PowerPair> Pairs, IReadOnlyDictionary<string, double> LeftShare)
 {
-    public double SpanW => MaxW - MinW;
-}
-
-/// <summary>One ride of a ride CSV with a power meter's column: the trainer's power against the meter's.</summary>
-/// <param name="DriftPerHour">How meter / trainer changes per hour (from the blocks); null for a short ride.</param>
-/// <param name="Fit">Null when the trainer's minutes stayed too close together to tell an offset from a scale.</param>
-public sealed record RidePower(DateTime Start, DateTime End, int Seconds, double TrainerW, double MeterW,
-    IReadOnlyList<PowerBlock> Blocks, double? DriftPerHour, PowerFit? Fit)
-{
-    public double Ratio => MeterW / TrainerW;
+    public PowerPair? Pair(string a, string b) => Pairs.FirstOrDefault(p => p.A == a && p.B == b);
 }
 
 /// <summary>
-/// The trainer's power against a power meter's, from the ride CSV (<see cref="RideCsv"/>; <c>TrainerBridge
-/// power-report</c>): ride by ride, in blocks of minutes from the ride's start, how the trainer drifts as it warms up
-/// and whether the gap is an offset (watts) or a scale (percent). Only the seconds where both were above
-/// <c>minW</c> count (no coasting, no stops).
+/// The trainer's power against one or two power meters', from the ride CSV (<see cref="RideCsv"/>; <c>TrainerBridge
+/// power-report</c>): ride by ride, in blocks of minutes from the ride's start, how the gaps change as the trainer warms
+/// up and whether they are an offset (watts) or a scale (percent). Only the seconds where the sources compared were all
+/// above <c>minW</c> count (no coasting, no stops). A dual-sided meter also gives "left x2", what a left-only meter in its
+/// place would show: against a left-only crank it tells the crank's own error from the legs' balance.
 /// </summary>
 public static class PowerReport
 {
@@ -40,10 +44,17 @@ public static class PowerReport
     /// trainer cools down. A ride's minutes count from its first pedal stroke.
     /// </summary>
     public const int PauseS = 300;
-    /// <summary>The trainer's minutes must span this much for the offset/scale fit.</summary>
+    /// <summary>A's minutes must span this much for the offset/scale fit.</summary>
     public const double FitSpanW = 60;
+    /// <summary>A source with fewer seconds pedalled in a ride than this is left out of it.</summary>
+    const int MinSeconds = 120;
 
-    readonly record struct Row(DateTime At, int Trainer, int? Meter, double? Cadence);
+    public const string Trainer = "trainer", Meter = "meter", Meter2 = "meter2", LeftX2 = " left x2";
+
+    static readonly string[] Names = [Trainer, Meter, Meter2, Meter + LeftX2, Meter2 + LeftX2];
+
+    /// <param name="W">Watts by <see cref="Names"/>; null: nothing from that source in this second.</param>
+    readonly record struct Row(DateTime At, double?[] W, double? Cadence);
 
     public static IReadOnlyList<RidePower> Analyse(IEnumerable<string> lines, DateTime day, double blockMin = 5, int minW = 50)
     {
@@ -54,14 +65,13 @@ public static class PowerReport
         foreach (var line in lines)
         {
             var p = line.Split(',');
-            if (p.Length > 0 && p[0] == "time")
+            if (p[0] == "time")
             {
                 col = p.Select((name, i) => (name, i)).ToDictionary(x => x.name, x => x.i);
                 continue;
             }
-            if (col is null || !col.TryGetValue("power", out var iPower) || p.Length <= iPower) continue;
+            if (col is null || Number(p, col, "power") is not { } tw) continue;
             if (!TimeSpan.TryParseExact(p[0], @"hh\:mm\:ss", CultureInfo.InvariantCulture, out var t)) continue;
-            if (!int.TryParse(p[iPower], NumberStyles.Integer, CultureInfo.InvariantCulture, out var tw)) continue;
             var at = date + t;
             // one file goes on past midnight: the time going back by over an hour is the next day
             if (last is { } l && at < l - TimeSpan.FromHours(1)) { date = date.AddDays(1); at = date + t; }
@@ -73,52 +83,90 @@ public static class PowerReport
                 pedalled = at;
             }
             if (rides[^1].Count == 0 && tw < minW) continue;   // a ride begins with its first pedal stroke
-            int? meter = Field(p, col, "meter_power") is { } m && int.TryParse(m, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mw) ? mw : null;
-            double? cadence = (Field(p, col, "meter_cadence") is { Length: > 0 } mc ? mc : Field(p, col, "cadence")) is { } c
-                && double.TryParse(c, NumberStyles.Float, CultureInfo.InvariantCulture, out var rpm) ? rpm : null;
-            rides[^1].Add(new Row(at, tw, meter, cadence));
+            rides[^1].Add(new Row(at,
+                [tw, Number(p, col, "meter_power"), Number(p, col, "meter2_power"), 2 * Number(p, col, "meter_left"), 2 * Number(p, col, "meter2_left")],
+                Number(p, col, "meter_cadence") ?? Number(p, col, "meter2_cadence") ?? Number(p, col, "cadence")));
         }
         return rides.Where(r => r.Count > 0).Select(r => Ride(r, blockMin, minW)).OfType<RidePower>().ToList();
     }
 
-    static string? Field(string[] p, Dictionary<string, int> col, string name) =>
-        col.TryGetValue(name, out var i) && i < p.Length ? p[i] : null;
+    static double? Number(string[] p, Dictionary<string, int> col, string name) =>
+        col.TryGetValue(name, out var i) && i < p.Length && double.TryParse(p[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
 
     static RidePower? Ride(List<Row> rows, double blockMin, int minW)
     {
         var start = rows[0].At;
-        var both = rows.Where(r => r.Meter >= minW && r.Trainer >= minW).ToList();
-        if (both.Count < 120) return null;   // no meter in this ride (or two minutes of it at most)
         double Min(Row r) => (r.At - start).TotalMinutes;
+        List<Row> Pedalled(params int[] sources) => rows.Where(r => sources.All(s => r.W[s] >= minW)).ToList();
 
-        var blocks = new List<PowerBlock>();
-        foreach (var g in both.GroupBy(r => (int)(Min(r) / blockMin)).OrderBy(g => g.Key))
+        // the sources in this ride: a meter that was hardly there (or not at all) is left out
+        var used = Enumerable.Range(0, Names.Length).Where(s => Pedalled(s).Count >= MinSeconds).ToArray();
+        if (!used.Contains(0) || used.Length < 2) return null;
+
+        var blocks = Blocks(Pedalled(used), used);
+        var pairs = new List<PowerPair>();
+        // the trainer and the meters against each other, then each meter against the left side of the other one
+        foreach (var (a, b) in new[] { (0, 1), (0, 2), (1, 2), (1, 4), (2, 3) })
+            if (used.Contains(a) && used.Contains(b) && Compare(a, b) is { } pair) pairs.Add(pair);
+        if (pairs.Count == 0) return null;
+
+        var share = new Dictionary<string, double>();
+        foreach (var (meter, left) in new[] { (1, 3), (2, 4) })
+            if (used.Contains(left) && rows.Where(r => r.W[meter] >= minW && r.W[left] is not null).ToList() is { Count: > 0 } both)
+                share[Names[meter]] = both.Average(r => r.W[left]!.Value) / 2 / both.Average(r => r.W[meter]!.Value);
+        return new RidePower(start, rows.Last(r => r.W[0] >= minW).At, used.Select(s => Names[s]).ToList(), blocks, pairs, share);
+
+        List<PowerBlock> Blocks(List<Row> all, int[] sources) => all.GroupBy(r => (int)(Min(r) / blockMin)).OrderBy(g => g.Key)
+            .Where(g => g.Count() >= blockMin * 60 * 0.3)   // else mostly coasting or stopped
+            .Select(g => new PowerBlock(g.Key * blockMin, sources.Select(s => g.Average(r => r.W[s]!.Value)).ToList(),
+                g.Where(r => r.Cadence is not null).Select(r => r.Cadence!.Value).DefaultIfEmpty(0).Average(), g.Count())).ToList();
+
+        PowerPair? Compare(int a, int b)
         {
-            if (g.Count() < blockMin * 60 * 0.3) continue;   // mostly coasting or stopped
-            blocks.Add(new PowerBlock(g.Key * blockMin, g.Average(r => r.Trainer), g.Average(r => r.Meter!.Value),
-                g.Where(r => r.Cadence is not null).Select(r => r.Cadence!.Value).DefaultIfEmpty(0).Average(), g.Count()));
+            var both = Pedalled(a, b);
+            if (both.Count < MinSeconds) return null;
+            double aw = both.Average(r => r.W[a]!.Value), bw = both.Average(r => r.W[b]!.Value);
+            var gaps = Blocks(both, [a, b]).Select(x => x.W[0] - x.W[1]).DefaultIfEmpty(aw - bw).ToList();
+            var minutes = both.GroupBy(r => (int)Min(r)).Where(g => g.Count() >= 40)
+                .Select(g => (H: (g.Key + 0.5) / 60, A: g.Average(r => r.W[a]!.Value), B: g.Average(r => r.W[b]!.Value))).ToList();
+            PowerFit? fit = null;
+            double? drift = null;
+            if (minutes.Count >= 5)
+            {
+                double lo = minutes.Min(m => m.A), hi = minutes.Max(m => m.A);
+                bool steps = hi - lo >= FitSpanW;
+                if (steps)
+                {
+                    var (scale, offset) = Line(minutes.Select(m => (m.A, m.B)).ToList());
+                    fit = new PowerFit(scale, offset, lo, hi);
+                }
+                if (minutes.Count >= 10 && minutes[^1].H - minutes[0].H >= 20 / 60.0)
+                    drift = Drift(minutes.Select(m => (m.H, m.A, m.A - m.B)).ToList(), steps);
+            }
+            return new PowerPair(Names[a], Names[b], both.Count, aw, bw, gaps.Min(), gaps.Max(), drift, fit);
         }
-
-        double? drift = null;
-        if (blocks.Count >= 3 && blocks[^1].FromMin - blocks[0].FromMin >= 20)
-            drift = Slope(blocks.Select(b => ((b.FromMin + blockMin / 2) / 60, b.Ratio, (double)b.Seconds)).ToList()).Slope;
-
-        var minutes = both.GroupBy(r => (int)Min(r)).Where(g => g.Count() >= 40)
-            .Select(g => (Trainer: g.Average(r => r.Trainer), Meter: g.Average(r => r.Meter!.Value))).ToList();
-        PowerFit? fit = null;
-        if (minutes.Count >= 5 && minutes.Max(m => m.Trainer) - minutes.Min(m => m.Trainer) >= FitSpanW)
-        {
-            var (scale, offset) = Slope(minutes.Select(m => (m.Trainer, m.Meter, 1.0)).ToList());
-            fit = new PowerFit(scale, offset, minutes.Min(m => m.Trainer), minutes.Max(m => m.Trainer));
-        }
-        return new RidePower(start, rows.Last(r => r.Trainer >= minW).At, both.Count, both.Average(r => r.Trainer), both.Average(r => r.Meter!.Value), blocks, drift, fit);
     }
 
-    /// <summary>Weighted least squares y = Slope × x + Intercept.</summary>
-    static (double Slope, double Intercept) Slope(List<(double X, double Y, double W)> pts)
+    /// <summary>
+    /// The gap's change per hour. A gap that depends on the power (a scale) changes with every step of a workout, and an
+    /// offset is a different percentage at each: with steps in the ride both the hours and the gap are first taken at the
+    /// same power (what is left of them after their own lines over the power).
+    /// </summary>
+    static double? Drift(List<(double H, double W, double Gap)> m, bool steps)
     {
-        double w = pts.Sum(p => p.W), mx = pts.Sum(p => p.W * p.X) / w, my = pts.Sum(p => p.W * p.Y) / w;
-        double sxx = pts.Sum(p => p.W * (p.X - mx) * (p.X - mx)), sxy = pts.Sum(p => p.W * (p.X - mx) * (p.Y - my));
+        if (!steps) return Line(m.Select(x => (x.H, x.Gap)).ToList()).Slope;
+        var (hs, hi) = Line(m.Select(x => (x.W, x.H)).ToList());
+        var (gs, gi) = Line(m.Select(x => (x.W, x.Gap)).ToList());
+        var rest = m.Select(x => (H: x.H - (hs * x.W + hi), Gap: x.Gap - (gs * x.W + gi))).ToList();
+        double mean = m.Average(x => x.H), all = m.Sum(x => (x.H - mean) * (x.H - mean)), left = rest.Sum(x => x.H * x.H);
+        return left < all * 0.2 ? null : rest.Sum(x => x.H * x.Gap) / left;   // null: the power went with the time, no telling which it was
+    }
+
+    /// <summary>Least squares y = Slope × x + Intercept.</summary>
+    static (double Slope, double Intercept) Line(List<(double X, double Y)> pts)
+    {
+        double mx = pts.Average(p => p.X), my = pts.Average(p => p.Y);
+        double sxx = pts.Sum(p => (p.X - mx) * (p.X - mx)), sxy = pts.Sum(p => (p.X - mx) * (p.Y - my));
         double slope = sxx > 0 ? sxy / sxx : 0;
         return (slope, my - slope * mx);
     }
@@ -127,18 +175,25 @@ public static class PowerReport
     {
         var c = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
-        sb.AppendLine(string.Format(c, "ride {0:yyyy-MM-dd HH:mm}-{1:HH:mm} ({2:0} min): trainer {3:0.0} W, meter {4:0.0} W: meter/trainer {5:0.000}, trainer - meter {6:+0.0;-0.0} W ({7} s pedalled)",
-            r.Start, r.End, (r.End - r.Start).TotalMinutes, r.TrainerW, r.MeterW, r.Ratio, r.TrainerW - r.MeterW, r.Seconds));
-        sb.AppendLine("    min  trainer    meter  meter/trainer  trainer-meter  cadence      s");
+        sb.AppendLine(string.Format(c, "ride {0:yyyy-MM-dd HH:mm}-{1:HH:mm} ({2:0} min), mean watts in {3:0.#}-min blocks", r.Start, r.End, (r.End - r.Start).TotalMinutes, blockMin));
+        sb.AppendLine("    min" + string.Concat(r.Sources.Select(s => "  " + s.PadLeft(Math.Max(7, s.Length)))) + "  cadence      s");
         foreach (var b in r.Blocks)
-            sb.AppendLine(string.Format(c, "  {0,5:0}  {1,7:0.0}  {2,7:0.0}  {3,13:0.000}  {4,13:+0.0;-0.0}  {5,7:0}  {6,5}", b.FromMin, b.TrainerW, b.MeterW, b.Ratio, b.DiffW, b.Cadence, b.Seconds));
-        sb.AppendLine(r.DriftPerHour is { } d
-            ? string.Format(c, "drift: meter/trainer {0:+0.0;-0.0} % per hour (a line through the {1}-min blocks)", d * 100, blockMin)
-            : "drift: the ride is too short to tell (3 blocks over 20 min at least)");
-        sb.AppendLine(r.Fit is { } f
-            ? string.Format(c, "fit over the minutes: meter = {0:0.000} x trainer {1:+0.0;-0.0} W (trainer {2:0}-{3:0} W): a scale of {4:+0.0;-0.0} % and an offset of {1:+0.0;-0.0} W",
-                f.Scale, f.OffsetW, f.MinW, f.MaxW, (f.Scale - 1) * 100)
-            : string.Format(c, "fit: the trainer's minutes spanned less than {0:0} W: too even to tell an offset from a scale (ride some steps or sprints)", FitSpanW));
+            sb.AppendLine(string.Format(c, "  {0,5:0}", b.FromMin) +
+                string.Concat(r.Sources.Zip(b.W, (s, w) => "  " + w.ToString("0.0", c).PadLeft(Math.Max(7, s.Length)))) +
+                string.Format(c, "  {0,7:0}  {1,5}", b.Cadence, b.Seconds));
+        foreach (var p in r.Pairs)
+        {
+            sb.AppendLine(string.Format(c, "{0} - {1}: {2:+0.0;-0.0;0.0} W ({3:0.0} against {4:0.0} W over {5} s; {1}/{0} {6:0.000}), its blocks {7:+0.0;-0.0;0.0} to {8:+0.0;-0.0;0.0} W",
+                p.A, p.B, p.GapW, p.AW, p.BW, p.Seconds, p.Ratio, p.MinGapW, p.MaxGapW));
+            sb.AppendLine(p.Fit is { } f
+                ? string.Format(c, "    {0} = {1:0.000} x {2} {3:+0.0;-0.0;+0.0} W ({2} at {4:0}-{5:0} W)", p.B, f.Scale, p.A, f.OffsetW, f.MinW, f.MaxW)
+                : string.Format(c, "    offset or scale: too even a ride to tell ({0}'s minutes within {1:0} W: ride some steps)", p.A, FitSpanW));
+            sb.AppendLine(p.DriftWPerHour is { } d
+                ? string.Format(c, "    drift: the gap changes by {0:+0.0;-0.0;0.0} W per hour at the same power", d)
+                : "    drift: cannot tell (under 20 minutes, or the power went with the time)");
+        }
+        foreach (var (meter, share) in r.LeftShare)
+            sb.AppendLine(string.Format(c, "{0}: left {1:0.0} % / right {2:0.0} %", meter, share * 100, (1 - share) * 100));
         return sb.ToString();
     }
 }

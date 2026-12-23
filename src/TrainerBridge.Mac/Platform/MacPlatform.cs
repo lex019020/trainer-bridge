@@ -35,7 +35,7 @@ sealed class MacPlatform : IPlatform
         foreach (var c in _clicks) c.ResetOrReconnect();
     }
 
-    public IPowerMeterDevice CreatePowerMeter(string address) => new MacPowerMeterDevice(Ble, address);
+    public IPowerMeterDevice CreatePowerMeter(string address, string label = "meter") => new MacPowerMeterDevice(Ble, address, label);
 
     public ICadenceDevice CreateCadenceSensor(string address) => new MacCadenceDevice(Ble, address);
 
