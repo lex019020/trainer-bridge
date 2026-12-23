@@ -237,7 +237,11 @@ Works on the laptop by the TV, checked live (details for the user — `README.md
 | Reliability | short BLE drops are tolerated, the trainer is released (Reset) on exit and 5 s after MyWhoosh goes away; a new MyWhoosh session resets the mode | no trainer or MyWhoosh drops over ~1 h of riding in pieces |
 | Power meter | the bridge leaves it alone (`PowerSource: Trainer`), MyWhoosh holds it itself | — |
 
-Found along the way (important for changes): the D500 drops the first connection after ~2 s; a fresh connection to a Click that
+Found along the way (important for changes): the D500 drops the first connection after ~2 s (2026-12-23, all logs: 9 of 12
+starts had no drop and were ready in 0.5 to 9.7 s, one start had 17 drops and took 165 s; most links that dropped lasted
+1.6 to 2.2 s; it is then back either within 0.3 s or after 9.6 s, counted from the drop, whatever the bridge asks or
+rebuilds meanwhile. Why it drops is not known: it went on with no scan running. To try live: a shorter link timeout,
+`RequestPreferredConnectionParameters` of Windows 11, in case the 9.6 s is the trainer waiting for the old link); a fresh connection to a Click that
 has just woken up often fails (advertising with RSSI −127), while an open Windows session reconnects at once;
 MyWhoosh does not subscribe to 2AD9 indications, yet sends ERG targets only after the RequestControl reply arrives as a
 2AD9 notification (sent to it anyway and repeated every second; found 2026-11-25: with the reply only in the write
