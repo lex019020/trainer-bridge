@@ -105,6 +105,24 @@ sealed class FakePointer(Action<(int X, int Y)>? onClick = null) : IPointer
 }
 
 /// <summary>The window in front (MyWhoosh unless told otherwise).</summary>
+/// <summary>The same picture on a bigger screen (nearest pixel).</summary>
+sealed class BiggerScreen(FakeScreen small, int w, int h) : IScreen
+{
+    public (int Width, int Height) Size => (w, h);
+
+    public byte[] Capture(int x, int y, int width, int height, out int stride)
+    {
+        stride = width * 4;
+        var px = new byte[stride * height];
+        for (int row = 0; row < height; row++)
+            for (int col = 0; col < width; col++)
+                Array.Copy(small.Px, ((y + row) * FakeScreen.H / h * FakeScreen.W + (x + col) * FakeScreen.W / w) * 4, px, row * stride + col * 4, 4);
+        return px;
+    }
+
+    public string SaveJpeg(string dir, string tag) => "";
+}
+
 sealed class FakeForeground(string name = "MyWhoosh") : IForegroundApp
 {
     public string ProcessName { get; set; } = name;

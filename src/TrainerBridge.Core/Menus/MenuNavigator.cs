@@ -26,10 +26,16 @@ public sealed class ProbeReader(IScreen screen)
     /// <summary>The captured screen itself (to find the buttons' outlines in).</summary>
     public ScreenPixels Pixels => new(Frame, _stride, _size.W, _size.H);
 
-    /// <summary>Average colour 0xRRGGBB of the (2r+1)² pixels around (x, y).</summary>
+    /// <summary>
+    /// Average colour 0xRRGGBB of the (2r+1)² reference pixels around (x, y). On a bigger screen as much of the picture
+    /// is averaged, so more pixels: at 2560×1440 the fixed 7×7 saw less of the thin power and settings icons, and the
+    /// profile selection and the device screen were not recognised.
+    /// </summary>
     public int Rgb(int x, int y, int r = 3)
     {
         if (_cache.TryGetValue((x, y, r), out var hit)) return hit;
+        var key = (x, y, r);
+        r = Math.Max(r, (int)Math.Round(r * ScaleX));
         var (w, h) = _size;
         int sx = Math.Clamp((int)Math.Round(x * ScaleX) - r, 0, Math.Max(0, w - 2 * r - 1));
         int sy = Math.Clamp((int)Math.Round(y * ScaleY) - r, 0, Math.Max(0, h - 2 * r - 1));
@@ -44,7 +50,7 @@ public sealed class ProbeReader(IScreen screen)
             }
         int count = n * n;
         int rgb = (int)(red / count) << 16 | (int)(g / count) << 8 | (int)(b / count);
-        _cache[(x, y, r)] = rgb;
+        _cache[key] = rgb;
         return rgb;
     }
 

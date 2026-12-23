@@ -94,6 +94,19 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    /// <summary>A probe averages the same part of the picture on every screen: a thin line in it weighs the same.</summary>
+    [Fact]
+    public void AProbeSeesAsMuchOfThePictureOnABiggerScreen()
+    {
+        var small = new FakeScreen();
+        small.Fill(490, 490, 21, 21, 0xFFFFFF);
+        small.Fill(497, 490, 1, 21, 0x000000);                 // an icon's line at the 7×7 probe's left edge
+        int native = new ProbeReader(small).Rgb(500, 500) & 0xFF;
+        Assert.Equal(218, native);                             // one column of seven
+        foreach (var (w, h) in new[] { (2560, 1440), (3840, 2160) })
+            Assert.InRange(new ProbeReader(new BiggerScreen(small, w, h)).Rgb(500, 500) & 0xFF, native - 15, native + 15);
+    }
+
     [Fact]
     public void ClosingMyWhooshFromTheProfilesTakesHoldZThenAToo()
     {
@@ -940,6 +953,9 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
             var (nav, _, _) = Make(FakeScreen.FromFile(file));
             var s = nav.Recognize();
             Assert.True(screen == s?.Screen.Name, $"{name}: expected {screen ?? "none"}, got {s?.Screen.Name ?? "none"}");
+            // the same picture at 2560×1440 (2026-12-23: the profile selection and the devices were unknown there)
+            var big = new MenuNavigator(new BiggerScreen(FakeScreen.FromFile(file), 2560, 1440), new FakePointer(_ => { }), new FakeForeground());
+            Assert.True(screen == big.Recognize()?.Screen.Name, $"{name} at 1440p: expected {screen ?? "none"}, got {big.Last?.Screen.Name ?? "another"}");
             if (name is "22-calendar" or "22b-calendar-wednesday") Assert.Equal(4 + 2, s!.Targets.Count); // cards on the 25th (today's on Wednesday), 26th, 28th, 29th + month arrows
             if (name is "23-cal-workout" or "w-walk-calendar-day") Assert.Equal(["Load", "next day", "previous day"], s!.Targets.Select(t => t.Name));
             if (name is "w-walk-calendar-day-prev" or "w-walk-calendar-day-next") Assert.Null(s!.Screen.Main);   // done; empty
