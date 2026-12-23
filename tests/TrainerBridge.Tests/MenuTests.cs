@@ -94,6 +94,116 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    /// <summary>A probe averages the same part of the picture on every screen: a thin line in it weighs the same.</summary>
+    [Fact]
+    public void AProbeSeesAsMuchOfThePictureOnABiggerScreen()
+    {
+        var small = new FakeScreen();
+        small.Fill(490, 490, 21, 21, 0xFFFFFF);
+        small.Fill(497, 490, 1, 21, 0x000000);                 // an icon's line at the 7×7 probe's left edge
+        int native = new ProbeReader(small).Rgb(500, 500) & 0xFF;
+        Assert.Equal(218, native);                             // one column of seven
+        foreach (var (w, h) in new[] { (2560, 1440), (3840, 2160) })
+            Assert.InRange(new ProbeReader(new BiggerScreen(small, w, h)).Rgb(500, 500) & 0xFF, native - 15, native + 15);
+    }
+
+    [Fact]
+    public void ClosingMyWhooshFromTheProfilesTakesHoldZThenAToo()
+    {
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.SelectProfile));
+        Assert.Contains("press A to confirm", nav.Handle(MenuKey.HoldZ));
+        Assert.Empty(pointer.Clicks);
+        nav.Handle(MenuKey.Right);
+        Assert.Equal((1524, 66), pointer.Clicks.Single());     // the power button
+    }
+
+    /// <summary>A workout's card in the calendar's day panel, as MyWhoosh draws it: white, a chart, Reschedule and an orange Load.</summary>
+    static void DayCard(FakeScreen screen, int y, bool done = false)
+    {
+        screen.Fill(1292, y, 594, 410, done ? 0xF0F1F3 : 0xFFFFFF);
+        screen.Fill(1317, y + 154, 543, 150, 0xE6E6E6);
+        screen.Fill(1660, y + 200, 90, 63, 0xE07030);          // an orange interval as tall as Load
+        screen.Fill(1307, y + 325, 262, 63, 0x9CA0AA);
+        screen.Fill(1580, y + 325, 289, 63, done ? 0xDEA88E : 0xDB6B2F);
+    }
+
+    static FakeScreen DayPanel()
+    {
+        var screen = new FakeScreen(MenuScreens.CalendarPanel);
+        screen.Fill(1257, 100, 663, 980, 0xD1E8F0);
+        return screen;
+    }
+
+    [Fact]
+    public void ADayWithOneWorkoutHasItsLoadAndNothingToScroll()
+    {
+        var screen = DayPanel();
+        DayCard(screen, 122);
+        var (nav, pointer, _) = Make(screen);
+        Assert.Equal(["Load", "next day", "previous day"], nav.Observe()!.Targets.Select(t => t.Name));
+        Assert.Equal("Load", nav.Last!.Current!.Name);         // the frame starts on the workout, not on the day arrows
+        nav.Handle(MenuKey.Up);
+        Assert.Contains(nav.Last!.Current!.Name, new[] { "next day", "previous day" });
+        nav.Handle(MenuKey.Main);
+        Assert.Equal(1724, pointer.Clicks.Single().X);
+        Assert.InRange(pointer.Clicks.Single().Y, 476, 480);
+
+        // a day done, or an empty one: no Load, no main button
+        screen = DayPanel();
+        DayCard(screen, 122, done: true);
+        (nav, _, _) = Make(screen);
+        Assert.Equal(["next day", "previous day"], nav.Observe()!.Targets.Select(t => t.Name));
+        Assert.Null(nav.Last!.Screen.Main);
+        (nav, _, _) = Make(DayPanel());
+        Assert.Null(nav.Observe()!.Screen.Main);
+    }
+
+    [Fact]
+    public void ADayWithTwoWorkoutsLoadsTheFramedOne()
+    {
+        var screen = DayPanel();
+        DayCard(screen, 122);
+        DayCard(screen, 555);
+        var (nav, pointer, _) = Make(screen);
+        Assert.Equal("calendar day", nav.Observe()?.Screen.Name);   // the second card covers the panel's middle
+        Assert.Equal(["Load", "Load 2", "next day", "previous day", "scroll down", "scroll up"], nav.Last!.Targets.Select(t => t.Name));
+        nav.Handle(MenuKey.Down);
+        Assert.Equal("Load 2", nav.Last!.Current!.Name);
+        Assert.Equal("Load 2", nav.Last!.Screen.Main!.Name);          // the Y hint follows the frame
+        Assert.Contains("again", nav.Handle(MenuKey.Activate));       // "+" asks for a second press
+        Assert.Empty(pointer.Clicks);
+        nav.Handle(MenuKey.Main);                                     // hold Y: the framed one at once
+        Assert.Equal(1724, pointer.Clicks.Single().X);
+        Assert.InRange(pointer.Clicks.Single().Y, 909, 913);
+        foreach (var via in nav.Last!.Targets.Select(t => t.Name))
+            Assert.NotNull(ScreenGraph.Find("calendar day", via));
+
+        // the first one done: the second is the only Load
+        screen = DayPanel();
+        DayCard(screen, 122, done: true);
+        DayCard(screen, 555);
+        (nav, pointer, _) = Make(screen);
+        nav.Observe();
+        nav.Handle(MenuKey.Main);
+        Assert.Equal(1724, pointer.Clicks.Single().X);
+        Assert.InRange(pointer.Clicks.Single().Y, 909, 913);
+    }
+
+    [Fact]
+    public void TheDaysListScrollsPastItsLastCard()
+    {
+        var screen = DayPanel();
+        DayCard(screen, 122);
+        DayCard(screen, 555);
+        DayCard(screen, 988);                                         // cut off by the bottom edge
+        var (nav, pointer, _) = Make(screen);
+        nav.Observe();
+        nav.Handle(MenuKey.Down);
+        Assert.Contains("wheel -6", nav.Handle(MenuKey.Down));
+        Assert.Equal("Load 2", nav.Last!.Current!.Name);              // the frame stays at the edge of the list
+        Assert.Empty(pointer.Clicks);
+    }
+
     [Fact]
     public void TheScreenGraphKnowsEveryScreen()
     {
@@ -816,7 +926,7 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
             ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["28c-devices-ride-cleanup"] = "devices (ride)", ["28d-devices-ride-cleanup-empty"] = "devices (ride)",["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["18b-favorites-empty"] = "favorites (empty)", ["16c-milestone"] = "milestone", ["16e-streak-intro-1"] = "streak intro", ["16f-streak-intro-2"] = "streak intro", ["16g-my-streak"] = "my streak", ["16d-ride-reward-claimed"] = "ride reward", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
-            ["23-cal-workout"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
+            ["23-cal-workout"] = "calendar day", ["w-walk-calendar-day"] = "calendar day", ["w-walk-calendar-day-prev"] = "calendar day", ["w-walk-calendar-day-next"] = "calendar day", ["25-settings"] = "settings", ["26-settings-equipment"] = "settings: equipment",
             ["28-devices"] = "devices", ["32-cadence-tap"] = "available devices", ["10-ride-start"] = null,
             ["50-select-profile"] = "select profile", ["50b-select-profile-two"] = "select profile", ["51-login"] = "login",
             ["25b-settings-ride"] = "settings", ["26b-settings-equipment-ride"] = "settings: equipment",   // opened from the pause menu
@@ -843,7 +953,21 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
             var (nav, _, _) = Make(FakeScreen.FromFile(file));
             var s = nav.Recognize();
             Assert.True(screen == s?.Screen.Name, $"{name}: expected {screen ?? "none"}, got {s?.Screen.Name ?? "none"}");
+            // the same picture at 2560×1440 (2026-12-23: the profile selection and the devices were unknown there)
+            var big = new MenuNavigator(new BiggerScreen(FakeScreen.FromFile(file), 2560, 1440), new FakePointer(_ => { }), new FakeForeground());
+            Assert.True(screen == big.Recognize()?.Screen.Name, $"{name} at 1440p: expected {screen ?? "none"}, got {big.Last?.Screen.Name ?? "another"}");
             if (name is "22-calendar" or "22b-calendar-wednesday") Assert.Equal(4 + 2, s!.Targets.Count); // cards on the 25th (today's on Wednesday), 26th, 28th, 29th + month arrows
+            if (name is "23-cal-workout" or "w-walk-calendar-day") Assert.Equal(["Load", "next day", "previous day"], s!.Targets.Select(t => t.Name));
+            if (name is "w-walk-calendar-day-prev" or "w-walk-calendar-day-next") Assert.Null(s!.Screen.Main);   // done; empty
+            if (name == "23-cal-workout")
+            {
+                // no screenshot of a day with two workouts yet: the real card copied to where MyWhoosh's picture has the next
+                var two = FakeScreen.FromFile(file);
+                two.Copy(1284, 114, 610, 426, 1284, 547);
+                var (day, _, _) = Make(two);
+                Assert.Equal(["Load", "Load 2"], day.Observe()!.Targets.Where(t => t.Name.StartsWith("Load")).Select(t => t.Name));
+                Assert.InRange(day.Last!.Targets[1].Area.Cy, 909, 913);
+            }
             if (name == "32-cadence-tap") Assert.Single(s!.Targets);    // one device found: one Pair button
             if (name == "50-select-profile")
             {

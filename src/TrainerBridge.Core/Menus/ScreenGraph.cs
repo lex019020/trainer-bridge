@@ -48,6 +48,10 @@ public static class ScreenGraph
         new(Login, "Email|Password|show password|Remember Me", [Login]),
         new(Login, "Login", [Devices, Home, Login], Slow: true),   // a wrong password stays here
         new(Login, "back", [SelectProfile]),
+        // hold Z, then A: the bridge goes on by itself to a power button (MyWhooshCloser)
+        new(Login, "close MyWhoosh", [Login, SelectProfile, Closed]),
+        new(Devices, "close MyWhoosh", [Devices, Settings, SettingsEquipment, Closed]),
+        new(Devices, "settings", [Settings, SettingsEquipment]),
         // the password reset and the sign-up: not seen yet (where they lead is logged with a screenshot when they show)
         new(Login, "Forgot password?|Create an account", []),
         new(Devices, "Next", [Home, .. Loadings]),
@@ -101,16 +105,17 @@ public static class ScreenGraph
         new(Calendar, "*", [CalendarDay]),
         new(CalendarDay, "back", [Calendar]),
         new(CalendarDay, "next day|previous day", [CalendarDay]),
-        new(CalendarDay, "Load", [Worlds, .. Loadings, Ride], Slow: true), // a planned workout: its world first
+        new(CalendarDay, "scroll down|scroll up", [CalendarDay]),
+        new(CalendarDay, "Load|Load *", [Worlds, .. Loadings, Ride], Slow: true), // a planned workout: its world first
 
         // settings
         new(Settings, "Equipment", [SettingsEquipment]),
         new(Settings, "General", [Settings]),
-        new(Settings, "Save|Cancel", [Home, Paused, Ride]),   // opened from the pause menu: back to the ride itself (seen 2026-11-26)
+        new(Settings, "Save|Cancel", [Home, Paused, Ride, Devices]),   // opened from the pause menu: back to the ride itself (seen 2026-11-26)
         new(Settings, "close MyWhoosh", [Closed]),
         new(SettingsEquipment, "General", [Settings]),
         new(SettingsEquipment, "Equipment|Gradient*|Gear Step*", [SettingsEquipment]),
-        new(SettingsEquipment, "Save|Cancel", [Home, Paused, Ride]),
+        new(SettingsEquipment, "Save|Cancel", [Home, Paused, Ride, Devices]),
         new(SettingsEquipment, "close MyWhoosh", [Closed]),
 
         // events, garage

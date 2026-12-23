@@ -75,8 +75,10 @@ public class RideFinisherTests
             .SelectMany(s => new[] { MenuKey.Main, MenuKey.HoldZ, MenuKey.HoldA, MenuKey.HoldB }
                 .Where(k => s.Hold(k) is { ConfirmWith: not null }).Select(k => (Screen: s, Key: k)))
             .ToList();
-        // closing MyWhoosh from both settings screens, save and exit from the pause menu and the workout summary
-        Assert.Equal(["paused HoldB", "settings HoldZ", "settings: equipment HoldZ", "workout summary HoldB"],
+        // closing MyWhoosh from the start's screens and both settings screens, save and exit from the pause menu and the
+        // workout summary
+        Assert.Equal(["devices HoldZ", "login HoldZ", "paused HoldB", "select profile HoldZ", "settings HoldZ",
+            "settings: equipment HoldZ", "workout summary HoldB"],
             asking.Select(a => $"{a.Screen.Name} {a.Key}").Order().ToArray());
 
         // what each button sends while the question waits (the bridge asks AwaitsConfirm on the press)
@@ -111,7 +113,7 @@ public class RideFinisherTests
                     var target = s.Hold(hold)!;
                     if (target.Command is { } cmd) Assert.Equal(cmd, command);
                     else Assert.True(clicks > 0, $"{s.Name}: {button} clicks {target.Name}: {result}");
-                    Assert.Equal(target.Name == "close MyWhoosh", closing);
+                    Assert.Equal(target.Name == "close MyWhoosh" && target.Command is null, closing);   // (by command: at the power button)
                 }
                 else
                 {

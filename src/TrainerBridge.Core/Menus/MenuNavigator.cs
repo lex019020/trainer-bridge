@@ -26,10 +26,16 @@ public sealed class ProbeReader(IScreen screen)
     /// <summary>The captured screen itself (to find the buttons' outlines in).</summary>
     public ScreenPixels Pixels => new(Frame, _stride, _size.W, _size.H);
 
-    /// <summary>Average colour 0xRRGGBB of the (2r+1)² pixels around (x, y).</summary>
+    /// <summary>
+    /// Average colour 0xRRGGBB of the (2r+1)² reference pixels around (x, y). On a bigger screen as much of the picture
+    /// is averaged, so more pixels: at 2560×1440 the fixed 7×7 saw less of the thin power and settings icons, and the
+    /// profile selection and the device screen were not recognised.
+    /// </summary>
     public int Rgb(int x, int y, int r = 3)
     {
         if (_cache.TryGetValue((x, y, r), out var hit)) return hit;
+        var key = (x, y, r);
+        r = Math.Max(r, (int)Math.Round(r * ScaleX));
         var (w, h) = _size;
         int sx = Math.Clamp((int)Math.Round(x * ScaleX) - r, 0, Math.Max(0, w - 2 * r - 1));
         int sy = Math.Clamp((int)Math.Round(y * ScaleY) - r, 0, Math.Max(0, h - 2 * r - 1));
@@ -44,7 +50,7 @@ public sealed class ProbeReader(IScreen screen)
             }
         int count = n * n;
         int rgb = (int)(red / count) << 16 | (int)(g / count) << 8 | (int)(b / count);
-        _cache[(x, y, r)] = rgb;
+        _cache[key] = rgb;
         return rgb;
     }
 
@@ -253,8 +259,6 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
     MenuState? Build(ProbeReader r, MenuScreen? chosen, bool keep)
     {
         if (chosen is not { } s) return null;
-        if (s.MainShown is { } shown && s.Main is { } main && !r.Matches(shown, MenuScreens.Tolerance))
-            s = s with { Main = null, Targets = [.. s.Targets.Where(t => t.Name != main.Name)] };
         // MyWhoosh's own focus needs OpenBikeControl: while that is off, the screen's items are clicked instead
         if (s.Obc is not null && s.WithoutObc is { } mouse && !ObcOn) s = s with { Obc = null, Dynamic = mouse };
         // things found on the screen first (cards, devices), then the fixed ones (scroll, month arrows)
@@ -262,6 +266,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         // a main button among the found items (the first profile card) is pressed where it was found
         if (s.Main is { } fixedMain && targets.FirstOrDefault(t => t.Name == fixedMain.Name) is { } found && found != fixedMain)
             s = s with { Main = found };
+        else if (s.MainFound && s.Main is { } absent && targets.All(t => t.Name != absent.Name)) s = s with { Main = null };
         var pending = _pending is not null && (_pendingScreen != s.Name || Now - _pendingUtc > MenuTiming.ConfirmWindow) ? null : _pending;
         if (keep) _pending = pending;
         int i = _index.GetValueOrDefault(s.Name);
@@ -285,15 +290,17 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             }
         }
         int at = targets.Count == 0 ? 0 : Math.Clamp(i, 0, targets.Count - 1);
-        return FramedProfileIsMain(new MenuState(s, targets, at, pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels });
+        return FramedIsMain(new MenuState(s, targets, at, pending, r.ScaleX, r.ScaleY) { Pixels = r.Pixels });
     }
 
     /// <summary>
-    /// Choosing a profile: Y (held or the main button) opens the framed one, and the hints show it there (Y held opened
-    /// the first profile while the frame was on the second, and MyWhoosh was closed and started again twice, 2026-12-01).
+    /// Choosing a profile, or one of a day's workouts: Y (held or the main button) takes the framed one, and the hints
+    /// show it there (Y held opened the first profile while the frame was on the second, and MyWhoosh was closed and
+    /// started again twice, 2026-12-01).
     /// </summary>
-    static MenuState FramedProfileIsMain(MenuState st) =>
-        st.Screen.Name == ScreenName.SelectProfile && st.Current is { } framed && framed.Name.StartsWith("profile ")
+    static MenuState FramedIsMain(MenuState st) =>
+        st.Current is { } framed && (st.Screen.Name == ScreenName.SelectProfile && framed.Name.StartsWith("profile ")
+                                     || st.Screen.Name == ScreenName.CalendarDay && framed.Name.StartsWith("Load"))
             ? st with { Screen = st.Screen with { Main = framed } }
             : st;
 
@@ -391,7 +398,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                     if (_via is { } via) Expect(s.Screen.Name, via);
                     if (move && s.Screen.Obc is null && _index.TryGetValue(s.Screen.Name, out var i))
                     {
-                        Last = FramedProfileIsMain(s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending });
+                        Last = FramedIsMain(s with { Index = Math.Clamp(i, 0, Math.Max(0, s.Targets.Count - 1)), Pending = _pending });
                         _lastUtc = Now;
                     }
                     else ObserveLocked(out _);
@@ -710,7 +717,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
                 return "nothing asked here";   // (a question was answered above)
             default:
                 _pending = null;
-                // (choosing a profile: the main button is the framed profile, FramedProfileIsMain)
+                // (choosing a profile or a day's workout: the main button is the framed one, FramedIsMain)
                 return s.Screen.Main is { } main ? Click(s, main) : "no main button here";
         }
     }
@@ -835,7 +842,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         _at = (a.Cx, a.Cy);
         _clicks++;
         _via = t.Name;
-        if (t.Name == "close MyWhoosh") MyWhooshClosing?.Invoke();
+        if (t.Name == MenuScreens.CloseMyWhoosh) MyWhooshClosing?.Invoke();
         return $"clicked {t.Name} at {a.Cx},{a.Cy}";
     }
 
@@ -861,6 +868,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             Log.Info($"menu: clicked {t.Name} at {a.Cx},{a.Cy}");
             Pressed(Here, t.Name, (a.Cx, a.Cy));
         }
+        if (t.Name == MenuScreens.CloseMyWhoosh) MyWhooshClosing?.Invoke();
         RaiseClicked();
         return true;
     }

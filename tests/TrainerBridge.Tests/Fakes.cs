@@ -36,6 +36,14 @@ sealed class FakeScreen : IScreen
 
     public void Fill(int x, int y, int w, int h, int rgb) => Fill(_px, x, y, w, h, rgb);
 
+    /// <summary>Copies a part of the picture to another place in it (not onto itself).</summary>
+    public void Copy(int x, int y, int w, int h, int toX, int toY)
+    {
+        var px = _px;
+        for (int row = 0; row < Math.Min(h, H - toY); row++)
+            Array.Copy(px, ((y + row) * W + x) * 4, px, ((toY + row) * W + toX) * 4, w * 4);
+    }
+
     static void Fill(byte[] px, int x, int y, int w, int h, int rgb)
     {
         for (int yy = Math.Max(0, y); yy < Math.Min(H, y + h); yy++)
@@ -94,6 +102,24 @@ sealed class FakePointer(Action<(int X, int Y)>? onClick = null) : IPointer
 
     public void Wheel(int x, int y, int notches, bool horizontal = false) { lock (Other) Other.Add($"wheel {x},{y} {notches}{(horizontal ? " h" : "")}"); }
     public void Drag(int x1, int y1, int x2, int y2, int ms = 300) { lock (Other) Other.Add($"drag {x1},{y1} {x2},{y2}"); }
+}
+
+/// <summary>The same picture on a bigger screen (nearest pixel).</summary>
+sealed class BiggerScreen(FakeScreen small, int w, int h) : IScreen
+{
+    public (int Width, int Height) Size => (w, h);
+
+    public byte[] Capture(int x, int y, int width, int height, out int stride)
+    {
+        stride = width * 4;
+        var px = new byte[stride * height];
+        for (int row = 0; row < height; row++)
+            for (int col = 0; col < width; col++)
+                Array.Copy(small.Px, ((y + row) * FakeScreen.H / h * FakeScreen.W + (x + col) * FakeScreen.W / w) * 4, px, row * stride + col * 4, 4);
+        return px;
+    }
+
+    public string SaveJpeg(string dir, string tag) => "";
 }
 
 /// <summary>The window in front (MyWhoosh unless told otherwise).</summary>

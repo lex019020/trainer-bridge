@@ -87,11 +87,11 @@ public sealed record MenuScreen(
     MenuTarget? HoldB = null,
     LegendPlace? Legend = null,
     Func<ProbeReader, IReadOnlyList<MenuTarget>>? WithoutObc = null,
-    Probe? MainShown = null,
+    bool MainFound = false,
     bool NoRetry = false)
 {
-    // MainShown: the main button is on the screen only when this probe matches (Load on a calendar day with a workout);
-    // otherwise the main button and its item are left out
+    // MainFound: the main button is on the screen only when it is among the found items (Load on a calendar day with a
+    // workout to ride); otherwise there is none
     // WithoutObc: on a screen with OpenBikeControl focus (Obc), the items to click instead while MyWhoosh has not
     // turned the OpenBikeControl remote on (that is done on the device screen, once per session)
     // NoRetry: a second press could undo or confirm something here (a pairing, a question, a field, closing MyWhoosh):
@@ -135,10 +135,14 @@ public static class MenuScreens
     public const string AutoSetup = "auto setup";
     /// <summary>The bridge command that ends the ride, uploads it and goes on to the home screen (<see cref="RideFinisher"/>).</summary>
     public const string SaveAndExit = "save and exit";
+    /// <summary>The item that closes MyWhoosh, and the bridge command that gets there from a screen without it (<see cref="MyWhooshCloser"/>).</summary>
+    public const string CloseMyWhoosh = "close MyWhoosh";
     static readonly MenuTarget SettingsCancel = T("Cancel", 1246, 964, 286, 82);
     static readonly MenuTarget SettingsSave = T("Save", 1578, 964, 285, 82);
     /// <summary>Settings: closing MyWhoosh takes two different buttons: hold Z, then A (MyWhoosh closes without asking).</summary>
-    static readonly MenuTarget CloseNow = new("close MyWhoosh", new Area(1584, 19, 63, 64), ConfirmWith: MenuKey.Right);
+    static readonly MenuTarget CloseNow = new(CloseMyWhoosh, new Area(1584, 19, 63, 64), ConfirmWith: MenuKey.Right);
+    /// <summary>The settings icon of the device screen at the start (the way to the power button from there).</summary>
+    public static readonly MenuTarget DevicesSettings = T("settings", 1781, 40, 80, 80);
     /// <summary>Settings: along the bottom bar, over Reset H/W Save Data (the bridge does not press it).</summary>
     static readonly LegendPlace SettingsLegend = new(650, 1005);
     /// <summary>The question's No / Yes (the auto setup answers Yes to "OpenBikeControl instance found…").</summary>
@@ -315,14 +319,17 @@ public static class MenuScreens
         Legend: new(960, 1019));           // under End Ride / Resume Ride, at the bottom edge of the panel
 
     static readonly MenuTarget CalendarDayLoad = T("Load", 1580, 447, 289, 63);
+    static readonly MenuTarget CalendarNextDay = T("next day", 1778, 32, 55, 55), CalendarPreviousDay = T("previous day", 1344, 32, 56, 55);
 
     public static readonly MenuScreen CalendarPanel = new(ScreenName.CalendarDay,
-        [P(30, 30, 0x3B4254), P(1700, 900, 0xD1E8F0), P(1371, 59, 0xA7ACB1), P(1805, 59, 0xA4A7AB)],
-        [T("next day", 1778, 32, 55, 55), T("previous day", 1344, 32, 56, 55), CalendarDayLoad with { Confirm = true }],
+        // the panel's own colour is read left of the cards: a second workout's card covers the free space below the first
+        [P(30, 30, 0x3B4254), P(1270, 900, 0xD1E8F0), P(1371, 59, 0xA7ACB1), P(1805, 59, 0xA4A7AB)],
+        [],
         Back: BackArrow,
         Main: CalendarDayLoad,
+        Dynamic: DayWorkouts,
         Legend: new(620, 1018),            // over the bottom week of the calendar beside the panel
-        MainShown: P(1700, 460, 0xDB6B2F)); // orange Load: not on an empty day (dashed "+") nor a past one (faded)
+        MainFound: true);                  // no Load on an empty day (dashed "+") nor on a past one (faded)
 
     // not on the day headers (today's is blue) nor on the month's name: the month buttons and the line under Week Result
     public static readonly MenuScreen Calendar = new(ScreenName.Calendar,
@@ -518,6 +525,8 @@ public static class MenuScreens
         NoRetry: true,
         Legend: new(800, 980));            // left of Skip / Re-Scan
 
+    static readonly MenuTarget SelectProfileClose = T(CloseMyWhoosh, 1485, 27, 78, 78);
+
     /// <summary>
     /// After MyWhoosh starts: the profile cards (Y enters the first), the dashed card with a "+" (another account: the
     /// login screen) and the power button. The cards are found on the screen (<see cref="ProfileCards"/>): their number
@@ -525,8 +534,10 @@ public static class MenuScreens
     /// </summary>
     public static readonly MenuScreen SelectProfile = new(ScreenName.SelectProfile,
         [P(82, 65, 0x6A737E), P(1523, 64, 0xBCBEC1), P(300, 500, 0xF3F4F6), P(1732, 64, 0xD1D4D7)],
-        [T("close MyWhoosh", 1485, 27, 78, 78, confirm: true)],
+        [SelectProfileClose with { Confirm = true }],
         Main: T("profile 1", 586, 217, 355, 563),
+        // hold Z, then A: the same way out as from the settings
+        HoldZ: SelectProfileClose with { ConfirmWith = MenuKey.Right },
         Dynamic: ProfileCards,
         NoRetry: true,
         Legend: new(960, 895));            // between the profile card and "Tap to enter your profile"
@@ -545,6 +556,8 @@ public static class MenuScreens
          T("Create an account", 201, 766, 700, 80)],
         Back: BackArrow,
         Main: LoginButton,
+        // hold Z, then A: back to the profiles and their power button (MyWhooshCloser)
+        HoldZ: BackArrow with { Name = CloseMyWhoosh, Command = CloseMyWhoosh, ConfirmWith = MenuKey.Right },
         NoRetry: true,
         Legend: new(550, 950));            // under Create an account
 
@@ -561,6 +574,8 @@ public static class MenuScreens
         [DevicesNext],
         Back: DevicesNext,
         Main: DevicesNext,
+        // hold Z, then A: the settings and their power button (MyWhooshCloser); there is none on this screen
+        HoldZ: DevicesSettings with { Name = CloseMyWhoosh, Command = CloseMyWhoosh, ConfirmWith = MenuKey.Right },
         // hold A: connect what is still unconnected (OpenBikeControl, the blue tiles), see AutoConnect
         HoldA: DevicesAutoSetup,
         Dynamic: r => [.. FindDeviceTiles(r).Select(t => t.ToTarget())],
@@ -720,6 +735,44 @@ public static class MenuScreens
         int RowOf(int y) => merged.FindLastIndex(m => m <= y + 60) + 1;
         return [.. cards.OrderBy(k => k.Row).ThenBy(k => k.Col).Select(k => new MenuTarget($"day {k.Col + 1} of row {RowOf(k.Row)}", k.Area))];
     }
+
+    /// <summary>
+    /// The day beside the calendar: its workouts are cards one under the other, each with its own Load (the second about
+    /// 433 px below the first), in a list that scrolls. The orange Loads that show are found on the screen; the scroll
+    /// strips are there only when there is more than one card or part of one (a single workout needs none).
+    /// </summary>
+    static IReadOnlyList<MenuTarget> DayWorkouts(ProbeReader r)
+    {
+        const int top = 100, loadX = 1700, gapX = 1574, cardX = 1300, firstCard = 127;
+        var loads = new List<MenuTarget>();
+        foreach (var (start, length) in Runs(Height - top, i => LoadOrange(r.Rgb(loadX, top + i, 1)), gap: 2, minLength: DayLoadMin))
+        {
+            // the white gap between Reschedule and Load beside it: an orange interval of the workout's chart has none
+            if (length > DayLoadMax || !Rgb.IsWhite(r.Rgb(gapX, top + Mid(start, length), 1), CalendarCardPure)) continue;
+            loads.Add(CalendarDayLoad with
+            {
+                Name = loads.Count == 0 ? CalendarDayLoad.Name : $"{CalendarDayLoad.Name} {loads.Count + 1}",
+                Area = CalendarDayLoad.Area with { Y = top + start }, Confirm = true,
+            });
+        }
+        // the cards' white left margin (a past day's is greyer, the panel around is light blue)
+        var cards = Runs(Height - top, i => DayCard(r.Rgb(cardX, top + i, 1)), gap: 4, minLength: 30);
+        bool more = cards.Count > 1
+            || cards.Count == 1 && (Math.Abs(top + cards[0].Start - firstCard) > 8 || top + cards[0].Start + cards[0].Length > Height - 8);
+        return [.. loads, CalendarNextDay, CalendarPreviousDay, .. more ? DayScroll : []];
+
+        static bool LoadOrange(int c) => Rgb.R(c) >= 190 && Rgb.G(c) is >= 80 and <= 135 && Rgb.B(c) <= 95;
+        static bool DayCard(int c) => Rgb.IsWhite(c, 230) && Rgb.B(c) - Rgb.R(c) <= 8;
+    }
+
+    /// <summary>How tall a day's Load is, a little either way.</summary>
+    const int DayLoadMin = 52, DayLoadMax = 74;
+    /// <summary>The day's list under its header (how far one notch moves it is not known yet).</summary>
+    static readonly MenuTarget[] DayScroll =
+    [
+        new("scroll down", new Area(1292, 1052, 593, 24), Wheel: -6, WheelAt: new Area(1292, 560, 593, 80)),
+        new("scroll up", new Area(1292, 100, 593, 16), Wheel: +6, WheelAt: new Area(1292, 560, 593, 80)),
+    ];
 
     /// <summary>Visible workout cards: white boxes in the two rows of the grid (partly hidden ones count when at least 200 px show).</summary>
     static IReadOnlyList<MenuTarget> WorkoutCards(ProbeReader r)

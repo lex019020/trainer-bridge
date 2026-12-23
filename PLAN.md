@@ -379,6 +379,11 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      a panel on the right: the day with arrows ‹ (1371, 59) › (1805, 59), a card (for workouts from Intervals.icu) with
      Load (1724, 479). Load leads to the world carousel (the title is the workout's name), then routes and Ride. ERG is
      toggled in the ride's bottom menu (the ☰ button beside the emoji one).
+     Several workouts on a day (2026-12-23, not seen live yet: from the picture in MyWhoosh's 3.9.0 announcement, whose
+     layout matches ours): the month shows one card and a "1+ Activity" label; the day's panel has the cards one under
+     the other, 433 px apart, each with its own Load, in a list with a scroll bar. The panel's old probe lay under the
+     second card, so such a day was not recognised at all. The bridge finds every orange Load that shows. To check live:
+     whether the mouse wheel scrolls the list and how far a notch goes.
    - Settings: tabs General, Equipment (Gradient — a slider 1257–1685 at y 249, Gear Step Size, Virtual Shifting,
      Direct Connect), Sound, Classic Trainer, Graphics, Privacy, Devices; at the bottom Reset H/W Save Data, Cancel (1389, 1005),
      Save; at the top Logout and the power button — do not include them in navigation from the Click.
