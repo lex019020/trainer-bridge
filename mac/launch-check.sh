@@ -25,7 +25,13 @@ while [ $# -gt 0 ]; do
 done
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+APP_BIN="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+MATCH_PATTERN="$(basename "$WORK")/TrainerBridge.app/Contents/MacOS/$APP_BIN"
+cleanup() {
+    pkill -f "$MATCH_PATTERN" 2>/dev/null || true
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
 COPY="$WORK/TrainerBridge.app"
 ditto "$APP" "$COPY"
 
@@ -50,10 +56,11 @@ count_starts() {
 }
 STARTS_BEFORE="$(count_starts)"
 
-EXE="$COPY/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$COPY/Contents/Info.plist")"
 MARK="$WORK/started"
 touch "$MARK"
-"$EXE" > "$WORK/out.log" 2>&1 &
+# Launch via LaunchServices (`open`) so macOS TCC uses TrainerBridge.app's own Info.plist
+# (NSBluetoothAlwaysUsageDescription) rather than blaming the parent terminal app.
+open -n -g -W -F -o "$WORK/out.log" --stderr "$WORK/err.log" "$COPY" > "$WORK/open.log" 2>&1 &
 PID=$!
 
 alive=true
@@ -63,12 +70,13 @@ for _ in $(seq "$SECONDS_ALIVE"); do
 done
 
 if [ "$alive" = true ]; then
+    pkill -f "$MATCH_PATTERN" 2>/dev/null || true
     kill "$PID" 2>/dev/null || true
     wait "$PID" 2>/dev/null || true
     # Alive is not enough: its log must show that .NET ran the app's start this time.
     if [ "$(count_starts)" -le "$STARTS_BEFORE" ]; then
         echo "launch check: still running after $SECONDS_ALIVE s, but its log never showed the start" >&2
-        tail -n 40 "$WORK/out.log" >&2 || true
+        tail -n 40 "$WORK/open.log" "$WORK/out.log" "$WORK/err.log" >&2 || true
         exit 1
     fi
     echo "launch check: still running after $SECONDS_ALIVE s and started: OK"
@@ -77,9 +85,14 @@ fi
 
 status=0
 wait "$PID" || status=$?
-echo "launch check: the app died (exit status $status)" >&2
+if [ "$status" -ne 0 ]; then
+    echo "launch check: the app failed to launch or died (open exit status $status)" >&2
+else
+    echo "launch check: the app exited early" >&2
+fi
+sleep 1
 echo "--- stdout/stderr" >&2
-tail -n 40 "$WORK/out.log" >&2 || true
+tail -n 40 "$WORK/open.log" "$WORK/out.log" "$WORK/err.log" >&2 || true
 find "$HOME/.config" "$HOME/Library/Application Support" -path "*TrainerBridge*" -name "*.log" -newer "$MARK" -print0 2>/dev/null |
     while IFS= read -r -d '' log; do
         echo "--- $log" >&2
