@@ -1,4 +1,4 @@
-# Publishes the one-page website (site/) to GitHub Pages: https://lex019020.github.io/trainer-bridge/
+# Publishes the website (site/) to GitHub Pages: https://lex019020.github.io/trainer-bridge/
 # The page's images and llms.txt are not kept twice: they are copied in from docs/ and the repository root here, and
 # the page's version (VERSION) comes from Directory.Build.props, so a new release updates the site too.
 name: website
@@ -41,7 +41,7 @@ jobs:
           sed -i "s/LASTMOD/$(git log -1 --format=%cs)/" _site/sitemap.xml
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
           test -n "$version"
-          sed -i "s/VERSION/$version/g" _site/index.html
+          sed -i "s/VERSION/$version/g" _site/*.html
           ls -R _site
 
       - uses: actions/configure-pages@v6
