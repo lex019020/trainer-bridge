@@ -21,5 +21,5 @@ public static class CadenceChoice
             yield return new("PowerSource", PowerSource.Trainer);
     }
 
-    static bool Same(string a, string b) => DeviceScan.Parse(a) is { } x && x == DeviceScan.Parse(b);
+    static bool Same(string a, string b) => DeviceScan.SameAddress(a, b);
 }

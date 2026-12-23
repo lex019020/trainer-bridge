@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-macos</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
+    <ApplicationTitle>Trainer Bridge</ApplicationTitle>
+    <ApplicationId>io.github.lex019020.trainerbridge</ApplicationId>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>$(Version)</ApplicationVersion>
+    <AssemblyName>TrainerBridge.Mac</AssemblyName>
+    <RootNamespace>TrainerBridge.Mac</RootNamespace>
+    <EnableCodeSigning>false</EnableCodeSigning>
+    <CreatePackage>false</CreatePackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TrainerBridge.Core\TrainerBridge.Core.csproj" />
+    <!-- Keep TrainerBridge.Core intact for System.Text.Json / ConfigFile reflection in Release trimmed builds. -->
+    <TrimmerRootAssembly Include="TrainerBridge.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <BundleResource Include="Resources\AppIcon.icns" Link="AppIcon.icns" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,81 @@
+# Separate macOS release pipeline: independent from Windows releases (release.yml / vX.Y.Z).
+# Triggered manually via Actions -> release (macOS) -> Run workflow (never auto-publishes on PR merge).
+# Uses tag prefix "mac-v<version>" and "--latest=false" so GitHub's /releases/latest stays on Windows releases
+# (required by the Windows auto-updater in ReleaseCheck.cs).
+name: release (macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (defaults to mac/VERSION)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
+jobs:
+  release-mac:
+    name: release (macOS Universal)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install macOS workload
+        run: |
+          dotnet workload install macos --skip-manifest-update
+          sdk_ver=$(ls -d "$DOTNET_ROOT"/packs/Microsoft.macOS.Sdk.net10.0_* | sed 's/.*_//' | sort -V | tail -n 1)
+          if [ -d "/Applications/Xcode_${sdk_ver}.app" ]; then
+            xcode_real=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "/Applications/Xcode_${sdk_ver}.app")
+            sudo xcode-select -s "$xcode_real"
+          fi
+          xcodebuild -version
+
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          v="${INPUT_VERSION:-$(tr -d '[:space:]' < mac/VERSION)}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=mac-v$v" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/mac-v$v" >/dev/null 2>&1; then
+            echo "mac-v$v already exists: refusing to overwrite" >&2
+            exit 1
+          fi
+
+      - name: Build Universal DMG + ZIP
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./mac/release.sh
+
+      - name: Publish macOS release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          v="$VERSION"
+          # The text for people (installing, what works) is docs/releases/mac-v<version>.md, as for Windows releases;
+          # GitHub's list of the merged pull requests follows it.
+          notes=()
+          if [ -f "docs/releases/$TAG.md" ]; then notes=(--notes-file "docs/releases/$TAG.md"); fi
+          gh release create "$TAG" \
+            "artifacts/TrainerBridge-$v-macos-universal.dmg" \
+            "artifacts/TrainerBridge-$v-macos-universal.zip" \
+            "artifacts/TrainerBridge-$v-macos-universal.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Trainer Bridge macOS $v" \
+            --latest=false \
+            --generate-notes \
+            ${notes[@]+"${notes[@]}"}

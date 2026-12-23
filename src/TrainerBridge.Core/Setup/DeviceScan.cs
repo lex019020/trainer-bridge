@@ -118,4 +118,15 @@ public sealed class DeviceScan
         if (hex.Length != 12 || !ulong.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)) return null;
         return v;
     }
+
+    /// <summary>
+    /// True when both strings name the same device: either a 48-bit Bluetooth address (Windows) or a CoreBluetooth UUID
+    /// (macOS).
+    /// </summary>
+    public static bool SameAddress(string? a, string? b)
+    {
+        if (Parse(a) is { } ma && Parse(b) is { } mb) return ma == mb;
+        if (Guid.TryParse(a?.Trim(), out var ga) && Guid.TryParse(b?.Trim(), out var gb)) return ga == gb;
+        return false;
+    }
 }
