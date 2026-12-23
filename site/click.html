@@ -54,23 +54,11 @@
       <div class="card">
         <div class="pucks" aria-hidden="true">
           <figure>
-            <svg viewBox="0 0 120 120">
-              <defs><linearGradient id="puck-two" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a4541"/><stop offset="1" stop-color="#1f2624"/></linearGradient></defs>
-              <rect x="25" y="25" width="70" height="70" rx="20" transform="rotate(45 60 60)" fill="url(#puck-two)" stroke="#55635d" stroke-width="2"/>
-              <circle cx="60" cy="60" r="26" fill="#1a201e" stroke="#4d5a55" stroke-width="2"/>
-              <g fill="#cfd8d3"><path d="m60 39 6 7h-12z"/><path d="m60 81-6-7h12z"/><path d="m39 60 7-6v12z"/><path d="m81 60-7 6V54z"/></g>
-              <circle cx="60" cy="60" r="5" fill="#2c3532"/>
-            </svg>
+            <svg><use href="icons.svg#p-left"/></svg>
             <figcaption>Left Click<span>− and arrows</span></figcaption>
           </figure>
           <figure>
-            <svg viewBox="0 0 120 120">
-              <rect x="25" y="25" width="70" height="70" rx="20" transform="rotate(45 60 60)" fill="url(#puck-two)" stroke="#55635d" stroke-width="2"/>
-              <g stroke="#56645e" stroke-width="1.5" font-family="Bahnschrift, 'Segoe UI', sans-serif" font-weight="700" font-size="13" text-anchor="middle">
-                <circle cx="60" cy="37" r="11" fill="#2a3330"/><circle cx="37" cy="60" r="11" fill="#2a3330"/><circle cx="83" cy="60" r="11" fill="#2a3330"/><circle cx="60" cy="83" r="11" fill="#c2407f" stroke="#e070a6"/>
-                <g stroke="none" fill="#eef3f0"><text x="60" y="41.5">Y</text><text x="37" y="64.5">Z</text><text x="83" y="64.5">A</text><text x="60" y="87.5">B</text></g>
-              </g>
-            </svg>
+            <svg><use href="icons.svg#p-right"/></svg>
             <figcaption>Right Click<span>+ and Y, Z, A, B</span></figcaption>
           </figure>
         </div>
@@ -81,12 +69,12 @@
           <dt><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd></dt><dd>at a junction left, straight, right</dd>
           <dt><kbd>←</kbd><kbd>→</kbd> held</dt><dd>steer</dd>
           <dt><kbd class="b">B</kbd> held</dt><dd>3 s: SIM, FLAT or ERG</dd>
-          <dt><kbd>Y</kbd> held</dt><dd>pause</dd>
+          <dt><kbd class="y">Y</kbd> held</dt><dd>pause</dd>
           <dt class="keys-head">In the menus</dt>
           <dt><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></dt><dd>move the frame</dd>
           <dt><kbd class="g">+</kbd></dt><dd>presses the framed button</dd>
           <dt><kbd class="g">−</kbd></dt><dd>back</dd>
-          <dt><kbd>Y</kbd> held</dt><dd>the screen's main button</dd>
+          <dt><kbd class="y">Y</kbd> held</dt><dd>the screen's main button</dd>
         </dl>
         <p class="note"><svg class="i"><use href="icons.svg#i-battery"/></svg><span>The gear window shows each Click's link and warns when a battery is at 25 % or less.</span></p>
       </div>
@@ -123,14 +111,7 @@
       <div class="card">
         <div class="pucks" aria-hidden="true">
           <figure>
-            <svg viewBox="0 0 120 120">
-              <defs><linearGradient id="puck-one" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a4541"/><stop offset="1" stop-color="#1f2624"/></linearGradient></defs>
-              <rect x="25" y="25" width="70" height="70" rx="20" transform="rotate(45 60 60)" fill="url(#puck-one)" stroke="#55635d" stroke-width="2"/>
-              <g stroke="#56645e" stroke-width="1.5" font-family="Bahnschrift, 'Segoe UI', sans-serif" font-weight="700" font-size="13" text-anchor="middle">
-                <circle cx="60" cy="37" r="11" fill="#2a3330"/><circle cx="37" cy="60" r="11" fill="#2a3330"/><circle cx="83" cy="60" r="11" fill="#2a3330"/><circle cx="60" cy="83" r="11" fill="#c2407f" stroke="#e070a6"/>
-                <g stroke="none" fill="#eef3f0"><text x="60" y="41.5">Y</text><text x="37" y="64.5">Z</text><text x="83" y="64.5">A</text><text x="60" y="87.5">B</text></g>
-              </g>
-            </svg>
+            <svg><use href="icons.svg#p-right"/></svg>
             <figcaption>Right Click<span>+ and Y, Z, A, B</span></figcaption>
           </figure>
         </div>
@@ -138,15 +119,15 @@
           <dt class="keys-head">Riding</dt>
           <dt><kbd class="g">+</kbd></dt><dd>a harder gear; in a workout +5 %, in your own ERG +10 W</dd>
           <dt><kbd class="b">B</kbd></dt><dd>an easier gear; −5 %, −10 W</dd>
-          <dt><kbd>Z</kbd><kbd>Y</kbd><kbd>A</kbd></dt><dd>at a junction left, straight, right</dd>
-          <dt><kbd>Z</kbd><kbd>A</kbd> held</dt><dd>steer</dd>
+          <dt><kbd class="z">Z</kbd><kbd class="y">Y</kbd><kbd class="a">A</kbd></dt><dd>at a junction left, straight, right</dd>
+          <dt><kbd class="z">Z</kbd><kbd class="a">A</kbd> held</dt><dd>steer</dd>
           <dt><kbd class="b">B</kbd> held</dt><dd>3 s: SIM, FLAT or ERG</dd>
-          <dt><kbd>Y</kbd> held</dt><dd>pause</dd>
+          <dt><kbd class="y">Y</kbd> held</dt><dd>pause</dd>
           <dt class="keys-head">In the menus</dt>
-          <dt><kbd>Z</kbd><kbd>Y</kbd><kbd class="b">B</kbd><kbd>A</kbd></dt><dd>move the frame left, up, down, right</dd>
+          <dt><kbd class="z">Z</kbd><kbd class="y">Y</kbd><kbd class="b">B</kbd><kbd class="a">A</kbd></dt><dd>move the frame left, up, down, right</dd>
           <dt><kbd class="g">+</kbd></dt><dd>presses the framed button</dd>
           <dt><kbd class="g">+</kbd> held</dt><dd>back</dd>
-          <dt><kbd>Y</kbd> held</dt><dd>the screen's main button</dd>
+          <dt><kbd class="y">Y</kbd> held</dt><dd>the screen's main button</dd>
         </dl>
         <p class="note"><svg class="i"><use href="icons.svg#i-battery"/></svg><span>The gear window shows the Click's link and warns when its battery is at 25 % or less.</span></p>
       </div>

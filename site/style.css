@@ -87,6 +87,9 @@ h3 { font: 600 20px/1.25 var(--display); margin: 0 0 8px; letter-spacing: .005em
 kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; margin: 0 1px; border-radius: 8px; font: 700 15px/1 var(--display); color: var(--text);
       background: linear-gradient(180deg, #333d39, #252d2a); border: 1px solid #47534e; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .35); vertical-align: 1px; }
 kbd.b { background: linear-gradient(180deg, #d0508e, var(--magenta)); border-color: #e070a6; }
+kbd.y { background: linear-gradient(180deg, #2bb1d0, #1a8ba6); border-color: #4fc3de; }
+kbd.z { background: linear-gradient(180deg, #ee6a3b, #cf4c20); border-color: #f58a63; }
+kbd.a { background: linear-gradient(180deg, #48b864, #2f8f49); border-color: #68cc81; }
 kbd.g { background: linear-gradient(180deg, #a3a9b0, #8e949c); border-color: #b9bec4; color: #14181b; font: 700 18px/1 var(--body); }
 
 .grid.four { grid-template-columns: repeat(4, 1fr); }
@@ -127,7 +130,7 @@ ul.ticks.amber li .i { color: var(--amber); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .pucks { display: flex; justify-content: center; gap: 30px; margin: 4px 0 18px; }
 .pucks figure { margin: 0; text-align: center; }
-.pucks svg { width: 132px; height: 132px; display: block; margin: 0 auto 6px; }
+.pucks svg { width: 160px; height: 160px; display: block; margin: 0 auto 6px; }
 .pucks figcaption { font: 600 15px var(--display); color: var(--text); }
 .pucks figcaption span { display: block; font: 400 12.5px var(--body); color: var(--faint); }
 dl.keys { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: baseline; font-size: 15px; color: var(--muted); }
@@ -222,6 +225,6 @@ footer p { margin: 0 0 8px; }
     .diagram .wide { display: none; }
   .diagram .tall { display: block; max-width: 420px; margin: 0 auto; }
   .pucks { gap: 14px; }
-  .pucks svg { width: 112px; height: 112px; }
+  .pucks svg { width: 132px; height: 132px; }
   dl.keys { gap: 10px 10px; font-size: 14.5px; }
 }

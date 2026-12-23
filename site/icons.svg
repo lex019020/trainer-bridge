@@ -24,4 +24,25 @@
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.3C5.2 16 3 12.6 3 9.6A4.6 4.6 0 0 1 12 7.4a4.6 4.6 0 0 1 9 2.2c0 3-2.2 6.4-9 10.7z"/><path d="M6.6 12h2.6l1.4-2.4 2 4.6 1.5-2.2h3.2"/></symbol>
   <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M22 10.5v3"/><rect x="5" y="9.5" width="4" height="5" rx="1" fill="currentColor"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4.5 12h15M13.5 6l6 6-6 6"/></symbol>
+  <!-- the Clicks as they are, seen from above: the shift button is the tab at the bottom (a 120 by 120 grid) -->
+  <symbol id="p-left" viewBox="0 0 120 120">
+    <g fill="#181d1b" stroke="#4a5852" stroke-width="1.5"><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(45 60 56)"/><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(135 60 56)"/><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(225 60 56)"/><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(315 60 56)"/></g>
+    <rect x="17" y="13" width="86" height="86" rx="27" transform="rotate(45 60 56)" fill="#262e2b" stroke="#5a6963" stroke-width="1.5"/>
+    <path d="M42 93 44 109q1 8 9 8h14q8 0 9-8l2-16" fill="#262e2b" stroke="#5a6963" stroke-width="1.5"/>
+    <path d="M57 16.5q3-1 6 0" fill="none" stroke="#35d6e6" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M48.5 93.5h23M48.5 97.5h23M48.5 109.5h23M48.5 113.5h23" stroke="#46534d" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="0 3.8"/>
+    <rect x="37" y="33" width="46" height="46" rx="9" transform="rotate(45 60 56)" fill="#141918" stroke="#4a5852" stroke-width="1.5"/>
+    <path d="m55.5 39.5 4.5-4.5 4.5 4.5M55.5 72.5l4.5 4.5 4.5-4.5M43.5 51.5 39 56l4.5 4.5M76.5 51.5 81 56l-4.5 4.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M55 103.5h10" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  </symbol>
+  <symbol id="p-right" viewBox="0 0 120 120">
+    <g fill="#181d1b" stroke="#4a5852" stroke-width="1.5"><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(45 60 56)"/><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(135 60 56)"/><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(225 60 56)"/><rect x="51" y="5" width="18" height="14" rx="3.5" transform="rotate(315 60 56)"/></g>
+    <rect x="17" y="13" width="86" height="86" rx="27" transform="rotate(45 60 56)" fill="#262e2b" stroke="#5a6963" stroke-width="1.5"/>
+    <path d="M42 93 44 109q1 8 9 8h14q8 0 9-8l2-16" fill="#262e2b" stroke="#5a6963" stroke-width="1.5"/>
+    <path d="M57 16.5q3-1 6 0" fill="none" stroke="#35d6e6" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M48.5 93.5h23M48.5 97.5h23M48.5 109.5h23M48.5 113.5h23" stroke="#46534d" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="0 3.8"/>
+    <rect x="37" y="33" width="46" height="46" rx="9" transform="rotate(45 60 56)" fill="#141918" stroke="#4a5852" stroke-width="1.5"/>
+    <g font-family="Bahnschrift, 'Segoe UI', sans-serif" font-weight="700" font-size="12.5" text-anchor="middle" fill="#fff"><circle cx="60" cy="37" r="9.5" fill="#1f9fbd" stroke="#0d1110" stroke-width="1.5"/><text x="60" y="41.3">Y</text><circle cx="41" cy="56" r="9.5" fill="#e2582a" stroke="#0d1110" stroke-width="1.5"/><text x="41" y="60.3">Z</text><circle cx="79" cy="56" r="9.5" fill="#3aa655" stroke="#0d1110" stroke-width="1.5"/><text x="79" y="60.3">A</text><circle cx="60" cy="75" r="9.5" fill="#c2407f" stroke="#0d1110" stroke-width="1.5"/><text x="60" y="79.3">B</text></g>
+    <path d="M55 103.5h10M60 98.5v10" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  </symbol>
 </svg>
