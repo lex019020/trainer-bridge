@@ -46,6 +46,7 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     static readonly TimeSpan BridgeTileDelay = TimeSpan.FromSeconds(3), AfterBridgeTile = TimeSpan.FromSeconds(3);
     readonly HashSet<string> _bridgeTilesDone = new(StringComparer.OrdinalIgnoreCase);
     volatile bool _newSession;   // told by the bridge's connection; the loop clears the set
+    bool _bridgeTilesTold;       // what they showed when there was nothing to pair: said once per session
     readonly TimeSpan _bridgeTileWait = bridgeTileWait ?? TimeSpan.FromSeconds(30);
     bool _bridgeWaitLogged;
     readonly TimeSpan _settle = settle ?? TimeSpan.FromSeconds(15);
@@ -248,12 +249,19 @@ public sealed class AutoConnect(MenuNavigator menus, ScreenWatcher watcher, Func
     bool PairBridgeTile(CancellationToken ct)
     {
         var now = Now;
-        if (_newSession) { _newSession = false; _bridgeTilesDone.Clear(); }
+        if (_newSession) { _newSession = false; _bridgeTilesDone.Clear(); _bridgeTilesTold = false; }
         if (bridgeTiles is not { Count: > 0 } || bridgeInUse?.Invoke() != true || now < _quietUntil
             || (bridgeChanged is not null && now - bridgeChanged() < BridgeTileDelay)
             || (obcAutomatic && !_obcAutoTried && !obcConnected()))   // OpenBikeControl first: its question covers the tiles
             return false;
-        if (Next() is not { } tile) return false;
+        if (Next() is not { } tile)
+        {
+            if (!_bridgeTilesTold)
+                Log.Info("auto connect: nothing to pair with the bridge by itself: " +
+                         string.Join(", ", Tiles().Select(t => $"{t.Name} {t.State}")));
+            _bridgeTilesTold = true;
+            return false;
+        }
         _clock.Sleep(StillBlue, ct);   // (a tile that is connecting shows blue for a second or two)
         if (Next()?.Name != tile.Name) return true;
         _bridgeTilesDone.Add(tile.Name);
