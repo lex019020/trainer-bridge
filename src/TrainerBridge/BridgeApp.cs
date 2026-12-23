@@ -59,7 +59,9 @@ static class BridgeApp
             cfg = BridgeConfig.Load();
             if (string.IsNullOrWhiteSpace(cfg.TrainerAddress)) return 1;
         }
-        Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.FirstGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}");
+        Log.Info($"gears {cfg.GearRatios.Length} ({cfg.GearRatios.First():0.00}..{cfg.GearRatios.Last():0.00}), start {cfg.FirstGear}, mass {cfg.RiderMassKg} kg, CdA {cfg.CdA}, mode {cfg.GearMode}, power source {cfg.PowerSource}" +
+            (cfg.PowerSource == PowerSource.Trainer && cfg.LogPowerMeter && !string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) ? " (the power meter for the ride CSV only)" : "") +
+            (!string.IsNullOrWhiteSpace(cfg.SecondPowerMeterAddress) ? " (a second power meter for the ride CSV)" : ""));
 
         var platform = new WindowsPlatform(parkPointer: cfg.HidePointer, myWhooshLaunch: cfg.MyWhooshLaunch, zwiftLauncher: cfg.ZwiftLauncher);
         var engine = new BridgeEngine(cfg, platform);

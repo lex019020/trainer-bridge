@@ -76,6 +76,20 @@ public sealed class BridgeConfig
     /// </summary>
     public double MeterSmoothingS { get; set; } = 3;
     /// <summary>
+    /// For an experiment, off by default: with <see cref="PowerSource.Trainer"/> the bridge still connects to the power
+    /// meter at <see cref="PowerMeterAddress"/>, only to write its power and cadence in the ride CSV next to the trainer's
+    /// (to see how far the trainer's power drifts over a ride; <c>TrainerBridge power-report</c> sums it up). MyWhoosh
+    /// still gets the trainer's power and cadence, and it cannot pair the meter itself while the bridge holds it (most
+    /// take one connection). With Auto or Meter the bridge holds the meter anyway, and the CSV has its columns then too.
+    /// </summary>
+    public bool LogPowerMeter { get; set; } = false;
+    /// <summary>
+    /// For an experiment: another power meter on the same bike (power pedals next to a crank, say); empty = none. The
+    /// bridge connects to it only to write its power, cadence and left pedal's share in the ride CSV
+    /// (<see cref="RideCsv.Header"/>, <c>meter2_*</c>); nothing of it is sent to MyWhoosh.
+    /// </summary>
+    public string SecondPowerMeterAddress { get; set; } = "";
+    /// <summary>
     /// The cadence sent to MyWhoosh and used by the gears: empty = the trainer's (checked against its flywheel speed), or
     /// the address of a power meter (its crank turns, Cycling Power) or a cadence sensor (Cycling Speed and Cadence) on
     /// the bike. A device that takes one connection (a power meter, usually) stops advertising while the bridge holds it:
@@ -187,6 +201,12 @@ public sealed class BridgeConfig
     public bool AutoConnect { get; set; }
     /// <summary>On the device screen, turn OpenBikeControl on by itself whenever MyWhoosh is not connected to it (no hold of A needed).</summary>
     public bool AutoObc { get; set; } = true;
+    /// <summary>
+    /// On the device screen, pair these tiles with the bridge by themselves once MyWhoosh is connected to it (no hold of A
+    /// needed): MyWhoosh finds its power source and heart rate again at each start, but not these. Leave "cadence" out when
+    /// MyWhoosh takes the cadence from another device; empty = off.
+    /// </summary>
+    public string[] AutoBridgeTiles { get; set; } = ["cadence", "speed / control"];
     public string[] AutoConnectTiles { get; set; } = ["trainer", "power source", "secondary power", "heart rate", "cadence", "speed / control"];
     /// <summary>
     /// While MyWhoosh is not running the Click is left to sleep; when it wakes up (a press), offer to start MyWhoosh:

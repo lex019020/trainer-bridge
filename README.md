@@ -308,6 +308,9 @@ gears will work, but the load may differ from the calculated one; you can adjust
    per session. OpenBikeControl alone needs no hold: whenever a device screen shows (the start one or the one from the
    pause menu) and MyWhoosh is not connected to it, the bridge presses the icon and Yes after 2 s (`AutoObc`, on by
    default), so steering, the world and route lists and the menus work after a setup by hand too.
+   Cadence and the controls need no hold either: MyWhoosh finds its power source and heart rate again at each start, but
+   not these two. 3 s after it connected to the bridge, the bridge pairs each that is still blue with itself, once per
+   session (`AutoBridgeTiles`; leave `cadence` out of it if MyWhoosh takes the cadence from another device).
    **A forgotten bridge.** Tapping a connected tile asks "Forget this device?"; Yes on the trainer tile makes MyWhoosh
    drop the bridge but keep its network connection to it open, and while that is open MyWhoosh leaves the bridge out of
    its device lists. When a device screen shows no power source (Power Source blue) although MyWhoosh has been
@@ -410,6 +413,16 @@ Then, with the bridge running, in the device connection window:
 - `PowerSource`: `Trainer` (default, the bridge does not touch the power meter), `Auto` (the power meter while it
   sends data, otherwise the trainer), `Meter`. `MeterSmoothingS` (3) — the power meter's power is its mean over this
   many seconds (0: each reading as it comes); a single-sided crank's figure swings from one pedal stroke to the next.
+- `LogPowerMeter` (false) — an experiment: with `PowerSource: Trainer` the bridge still connects to the power meter at
+  `PowerMeterAddress`, only to write its power and cadence into the ride log next to the trainer's; MyWhoosh still
+  gets the trainer's power and cadence, and cannot pair that power meter itself (most take one connection).
+  `TrainerBridge.exe power-report` then shows, ride by ride, how far apart the two are and whether the gap grows as the
+  trainer warms up (see "Commands").
+  Any power meter or cadence sensor of the bridge is held only while MyWhoosh runs (or is connected to the bridge from
+  another device): about 10 s after it is closed the meter is let go, so it can fall asleep and its maker's app can
+  connect to it.
+- `SecondPowerMeterAddress` (empty) — for the same experiment, another power meter on the same bike (power pedals next to
+  a crank): the bridge connects to it only to write its power, cadence and left pedal's share into the ride log.
 - `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
   and Cadence) at this address; empty (default): the trainer's. A device that takes one connection (a power meter,
   usually) is not found by MyWhoosh while the bridge holds it: a power meter chosen in Settings sends its power through
@@ -466,7 +479,8 @@ Then, with the bridge running, in the device connection window:
   second; `LowCadenceRpm` (20) — below it the trainer gets a light flat road instead of a power target;
   `CadenceSmoothing` (0.6); `ClickBatteryLowPercent` (25) — when the window warns about a Click's battery.
 - Helpers: `AutoConnect` (false: the device screen connects the missing devices when A is held; true: also by itself,
-  once per MyWhoosh session), `AutoObc` (true: OpenBikeControl is turned on there by itself), `ReadRider` (true: the
+  once per MyWhoosh session), `AutoObc` (true: OpenBikeControl is turned on there by itself), `AutoBridgeTiles`
+  (`["cadence", "speed / control"]`: the tiles paired there with the bridge by themselves; `[]` = none), `ReadRider` (true: the
   profile's name and weight are read), `HidePointer` (true: after the bridge clicks, the mouse pointer goes to the
   bottom right corner instead of back), `FlatAfterWorkout` (true: after a workout the road stays flat until the next
   ride).
@@ -506,9 +520,22 @@ TrainerBridge.exe click X Y / probe X Y # click a point in MyWhoosh / pixel colo
 TrainerBridge.exe log 50                # tail of the running bridge's log
 TrainerBridge.exe trainer-test info     # trainer capabilities (no load)
 TrainerBridge.exe click-test 60         # Click presses to the console
-TrainerBridge.exe meter-test 60         # power meter data to the console
+TrainerBridge.exe meter-test 60         # power meter data to the console (--second: SecondPowerMeterAddress)
+TrainerBridge.exe power-report          # the trainer's power against the power meter's in the last day's ride logs
+TrainerBridge.exe power-report 2026-12-14 --block 10   # ... of that day, in 10-minute blocks (or name the files)
 TrainerBridge.exe dircon-probe          # connect to a DirCon trainer like MyWhoosh does (a check of the server)
 ```
+
+The ride log `logs\ride-YYYY-MM-DD.csv` has a row per second while MyWhoosh rides: the mode, the gear, what the
+trainer was told, its speed, cadence and power (`power`), and, when the bridge holds a power meter (`LogPowerMeter`,
+or `PowerSource` `Auto` / `Meter`), the meter's mean power since the row before (`meter_power`), its cadence
+(`meter_cadence`) and, from a dual-sided one, the left pedal's own watts (`meter_left`); `meter2_*` is the same of the
+meter at `SecondPowerMeterAddress`. Each day has its own file. `power-report` reads them: for each ride (from its first
+pedal stroke; 5 minutes without one begin another) every source's power in blocks of minutes, then each two against each
+other: the gap and how far it wanders, how much it changes per hour at the same power (as the trainer warms up), and,
+when the power varied by 60 W or more, whether it is an offset in watts or a percentage (ride some steps for that). A
+single-sided meter doubles one leg, so its gap holds the legs' balance too: next to a dual-sided meter compare a left-only
+one with that meter's `left x2`.
 
 The `trainer-test power|sim ... --yes` commands change the trainer's load — use them only when someone is pedaling
 the bike and MyWhoosh is not connected to the trainer. The bridge must be closed then (the trainer and the Click hold

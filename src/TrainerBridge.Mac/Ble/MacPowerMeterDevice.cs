@@ -16,7 +16,7 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     readonly PeripheralDelegate _delegate;
     readonly SerialEventDispatcher _events = new();
     readonly CrankCadence _cadence = new();
-    readonly PowerAverage _average = new();
+    readonly PowerAverage _average = new(), _left = new();
 
     CBPeripheral? _peripheral;
     TimeSpan _setupBackoff = MinBackoff;
@@ -25,17 +25,21 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     volatile bool _ready;
     volatile bool _settingUp;
     volatile bool _disposed;
+    /// <summary><see cref="ConnectWhen"/> as the loop saw it last: each change of it is acted on once.</summary>
+    volatile bool _wanted = true;
 
-    public MacPowerMeterDevice(MacBleCentral ble, string address)
+    public MacPowerMeterDevice(MacBleCentral ble, string address, string label = "meter")
     {
+        Label = label;
         _ble = ble;
         PeripheralId = BleUuid.ParsePeripheralId(address);
         _delegate = new PeripheralDelegate(this);
     }
 
-    public string Label => "meter";
+    public string Label { get; }
     public Guid? PeripheralId { get; }
-    public bool Wanted => !_disposed && PeripheralId is not null;
+    public bool Wanted => !_disposed && PeripheralId is not null && _wanted;
+    public Func<bool> ConnectWhen { get; set; } = () => true;
 
     public bool IsReady => _ready;
     public event Action<bool>? ReadyChanged;
@@ -45,6 +49,7 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     public DateTime LastDataUtc { get; private set; }
     public bool IsFresh => _ready && (DateTime.UtcNow - LastDataUtc).TotalSeconds < 4;
     public int? AveragePowerW(double seconds) => _average.Over(seconds, DateTime.UtcNow);
+    public int? AverageLeftW(double seconds) => _left.Over(seconds, DateTime.UtcNow);
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -53,12 +58,25 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
             try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
             return;
         }
+        _wanted = ConnectWhen();
+        if (!_wanted) Log.Info($"{Label}: not needed now, left alone (it can sleep)");
         _ble.Register(this);
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                if (ConnectWhen() is var wanted && wanted != _wanted)
+                {
+                    _wanted = wanted;
+                    Log.Info(wanted ? $"{Label}: needed again" : $"{Label}: not needed now, left alone (it can sleep)");
+                    if (wanted) _ble.EnsureConnected(this);
+                    else
+                    {
+                        _ble.Dispatch(ResetLink);
+                        _ble.Disconnect(this);
+                    }
+                }
                 if (_settingUp && !_ready && DateTime.UtcNow - _setupStartedUtc > SetupTimeout)
                 {
                     _ble.Dispatch(() =>
@@ -76,7 +94,7 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     public void OnConnected(CBPeripheral peripheral)
     {
         if (_disposed) return;
-        Log.Info($"meter: connected ({peripheral.Name ?? PeripheralId.ToString()})");
+        Log.Info($"{Label}: connected ({peripheral.Name ?? PeripheralId.ToString()})");
         _peripheral = peripheral;
         _setupStartedUtc = DateTime.UtcNow;
         _settingUp = true;
@@ -94,7 +112,7 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
         if (_disposed) return;
         var delay = _setupBackoff;
         _setupBackoff = TimeSpan.FromSeconds(Math.Min(_setupBackoff.TotalSeconds * 2, MaxBackoff.TotalSeconds));
-        Log.Warn($"meter: {reason}; reconnecting in {delay.TotalSeconds:0} s");
+        Log.Warn($"{Label}: {reason}; reconnecting in {delay.TotalSeconds:0} s");
         ResetLink();
         _ble.ForceReconnect(this, delay);
     }
@@ -104,6 +122,7 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
         _settingUp = false;
         _cadence.Reset();
         _average.Clear();
+        _left.Clear();
         SetReady(false);
     }
 
@@ -116,7 +135,7 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
             _events.Post(() =>
             {
                 try { handler(value); }
-                catch (Exception ex) { Log.Warn($"meter: ReadyChanged: {ex.Message}"); }
+                catch (Exception ex) { Log.Warn($"{Label}: ReadyChanged: {ex.Message}"); }
             });
     }
 
@@ -184,6 +203,7 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
         if (m.CrankRevs is { } r && m.CrankEventTime is { } t) _cadence.Feed(r, t, now);
         LastPowerW = m.PowerW;
         _average.Add(m.PowerW, now);
+        if (m.LeftW is { } left) _left.Add((int)Math.Round(left), now);
         LastDataUtc = now;
     }
 
@@ -205,19 +225,19 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     {
         public override void DiscoveredService(CBPeripheral peripheral, NSError? error)
         {
-            try { owner.OnDiscoveredService(peripheral, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
+            try { owner.OnDiscoveredService(peripheral, error); } catch (Exception ex) { Log.Warn($"{owner.Label}: {ex.Message}"); }
         }
         public override void DiscoveredCharacteristics(CBPeripheral peripheral, CBService service, NSError? error)
         {
-            try { owner.OnDiscoveredCharacteristics(peripheral, service, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
+            try { owner.OnDiscoveredCharacteristics(peripheral, service, error); } catch (Exception ex) { Log.Warn($"{owner.Label}: {ex.Message}"); }
         }
         public override void UpdatedNotificationState(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
         {
-            try { owner.OnUpdatedNotificationState(peripheral, characteristic, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
+            try { owner.OnUpdatedNotificationState(peripheral, characteristic, error); } catch (Exception ex) { Log.Warn($"{owner.Label}: {ex.Message}"); }
         }
         public override void UpdatedCharacterteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
         {
-            try { owner.OnUpdatedValue(peripheral, characteristic, error); } catch (Exception ex) { Log.Warn($"meter: {ex.Message}"); }
+            try { owner.OnUpdatedValue(peripheral, characteristic, error); } catch (Exception ex) { Log.Warn($"{owner.Label}: {ex.Message}"); }
         }
     }
 }

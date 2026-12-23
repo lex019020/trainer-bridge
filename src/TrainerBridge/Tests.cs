@@ -146,15 +146,18 @@ static class Tests
     public static async Task<int> MeterTest(string[] a)
     {
         var cfg = BridgeConfig.Load();
-        if (string.IsNullOrWhiteSpace(cfg.PowerMeterAddress)) { Console.WriteLine("No PowerMeterAddress in the config."); return 2; }
+        bool second = a.Contains("--second");
+        a = a.Where(x => x != "--second").ToArray();
+        var address = second ? cfg.SecondPowerMeterAddress : cfg.PowerMeterAddress;
+        if (string.IsNullOrWhiteSpace(address)) { Console.WriteLine($"No {(second ? "SecondPowerMeterAddress" : "PowerMeterAddress")} in the config."); return 2; }
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(Arg(a, 0, 30)));
-        await using var meter = new PowerMeterClient(cfg.PowerMeterAddress);
+        await using var meter = new PowerMeterClient(address, second ? "meter2" : "meter");
         var last = DateTime.MinValue;
         meter.Data += (w, rpm) =>
         {
             if ((DateTime.UtcNow - last).TotalSeconds < 1) return;
             last = DateTime.UtcNow;
-            Log.Info($"meter: {w} W cadence {rpm:0}");
+            Log.Info($"{(second ? "meter2" : "meter")}: {w} W cadence {rpm:0}{(meter.AverageLeftW(3) is { } left ? $", left {left} W (3 s)" : "")}");
         };
         try { await meter.RunAsync(cts.Token); } catch (OperationCanceledException) { }
         return 0;
@@ -246,7 +249,7 @@ static class Tests
         var cfg = BridgeConfig.Load();
         int seconds = Arg(a, 0, 10);
         var ours = new Dictionary<ulong, string>();
-        foreach (var (address, tag) in new[] { (cfg.TrainerAddress, "trainer"), (cfg.ClickAddress, "click"), (cfg.PowerMeterAddress, "meter") })
+        foreach (var (address, tag) in new[] { (cfg.TrainerAddress, "trainer"), (cfg.ClickAddress, "click"), (cfg.PowerMeterAddress, "meter"), (cfg.SecondPowerMeterAddress, "meter2") })
             if (BleUtil.ParseAddress(address) is var v && v != 0) ours[v] = tag;
         var seen = new System.Collections.Concurrent.ConcurrentDictionary<ulong, (string name, short rssi, int count, string kind, string md)>();
         var w = new Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher

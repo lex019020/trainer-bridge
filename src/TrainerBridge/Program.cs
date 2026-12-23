@@ -41,6 +41,7 @@ static class Program
                 "trainer-test" => Tests.TrainerTest(rest).GetAwaiter().GetResult(),
                 "click-test" => Tests.ClickTest(rest).GetAwaiter().GetResult(),
                 "meter-test" => Tests.MeterTest(rest).GetAwaiter().GetResult(),
+                "power-report" => PowerReportCommand(rest),
                 "cinema-test" => Tests.CinemaTest(rest),
                 "dircon-probe" => Tests.DirConProbe(rest).GetAwaiter().GetResult(),
                 "scan" => Tests.Scan(rest).GetAwaiter().GetResult(),
@@ -83,7 +84,10 @@ static class Program
         TrainerBridge trainer-test sim G N --yes     flat simulation with grade G % for N seconds
         TrainerBridge click-test N [--keepalive none|handshake|battery|get|reset|auto] [--every S]
                                   [--left ADDRESS] [--reset-on-lock] [--frames]   (the left puck: lock experiments)
-        TrainerBridge meter-test N          print power meter data for N seconds
+        TrainerBridge meter-test N [--second]   print power meter data for N seconds (--second: SecondPowerMeterAddress)
+        TrainerBridge power-report [DAY|FILE ...] [--block MIN]   the trainer and one or two power meters against each
+                                  other in the ride CSVs (LogPowerMeter, SecondPowerMeterAddress): the gaps, their drift
+                                  over each ride, offset or scale, the legs' balance (default: the last day)
         TrainerBridge dircon-probe [host] [port] [N]   act like MyWhoosh on a DirCon trainer (reads only)
         TrainerBridge update                install a newer release now (the bridge closed)
         TrainerBridge overlay-test N        show the overlay with sample data
@@ -92,6 +96,42 @@ static class Program
         """;
 
     static int Print(string s, int code = 0) { Console.WriteLine(s); return code; }
+
+    /// <summary>
+    /// power-report [DAY|FILE ...] [--block MIN]: <see cref="PowerReport"/> of ride CSVs: files, or days (2026-12-14:
+    /// its ride-2026-12-14*.csv); none: the last day that has one.
+    /// </summary>
+    static int PowerReportCommand(string[] a)
+    {
+        double block = 5;
+        var picks = new List<string>();
+        for (int i = 0; i < a.Length; i++)
+            if (a[i] == "--block" && i + 1 < a.Length && double.TryParse(a[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var b) && b > 0) block = b;
+            else picks.Add(a[i]);
+        var dir = Path.Combine(BridgeConfig.DataDirectory, "logs");
+        var all = Directory.Exists(dir) ? Directory.GetFiles(dir, "ride-*.csv").OrderBy(f => f, StringComparer.Ordinal).ToList() : [];
+        static string Day(string f) => Path.GetFileName(f).Length >= 15 ? Path.GetFileName(f)[5..15] : "";
+        var files = picks.Count == 0
+            ? all.Where(f => all.Count > 0 && Day(f) == Day(all[^1])).ToList()
+            : picks.SelectMany(p => File.Exists(p) ? new[] { p } : all.Where(f => Day(f) == p)).ToList();
+        if (files.Count == 0) return Print($"No ride CSV{(picks.Count > 0 ? " for " + string.Join(' ', picks) : "")} in {dir}", 2);
+        int rides = 0;
+        foreach (var f in files)
+        {
+            var day = DateTime.TryParseExact(Day(f), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+                ? d : File.GetCreationTime(f).Date;
+            string[] lines;
+            using (var r = new StreamReader(new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) lines = r.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries);
+            foreach (var ride in PowerReport.Analyse(lines, day, block))
+            {
+                rides++;
+                Console.WriteLine($"{Path.GetFileName(f)}: {PowerReport.Format(ride, block)}");
+            }
+        }
+        if (rides == 0) return Print($"No ride with a power meter's power in {string.Join(", ", files.Select(Path.GetFileName))} (LogPowerMeter, SecondPowerMeterAddress, or PowerSource Auto)", 1);
+        Console.WriteLine("A single-sided meter doubles one leg: its gap to the others holds the legs' balance too (a left-only one against a dual-sided meter's \"left x2\" does not).");
+        return 0;
+    }
 
     static int OverlayTest(string[] a)
     {

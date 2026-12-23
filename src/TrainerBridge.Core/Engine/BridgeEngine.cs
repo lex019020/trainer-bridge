@@ -22,6 +22,8 @@ public sealed class BridgeEngine : IAsyncDisposable
     /// <summary>The left Click v2, only when LeftClickAddress is set: everything works with the right one alone.</summary>
     readonly IClickDevice? _left;
     readonly IPowerMeterDevice? _meter;
+    /// <summary>Another power meter on the bike, for the ride CSV only (<see cref="BridgeConfig.SecondPowerMeterAddress"/>).</summary>
+    readonly IPowerMeterDevice? _meter2;
     /// <summary>
     /// The cadence's own device (<see cref="BridgeConfig.CadenceAddress"/>): a power meter or a cadence sensor, the power
     /// meter above when it is the same one; else the power meter used for power, if any.
@@ -71,9 +73,11 @@ public sealed class BridgeEngine : IAsyncDisposable
     const int SwitchTakeBackMs = 400;
     SwitchPress? _switchPress;
     readonly DateTime _started = DateTime.UtcNow;
-    /// <summary>When MyWhoosh was last seen running (looked at every 2 s while there is a left Click).</summary>
+    /// <summary>When MyWhoosh was last seen running (looked at every 2 s when a device is held only with it, <see cref="MyWhooshAround"/>).</summary>
     DateTime _myWhooshSeenUtc = DateTime.MinValue, _myWhooshCheckedUtc;
-    bool MyWhooshSeenWithin(TimeSpan t) => DateTime.UtcNow - _myWhooshSeenUtc < t;
+    bool AsksForMyWhoosh => _left is not null || _meter is not null || _meter2 is not null || _cadenceDevice is not null;
+    /// <summary>MyWhoosh is connected to the bridge, from any device, or ran on this computer within <paramref name="t"/>.</summary>
+    bool MyWhooshAround(TimeSpan t) => AppConnected || DateTime.UtcNow - _myWhooshSeenUtc < t;
     /// <summary>When the bridge last had the Zwift app pair the left Click, and last saw the left Click not enabled.</summary>
     DateTime _leftZwiftUtc, _leftNotEnabledUtc;
     /// <summary>The left Click's unlock verdict last looked at (the tick notes when it turns NotEnabled).</summary>
@@ -103,12 +107,27 @@ public sealed class BridgeEngine : IAsyncDisposable
         // the official app's init GET after the handshake (off by default, its effect being measured live)
         foreach (var click in new[] { _click, _left })
             if (click is not null) click.SendInitGet = cfg.ClickSendInitGet;
-        if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && cfg.PowerSource != PowerSource.Trainer)
+        // the power meter for MyWhoosh's power, or only for the ride CSV (LogPowerMeter: the trainer's power still goes out)
+        if (!string.IsNullOrWhiteSpace(cfg.PowerMeterAddress) && (cfg.PowerSource != PowerSource.Trainer || cfg.LogPowerMeter))
             _meter = platform.CreatePowerMeter(cfg.PowerMeterAddress);
-        if (string.IsNullOrWhiteSpace(cfg.CadenceAddress)) _cadenceDevice = _meter;
+        // one device is held once: the same address twice is a mistake in the config
+        if (!string.IsNullOrWhiteSpace(cfg.SecondPowerMeterAddress))
+        {
+            if (_meter is not null && DeviceScan.SameAddress(cfg.SecondPowerMeterAddress, cfg.PowerMeterAddress))
+                Log.Warn("SecondPowerMeterAddress is the power meter's own address: ignored");
+            else _meter2 = platform.CreatePowerMeter(cfg.SecondPowerMeterAddress, "meter2");
+        }
+        // with no cadence device of its own the cadence is the power meter's only when its power is used too
+        if (string.IsNullOrWhiteSpace(cfg.CadenceAddress)) _cadenceDevice = cfg.PowerSource != PowerSource.Trainer ? _meter : null;
         else if (_meter is not null && DeviceScan.SameAddress(cfg.CadenceAddress, cfg.PowerMeterAddress))
             _cadenceDevice = _meter;   // one connection to the meter for both
+        else if (_meter2 is not null && DeviceScan.SameAddress(cfg.CadenceAddress, cfg.SecondPowerMeterAddress))
+            _cadenceDevice = _meter2;
         else (_cadenceDevice, _cadenceOwn) = (platform.CreateCadenceSensor(cfg.CadenceAddress), true);
+        // held only while MyWhoosh runs: most meters take one connection (the maker's app cannot calibrate a held one),
+        // and a held one is slow to fall asleep; a few seconds more, for a restart of MyWhoosh
+        foreach (var device in new[] { _meter, _meter2, _cadenceDevice })
+            if (device is not null) device.ConnectWhen = () => MyWhooshAround(TimeSpan.FromSeconds(10));
         _mdns = platform.CreateMdns();
         Junctions = new JunctionChooser(platform.Screen, platform.Pointer, platform.Foreground);
         Menus = new MenuNavigator(platform.Screen, platform.Pointer, platform.Foreground, TapObc, () => _obc?.ClientCount > 0);
@@ -167,9 +186,9 @@ public sealed class BridgeEngine : IAsyncDisposable
             // kept going (its RESET before the lock) while MyWhoosh runs, its menus before it connects to the bridge
             // included; let go 2 min after MyWhoosh is gone so that it can sleep (connected, it never does: two days of
             // that took its battery from about 80 % to 43 %)
-            _left.KeepAwakeWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromSeconds(5));
+            _left.KeepAwakeWhen = () => MyWhooshAround(TimeSpan.FromSeconds(5));
             // and left to the Zwift app while that pairs it (one app at a time)
-            _left.ConnectWhen = () => Zwift is not { Busy: true } && (AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2)));
+            _left.ConnectWhen = () => Zwift is not { Busy: true } && MyWhooshAround(TimeSpan.FromMinutes(2));
             _left.UnlockHelper = helper;
             // the bridge's own Zwift step paired it lately (within ZwiftUnlockHours, as for the next step) and it was not
             // seen not enabled since: a connection with no challenge at all (a reconnect without a reboot, as right after
@@ -280,6 +299,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         _tasks.Add(Task.Run(() => _click.RunAsync(ct)));
         if (_left is not null) _tasks.Add(Task.Run(() => _left.RunAsync(ct)));
         if (_meter is not null) _tasks.Add(Task.Run(() => _meter.RunAsync(ct)));
+        if (_meter2 is not null) _tasks.Add(Task.Run(() => _meter2.RunAsync(ct)));
         if (_cadenceOwn) _tasks.Add(Task.Run(() => _cadenceDevice!.RunAsync(ct)));
         if (_cfg.MenuNavigation || _cfg.AutoConnect || (_cfg.JunctionClicks && _cfg.JunctionHints)) _tasks.Add(Task.Run(() => Watcher.RunAsync(ct)));
         if (_cfg.AutoConnect || _cfg.MenuNavigation)
@@ -288,7 +308,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             var auto = _autoConnect = new AutoConnect(Menus, Watcher, () => _obc is null || _obc.ClientCount > 0, _cfg.AutoConnectTiles,
                 automatic: _cfg.AutoConnect, bridgeChanged: () => { lock (_gate) return _clientsChangedUtc; },
                 bridgeInUse: () => _dircon?.ClientCount > 0, obcAutomatic: _cfg.AutoObc,
-                dropBridge: () => _dircon?.CloseClients() ?? 0);
+                dropBridge: () => _dircon?.CloseClients() ?? 0, bridgeTiles: _cfg.AutoBridgeTiles);
             Menus.CommandRequested += cmd => { if (cmd == MenuScreens.AutoSetup) auto.RunNow(); };
             // hold B (then A) at the end of a ride: End Ride, Upload, the rewards, on to the home screen
             var finisher = new RideFinisher(Menus, Watcher);
@@ -881,7 +901,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             try
             {
                 Launch?.Tick(_click.IsConnected, AppConnected);
-                if (_left is not null && DateTime.UtcNow - _myWhooshCheckedUtc > TimeSpan.FromSeconds(2))
+                if (AsksForMyWhoosh && DateTime.UtcNow - _myWhooshCheckedUtc > TimeSpan.FromSeconds(2))
                 {
                     _myWhooshCheckedUtc = DateTime.UtcNow;
                     if (_platform.MyWhoosh.IsRunning) _myWhooshSeenUtc = DateTime.UtcNow;
@@ -965,16 +985,24 @@ public sealed class BridgeEngine : IAsyncDisposable
     }
 
     StreamWriter? _rideCsv;
+    /// <summary>The day of the file open now, and its last row: the bridge can run for days, each day's rides in its own file.</summary>
+    DateTime _rideCsvDay, _rideRowUtc;
+    DateTime _rideLineUtc;
 
     /// <summary>
     /// One line per second while MyWhoosh controls the ride: what the trainer was told and what it did, to calibrate
-    /// the gear model against the real trainer (logs/ride-*.csv next to the bridge log).
+    /// the gear model against the real trainer (logs/ride-*.csv next to the bridge log), and the power meter's power
+    /// and cadence when the bridge holds one (<see cref="RideCsv.Header"/>), to compare the two.
     /// </summary>
     void WriteRideLine()
     {
         try
         {
             string line;
+            var now = DateTime.UtcNow;
+            // the meter's mean since the row before (a row is about a second, some a little more): no reading is left out
+            double since = _rideLineUtc == default ? 1 : Math.Clamp((now - _rideLineUtc).TotalSeconds, 0.5, PowerAverage.MaxSeconds);
+            _rideLineUtc = now;
             lock (_gate)
             {
                 var ride = _ride.Snapshot();
@@ -989,20 +1017,36 @@ public sealed class BridgeEngine : IAsyncDisposable
                 };
                 line = string.Join(",", DateTime.Now.ToString("HH:mm:ss"), ride.ModeName, ride.Gear, ride.Ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
                     ride.AppGrade.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), sent,
-                    (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0);
+                    (d?.SpeedKmh ?? 0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), (d?.CadenceRpm ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture), d?.PowerW ?? 0,
+                    MeterColumns(_meter, since), MeterColumns(_meter2, since));
                 line = line.Replace(';', ',');
             }
+            // a new day's first ride begins its own file; a ride that goes on past midnight stays in one
+            if (_rideCsv is not null && _rideCsvDay != DateTime.Today && (now - _rideRowUtc).TotalSeconds > PowerReport.PauseS)
+            {
+                _rideCsv.Dispose();
+                _rideCsv = null;
+            }
+            _rideRowUtc = now;
             if (_rideCsv is null)
             {
-                var dir = Path.Combine(BridgeConfig.DataDirectory, "logs");
-                var path = Path.Combine(dir, $"ride-{DateTime.Now:yyyy-MM-dd}.csv");
-                bool fresh = !File.Exists(path);
+                _rideCsvDay = DateTime.Today;
+                var path = RideCsv.PathFor(Path.Combine(BridgeConfig.DataDirectory, "logs"), DateTime.Now);
+                bool fresh = !File.Exists(path) || new FileInfo(path).Length == 0;
                 _rideCsv = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
-                if (fresh) _rideCsv.WriteLine("time,mode,gear,ratio,app_grade,cmd,grade,crr,cw,watts_or_level,speed_kmh,cadence,power");
+                if (fresh) _rideCsv.WriteLine(RideCsv.Header);
             }
             _rideCsv.WriteLine(line);
         }
         catch (IOException) { }
+    }
+
+    /// <summary>A power meter's columns in the ride CSV: power, cadence, the left pedal's own watts; empty while it sends nothing.</summary>
+    static string MeterColumns(IPowerMeterDevice? meter, double since)
+    {
+        if (meter is not { IsFresh: true }) return ",,";
+        var cadence = DeviceCadence(meter)?.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        return $"{meter.AveragePowerW(since)},{cadence},{meter.AverageLeftW(since)}";
     }
 
     void KeepGear(RiderState rider)
@@ -1197,7 +1241,8 @@ public sealed class BridgeEngine : IAsyncDisposable
                     ClickUnlockMethod.Helper => "the external helper, when there is one",
                     _ => "none",
                 });
-            if (_meter is not null) sb.AppendLine($"meter: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W ({_cfg.MeterSmoothingS:0.#} s: {_meter.AveragePowerW(_cfg.MeterSmoothingS)} W) {_meter.LastCadence:0} rpm");
+            if (_meter is not null) sb.AppendLine($"meter{(_cfg.PowerSource == PowerSource.Trainer ? " (for the ride CSV only)" : "")}: ready {_meter.IsReady}, fresh {_meter.IsFresh}, {_meter.LastPowerW} W ({_cfg.MeterSmoothingS:0.#} s: {_meter.AveragePowerW(_cfg.MeterSmoothingS)} W) {_meter.LastCadence:0} rpm");
+            if (_meter2 is not null) sb.AppendLine($"meter2 (for the ride CSV only): ready {_meter2.IsReady}, fresh {_meter2.IsFresh}, {_meter2.LastPowerW} W (3 s: {_meter2.AveragePowerW(3)} W, left {_meter2.AverageLeftW(3)?.ToString() ?? "?"} W) {_meter2.LastCadence:0} rpm");
             if (_cadenceOwn) sb.AppendLine($"cadence device: ready {_cadenceDevice!.IsReady}, fresh {_cadenceDevice.IsFresh}, {_cadenceDevice.LastCadence:0} rpm");
             if (_cadenceDevice is not null) sb.AppendLine($"cadence from {(DeviceCadence(_cadenceDevice) is null ? "the trainer (the bike's device sends none now)" : _cadenceOwn ? "the cadence device" : "the power meter")}");
             sb.AppendLine($"MyWhoosh: {_dircon?.ClientCount ?? 0} connection(s); mdns {(_mdns.IsRunning ? $"{_mdns.HostName}.local {_mdns.Address}" : $"not registered: {_mdns.Problem ?? "?"}")}");
@@ -1253,6 +1298,7 @@ public sealed class BridgeEngine : IAsyncDisposable
         await _click.DisposeAsync();
         if (_left is not null) await _left.DisposeAsync();
         if (_meter is not null) await _meter.DisposeAsync();
+        if (_meter2 is not null) await _meter2.DisposeAsync();
         if (_cadenceOwn) await _cadenceDevice!.DisposeAsync();
         await _trainer.DisposeAsync();
         Log.Info("stopped");
