@@ -418,6 +418,9 @@ Then, with the bridge running, in the device connection window:
 - `SecondPowerMeterAddress` (empty) — for the same experiment, another power meter on the same bike (power pedals next to
   a crank): the bridge connects to it only to write its power, cadence and left pedal's share into the ride log.
 - `CadenceAddress` — the cadence from a power meter's crank turns (Cycling Power) or a cadence sensor (Cycling Speed
+  Any power meter or cadence sensor of the bridge is held only while MyWhoosh runs (or is connected to the bridge from
+  another device): about 10 s after it is closed the meter is let go, so it can fall asleep and its maker's app can
+  connect to it.
   and Cadence) at this address; empty (default): the trainer's. A device that takes one connection (a power meter,
   usually) is not found by MyWhoosh while the bridge holds it: a power meter chosen in Settings sends its power through
   the bridge too (`PowerMeterAddress`, `PowerSource: Auto`). While it is not connected the trainer's cadence is used,

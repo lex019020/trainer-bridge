@@ -16,6 +16,10 @@ sealed class PowerMeterClient : BleLink, IPowerMeterDevice
 
     public PowerMeterClient(string address, string label = "meter") : base(label, address, waitForAdvertisement: true) { }
 
+    /// <summary>False: the meter is let go (<see cref="ICadenceDevice.ConnectWhen"/>); the test commands always hold it.</summary>
+    public Func<bool> ConnectWhen { get; set; } = () => true;
+    protected override bool Wanted => ConnectWhen();
+
     public event Action<int, double?>? Data;
     public int? LastPowerW { get; private set; }
     public double? LastCadence => _cadence.Rpm;

@@ -25,6 +25,8 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
     volatile bool _ready;
     volatile bool _settingUp;
     volatile bool _disposed;
+    /// <summary><see cref="ConnectWhen"/> as the loop saw it last: each change of it is acted on once.</summary>
+    volatile bool _wanted = true;
 
     public MacPowerMeterDevice(MacBleCentral ble, string address, string label = "meter")
     {
@@ -36,7 +38,8 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
 
     public string Label { get; }
     public Guid? PeripheralId { get; }
-    public bool Wanted => !_disposed && PeripheralId is not null;
+    public bool Wanted => !_disposed && PeripheralId is not null && _wanted;
+    public Func<bool> ConnectWhen { get; set; } = () => true;
 
     public bool IsReady => _ready;
     public event Action<bool>? ReadyChanged;
@@ -55,12 +58,25 @@ sealed class MacPowerMeterDevice : IPowerMeterDevice, IMacBleConsumer
             try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
             return;
         }
+        _wanted = ConnectWhen();
+        if (!_wanted) Log.Info($"{Label}: not needed now, left alone (it can sleep)");
         _ble.Register(this);
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                if (ConnectWhen() is var wanted && wanted != _wanted)
+                {
+                    _wanted = wanted;
+                    Log.Info(wanted ? $"{Label}: needed again" : $"{Label}: not needed now, left alone (it can sleep)");
+                    if (wanted) _ble.EnsureConnected(this);
+                    else
+                    {
+                        _ble.Dispatch(ResetLink);
+                        _ble.Disconnect(this);
+                    }
+                }
                 if (_settingUp && !_ready && DateTime.UtcNow - _setupStartedUtc > SetupTimeout)
                 {
                     _ble.Dispatch(() =>

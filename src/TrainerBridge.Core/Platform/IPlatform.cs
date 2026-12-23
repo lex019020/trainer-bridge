@@ -148,6 +148,11 @@ public interface ICadenceDevice : IDeviceLink
     double? LastCadence { get; }
     /// <summary>Delivered data within the last few seconds.</summary>
     bool IsFresh { get; }
+    /// <summary>
+    /// False: the device is let go, so that it can fall asleep and another app (its maker's own, say) can connect to it;
+    /// true: it is connected whenever it advertises.
+    /// </summary>
+    Func<bool> ConnectWhen { get; set; }
 }
 
 /// <summary>Cycling Power meter on the bike (power and crank cadence).</summary>

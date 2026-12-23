@@ -121,6 +121,7 @@ public class ProtocolTests
         public bool IsReady => ready;
         public double? LastCadence => rpm;
         public bool IsFresh => fresh;
+        public Func<bool> ConnectWhen { get; set; } = () => true;
         public event Action<bool>? ReadyChanged { add { } remove { } }
         public Task RunAsync(CancellationToken ct) => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

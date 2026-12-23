@@ -19,6 +19,10 @@ sealed class CadenceSensorClient : BleLink, ICadenceDevice
 
     public CadenceSensorClient(string address) : base("cadence", address, waitForAdvertisement: true) { }
 
+    /// <summary>False: the device is let go (<see cref="ICadenceDevice.ConnectWhen"/>).</summary>
+    public Func<bool> ConnectWhen { get; set; } = () => true;
+    protected override bool Wanted => ConnectWhen();
+
     public double? LastCadence => _cadence.Rpm;
     public DateTime LastDataUtc { get; private set; }
 

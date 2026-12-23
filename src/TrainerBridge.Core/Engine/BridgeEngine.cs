@@ -73,9 +73,11 @@ public sealed class BridgeEngine : IAsyncDisposable
     const int SwitchTakeBackMs = 400;
     SwitchPress? _switchPress;
     readonly DateTime _started = DateTime.UtcNow;
-    /// <summary>When MyWhoosh was last seen running (looked at every 2 s while there is a left Click).</summary>
+    /// <summary>When MyWhoosh was last seen running (looked at every 2 s when a device is held only with it, <see cref="MyWhooshAround"/>).</summary>
     DateTime _myWhooshSeenUtc = DateTime.MinValue, _myWhooshCheckedUtc;
-    bool MyWhooshSeenWithin(TimeSpan t) => DateTime.UtcNow - _myWhooshSeenUtc < t;
+    bool AsksForMyWhoosh => _left is not null || _meter is not null || _meter2 is not null || _cadenceDevice is not null;
+    /// <summary>MyWhoosh is connected to the bridge, from any device, or ran on this computer within <paramref name="t"/>.</summary>
+    bool MyWhooshAround(TimeSpan t) => AppConnected || DateTime.UtcNow - _myWhooshSeenUtc < t;
     /// <summary>When the bridge last had the Zwift app pair the left Click, and last saw the left Click not enabled.</summary>
     DateTime _leftZwiftUtc, _leftNotEnabledUtc;
     /// <summary>The left Click's unlock verdict last looked at (the tick notes when it turns NotEnabled).</summary>
@@ -122,6 +124,10 @@ public sealed class BridgeEngine : IAsyncDisposable
         else if (_meter2 is not null && DeviceScan.SameAddress(cfg.CadenceAddress, cfg.SecondPowerMeterAddress))
             _cadenceDevice = _meter2;
         else (_cadenceDevice, _cadenceOwn) = (platform.CreateCadenceSensor(cfg.CadenceAddress), true);
+        // held only while MyWhoosh runs: most meters take one connection (the maker's app cannot calibrate a held one),
+        // and a held one is slow to fall asleep; a few seconds more, for a restart of MyWhoosh
+        foreach (var device in new[] { _meter, _meter2, _cadenceDevice })
+            if (device is not null) device.ConnectWhen = () => MyWhooshAround(TimeSpan.FromSeconds(10));
         _mdns = platform.CreateMdns();
         Junctions = new JunctionChooser(platform.Screen, platform.Pointer, platform.Foreground);
         Menus = new MenuNavigator(platform.Screen, platform.Pointer, platform.Foreground, TapObc, () => _obc?.ClientCount > 0);
@@ -180,9 +186,9 @@ public sealed class BridgeEngine : IAsyncDisposable
             // kept going (its RESET before the lock) while MyWhoosh runs, its menus before it connects to the bridge
             // included; let go 2 min after MyWhoosh is gone so that it can sleep (connected, it never does: two days of
             // that took its battery from about 80 % to 43 %)
-            _left.KeepAwakeWhen = () => AppConnected || MyWhooshSeenWithin(TimeSpan.FromSeconds(5));
+            _left.KeepAwakeWhen = () => MyWhooshAround(TimeSpan.FromSeconds(5));
             // and left to the Zwift app while that pairs it (one app at a time)
-            _left.ConnectWhen = () => Zwift is not { Busy: true } && (AppConnected || MyWhooshSeenWithin(TimeSpan.FromMinutes(2)));
+            _left.ConnectWhen = () => Zwift is not { Busy: true } && MyWhooshAround(TimeSpan.FromMinutes(2));
             _left.UnlockHelper = helper;
             // the bridge's own Zwift step paired it lately (within ZwiftUnlockHours, as for the next step) and it was not
             // seen not enabled since: a connection with no challenge at all (a reconnect without a reboot, as right after
@@ -895,7 +901,7 @@ public sealed class BridgeEngine : IAsyncDisposable
             try
             {
                 Launch?.Tick(_click.IsConnected, AppConnected);
-                if (_left is not null && DateTime.UtcNow - _myWhooshCheckedUtc > TimeSpan.FromSeconds(2))
+                if (AsksForMyWhoosh && DateTime.UtcNow - _myWhooshCheckedUtc > TimeSpan.FromSeconds(2))
                 {
                     _myWhooshCheckedUtc = DateTime.UtcNow;
                     if (_platform.MyWhoosh.IsRunning) _myWhooshSeenUtc = DateTime.UtcNow;
