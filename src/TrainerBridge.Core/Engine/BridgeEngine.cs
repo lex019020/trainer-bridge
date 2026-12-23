@@ -294,6 +294,10 @@ public sealed class BridgeEngine : IAsyncDisposable
             var finisher = new RideFinisher(Menus, Watcher);
             Menus.CommandRequested += cmd => { if (cmd == MenuScreens.SaveAndExit) finisher.RunNow(); };
             _tasks.Add(Task.Run(() => finisher.RunAsync(ct)));
+            // hold Z (then A) on the login and the device screen at the start: on to a power button
+            var closer = new MyWhooshCloser(Menus, Watcher);
+            Menus.CommandRequested += cmd => { if (cmd == MenuScreens.CloseMyWhoosh) closer.RunNow(); };
+            _tasks.Add(Task.Run(() => closer.RunAsync(ct)));
             _tasks.Add(Task.Run(() => auto.RunAsync(ct)));
         }
         _tasks.Add(Task.Run(() => TickLoopAsync(_tickCts.Token)));

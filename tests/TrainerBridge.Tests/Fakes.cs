@@ -36,6 +36,14 @@ sealed class FakeScreen : IScreen
 
     public void Fill(int x, int y, int w, int h, int rgb) => Fill(_px, x, y, w, h, rgb);
 
+    /// <summary>Copies a part of the picture to another place in it (not onto itself).</summary>
+    public void Copy(int x, int y, int w, int h, int toX, int toY)
+    {
+        var px = _px;
+        for (int row = 0; row < Math.Min(h, H - toY); row++)
+            Array.Copy(px, ((y + row) * W + x) * 4, px, ((toY + row) * W + toX) * 4, w * 4);
+    }
+
     static void Fill(byte[] px, int x, int y, int w, int h, int rgb)
     {
         for (int yy = Math.Max(0, y); yy < Math.Min(H, y + h); yy++)

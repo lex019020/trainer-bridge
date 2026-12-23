@@ -225,7 +225,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
    - "+" — press the selected item;
    - hold "+" (0.6 s) — back (the arrow in the corner, Cancel, No, Resume Ride, Skip);
    - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…); on
-     the profile selection screen, the profile under the frame (the first one while the frame is elsewhere);
+     the profile selection screen, the profile under the frame (the first one while the frame is elsewhere), and on a
+     calendar day with several workouts the one under the frame;
    - on the home screen also: hold Z — calendar, hold A — workouts, hold B — settings.
    - at the end of a ride: **hold B, then A** (the pause menu, the workout summary) — save and exit: the bridge presses
      End Ride, Upload, closes the reward, claims LEVEL UP and a milestone, closes the streak rules and goes on to the home screen by
@@ -263,14 +264,18 @@ gears will work, but the load may differ from the calculated one; you can adjust
    "scroll down" items at the top and bottom (mouse wheel). Scrolling is continuous: on the last card in a direction, pressing
    on in that direction scrolls the list and the frame stays at the edge (it never stops on the scroll strips at a
    list's edges), so holding the course through a list is just
-   pressing the same letter again. The calendar has month arrows. In settings, on the
+   pressing the same letter again. The calendar has month arrows; a day opens with the frame on its workout's Load,
+   and with several workouts the frame goes over each one's Load. In settings, on the
    Equipment tab: Gradient has presets 0 / 50 / 100 %, Gear Step ±10 % (the bridge drags the slider), hold Y — Save.
    In a ride, a long press of Y (0.8 s) opens the pause menu (the Y badge with an arc sits on the Menu button). The
    pause menu has "Devices", and **holding A** opens the device screen, connects OpenBikeControl and the sensors that
    are not connected yet, and returns to the pause menu. Its settings icon (the cog) opens the settings during the ride:
    Equipment, Gradient 0 / 50 / 100 %; Save or Cancel goes straight back to the ride (not to the pause menu). After a ride is uploaded, "+" closes the reward window.
-   Closing MyWhoosh from settings takes **two different buttons**: hold Z, then A (any other button or 4 s cancels);
-   on the profile selection screen, "+" twice. MyWhoosh closes immediately, without asking, so the bridge asks itself.
+   Closing MyWhoosh takes **two different buttons**: hold Z, then A (any other button or 4 s cancels), in the settings
+   and on the screens of its start: the profile selection, the login and the device screen (the last two have no power
+   button, so the bridge goes on by itself: back to the profiles, or through the settings). On the profile selection
+   screen the power button is also an item: "+" twice. MyWhoosh closes immediately, without asking, so the bridge asks
+   itself.
    The profile selection screen has every profile card and the dashed "+" card (another account), found wherever they
    are; "+" on it opens MyWhoosh's login, where the frame moves over Email, Password, the eye, Remember Me, Login and
    the rest: "+" on a field only clicks into it, the keyboard types the text (the bridge never types anything there).
