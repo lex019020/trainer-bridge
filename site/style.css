@@ -113,6 +113,16 @@ ul.ticks.amber li .i { color: var(--amber); }
 .screen .bar { position: absolute; left: 3%; right: 3%; bottom: 4%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .18); }
 .screen .bar::before { content: ""; position: absolute; inset: 0 62% 0 0; border-radius: 2px; background: #e9eef0; }
 
+/* tabs: two radio buttons and their labels, so they work without a script */
+.tabs { position: relative; }
+.tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+.tab-bar { display: inline-flex; gap: 4px; padding: 5px; margin-bottom: 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-2); }
+.tab-bar label { padding: 10px 20px; border-radius: 10px; font: 600 16px var(--display); color: var(--muted); cursor: pointer; }
+.tab-bar label:hover { color: var(--text); }
+#two-clicks:checked ~ .tab-bar [for="two-clicks"], #one-click:checked ~ .tab-bar [for="one-click"] { background: var(--green); color: var(--green-ink); }
+#two-clicks:focus-visible ~ .tab-bar [for="two-clicks"], #one-click:focus-visible ~ .tab-bar [for="one-click"] { outline: 2px solid var(--text); outline-offset: 2px; }
+#two-clicks:checked ~ .for-one, #one-click:checked ~ .for-two { display: none; }
+
 /* clicks */
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .pucks { display: flex; justify-content: center; gap: 30px; margin: 4px 0 18px; }
