@@ -627,8 +627,14 @@ public static class MenuScreens
     static readonly MenuTarget HomeFreeRide = T("Free Ride", 75, 615, 294, 309), HomeWorkout = T("Workout", 705, 285, 293, 309),
         HomeCalendar = T("calendar", 1197, 189, 71, 71), HomeSettings = T("settings", 1785, 35, 69, 69);
 
+    /// <summary>
+    /// What every home screen shows: the yellow Training Plans and blue Arcade tiles, the white circle of the settings
+    /// and the white box of the energy points. Nothing of the row under the name: it moves (<see cref="HomeNoEvent"/>).
+    /// </summary>
+    static readonly Probe[] HomeProbes = [P(750, 640, 0xFACF35), P(720, 800, 0x2980CF), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)];
+
     public static readonly MenuScreen Home = new(ScreenName.Home,
-        [P(1231, 223, 0x7A6210), P(750, 640, 0xFACF35), P(1820, 69, 0xFEFDFD), P(1060, 69, 0xFFFFFF)],
+        [P(1231, 223, 0x7A6210), .. HomeProbes],
         // only what the bridge can work with (Live Coach, MyBunch, Training Plans, Arcade are left out)
         [HomeFreeRide, HomeWorkout, HomeCalendar, T("devices", 1520, 37, 133, 65), HomeSettings, T("Events", 75, 285, 609, 309),
          T("Garage", 1021, 615, 293, 309)],
@@ -636,6 +642,33 @@ public static class MenuScreens
         // quick ways out of the home screen: hold Z calendar, A workouts, B settings (Y: Free Ride)
         HoldZ: HomeCalendar, HoldA: HomeWorkout, HoldB: HomeSettings,
         Legend: new(960, 1018));           // the bottom edge, over Missions (the legend is long here: four held buttons)
+
+    /// <summary>How far left the rider's box and the calendar move when the season's event chest is not in their row.</summary>
+    public const int HomeEventWidth = 366;
+    static readonly MenuTarget HomeCalendarNoEvent = HomeCalendar with { Area = HomeCalendar.Area with { X = HomeCalendar.Area.X - HomeEventWidth } };
+
+    /// <summary>
+    /// The home screen between two seasonal events (seen 2026-12-28): the event's chest ("Ends Dec 25, 2026") between My
+    /// Streak and the rider's FTP / Weight / W/kg box is gone, so that box and the calendar sit further left. The same
+    /// screen otherwise, with the same name: unknown, the Clicks steered there.
+    /// </summary>
+    public static readonly MenuScreen HomeNoEvent = Home with
+    {
+        Probes = [P(1231 - HomeEventWidth, 223, 0x7A6210), .. HomeProbes],
+        Targets = [.. Home.Targets.Select(t => t == HomeCalendar ? HomeCalendarNoEvent : t)],
+        HoldZ = HomeCalendarNoEvent,
+    };
+
+    /// <summary>The home screen with its calendar somewhere else (an event of another width): all but the calendar works.</summary>
+    public static readonly MenuScreen HomeOtherRow = Home with
+    {
+        Probes = HomeProbes,
+        Targets = [.. Home.Targets.Where(t => t != HomeCalendar)],
+        HoldZ = null,
+    };
+
+    /// <summary>Is this the home screen (whatever its row under the name shows)?</summary>
+    public static bool IsHome(MenuScreen? s) => s?.Name == ScreenName.Home;
 
     /// <summary>The riding view: not a menu; long Y opens the pause menu with its Menu button.</summary>
     public static readonly MenuScreen Ride = new(ScreenName.Ride,
@@ -651,7 +684,7 @@ public static class MenuScreens
     [
         Loading, LoadingLogo, LoadingMap, Discard, WorkoutSummary, Summary, SummarySecondary, UnsavedRide, RideReward, LevelUp, Milestone, StreakIntro, MyStreak, Paused, CalendarPanel, Calendar, EventDetail, WorkoutDetail, FavoritesEmpty, WorkoutList, WorkoutCategories, Workouts,
         Events, EventsEmpty, ItemClaimed, Garage,
-        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, DevicesInRideCleanUp, Home, Ride,
+        Routes, Worlds, SettingsEquipment, Settings, NoDeviceFound, AvailableDevices, Login, SelectProfile, Devices, DevicesInRide, DevicesInRideCleanUp, Home, HomeNoEvent, HomeOtherRow, Ride,
     ];
 
     // How light or dark each UI element the finders look for is (measured on the screenshots): Rgb.IsWhite is every

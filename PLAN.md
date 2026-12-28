@@ -352,7 +352,7 @@ and gravel groupsets is ~0.73–1.0 (0.75 in the Zwift table).
      (ALL Workouts) — no visible focus. 0x15 "back" and 0x16 "menu" don't work anywhere.
    - Home screen: tiles Events (75–684, 285–594), Workout (705–998, 285–594), Live Coach (1021–1314, 285–594),
      Free Ride (75–369, 615–924), MyBunch, Training Plans, Arcade, Garage; at the top devices "2" (1586, 69),
-     settings (1820, 69), calendar (1231, 223). The bridge's window covers the Free Ride tile.
+     settings (1820, 69), calendar (1231, 223; 865 when no seasonal event has its chest in that row, seen 2026-12-28). The bridge's window covers the Free Ride tile.
    - "Back" is almost everywhere an arrow in the top left corner (52, 63); the device connection screen has none, you leave with Ride
      (1671, 1010); in the list of found devices — an arrow at the bottom left (88, 1006).
    - World routes: cards on the left (a click selects the route and updates the map), Ride (1710, 1024).

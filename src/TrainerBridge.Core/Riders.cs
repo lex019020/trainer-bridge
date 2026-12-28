@@ -31,9 +31,12 @@ public static partial class RiderText
     /// box) and the pause menu (the name, "Male | 180cm | 72kg" under it); null on other screens.
     /// </summary>
     public static (Area Name, Area Weight)? Regions(MenuScreen s) =>
-        s == MenuScreens.Home ? (new Area(270, 34, 640, 56), new Area(830, 188, 340, 74))
+        s == MenuScreens.Home ? (HomeName, HomeWeight)
+        : s == MenuScreens.HomeNoEvent ? (HomeName, HomeWeight with { X = HomeWeight.X - MenuScreens.HomeEventWidth })
         : s == MenuScreens.Paused ? (new Area(436, 360, 1000, 54), new Area(436, 420, 560, 56))
         : null;
+
+    static readonly Area HomeName = new(270, 34, 640, 56), HomeWeight = new(830, 188, 340, 74);
 
     [GeneratedRegex(@"(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)\s*(kg|kq|lbs?|ibs?)\b", RegexOptions.IgnoreCase)]
     private static partial Regex WeightPattern();

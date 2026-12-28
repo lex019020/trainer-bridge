@@ -68,6 +68,9 @@ sealed class ClickClient : BleLink, IClickDevice
     /// </summary>
     public Func<bool> RestWhen { get; set; } = () => false;
 
+    /// <summary>While this says so a RESET that is due waits (see <see cref="IClickDevice.ResetWaitsWhen"/>).</summary>
+    public Func<TimeSpan, bool> ResetWaitsWhen { get; set; } = _ => false;
+
     /// <summary>What the left puck's frames say about its Zwift unlock on this connection (always Unknown on the right one).</summary>
     public ClickUnlock Unlock => _side == ClickSide.Left ? _unlock.Verdict(DateTime.UtcNow, VouchedWhen()) : ClickUnlock.Unknown;
 
@@ -267,6 +270,7 @@ sealed class ClickClient : BleLink, IClickDevice
                             Log.Info($"{_tag}: the left Click is gone or not enabled: keep-alive RESET again");
                             continue;
                         }
+                        if (ResetWaitsWhen(up)) continue; // the left puck is being decided: enabled, it spares this one the RESET
                         if (left && _keepAlive == ClickKeepAlive.Auto)
                         {
                             // enabled (the Zwift app or an unlock helper): it does not lock, and connected it does not sleep

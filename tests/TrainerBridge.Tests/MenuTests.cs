@@ -25,6 +25,33 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Null(Make(new FakeScreen()).Nav.Recognize());
     }
 
+    /// <summary>
+    /// The season's event ended (2026-12-28): its chest left the row under the name, the calendar moved left with the
+    /// rider's box, and the home screen was unknown. With the calendar anywhere else the rest still works.
+    /// </summary>
+    [Fact]
+    public void TheHomeScreenIsKnownWithoutTheEventChest()
+    {
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.HomeNoEvent));
+        Assert.Same(MenuScreens.HomeNoEvent, nav.Recognize()?.Screen);
+        nav.Handle(MenuKey.HoldZ);
+        Assert.Equal((866, 224), pointer.Clicks.Single());                 // the calendar where it is now
+
+        var other = Make(new FakeScreen(MenuScreens.HomeOtherRow));
+        Assert.Same(MenuScreens.HomeOtherRow, other.Nav.Recognize()?.Screen);
+        Assert.DoesNotContain(other.Nav.Recognize()!.Targets, t => t.Name == "calendar");
+        other.Nav.Handle(MenuKey.HoldZ);
+        Assert.Empty(other.Pointer.Clicks);
+        other.Nav.Handle(MenuKey.HoldA);
+        Assert.Single(other.Pointer.Clicks);                               // Workout
+
+        Assert.All([MenuScreens.Home, MenuScreens.HomeNoEvent, MenuScreens.HomeOtherRow], s => Assert.True(MenuScreens.IsHome(s)));
+        Assert.False(MenuScreens.IsHome(MenuScreens.Worlds));
+        // the rider's weight is read where the box is
+        Assert.Equal(RiderText.Regions(MenuScreens.Home)!.Value.Weight.X - 366, RiderText.Regions(MenuScreens.HomeNoEvent)!.Value.Weight.X);
+        Assert.Null(RiderText.Regions(MenuScreens.HomeOtherRow));
+    }
+
     [Fact]
     public void ClickPressesWaitWhileTheBridgePressesByItself()
     {
@@ -922,7 +949,7 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         int checkedFiles = 0;
         var expected = new Dictionary<string, string?>
         {
-            ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
+            ["00-start"] = "home", ["00b-home-no-event"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
             ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["28c-devices-ride-cleanup"] = "devices (ride)", ["28d-devices-ride-cleanup-empty"] = "devices (ride)",["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["18b-favorites-empty"] = "favorites (empty)", ["16c-milestone"] = "milestone", ["16e-streak-intro-1"] = "streak intro", ["16f-streak-intro-2"] = "streak intro", ["16g-my-streak"] = "my streak", ["16d-ride-reward-claimed"] = "ride reward", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",

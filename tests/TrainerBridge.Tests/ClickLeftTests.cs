@@ -22,6 +22,17 @@ public class ClickLeftTests
         return [0xFF, 0x05, 0x00, .. Varint((ulong)(field << 3 | 2)), (byte)inner.Length, .. inner];
     }
 
+    /// <summary>2026-12-28: the right puck was reset at 50 s, 1.1 s before the left one turned out enabled.</summary>
+    [Fact]
+    public void TheRightPucksResetWaitsForTheLeftOnesVerdict()
+    {
+        static TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+        Assert.True(LeftUnlockCheck.RightWaits(S(50), true, ClickUnlock.Unknown));
+        Assert.False(LeftUnlockCheck.RightWaits(S(50), true, ClickUnlock.NotEnabled));   // it needs its RESET
+        Assert.False(LeftUnlockCheck.RightWaits(S(50), false, ClickUnlock.Unknown));     // no left puck connected
+        Assert.False(LeftUnlockCheck.RightWaits(S(60), true, ClickUnlock.Unknown));      // it would fall asleep at 66 s
+    }
+
     [Fact]
     public void LeftButtonsHaveTheirOwnBits()
     {

@@ -35,6 +35,18 @@ public sealed class LeftUnlockCheck
     /// then on is not counted.
     /// </summary>
     public static readonly TimeSpan DecideAt = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// The right puck, awake this long since it (re)connected, gets its RESET even with the left one undecided: it
+    /// switches itself off at 66 s.
+    /// </summary>
+    public static readonly TimeSpan RightWaitsUntil = TimeSpan.FromSeconds(60);
+    /// <summary>
+    /// The right puck's RESET is due, but the left one is connected and may turn out enabled any moment, and then the
+    /// right one needs none: wait for that. (2026-12-28: the RESET went out 1.1 s before the left one's verdict.)
+    /// </summary>
+    public static bool RightWaits(TimeSpan rightUp, bool leftConnected, ClickUnlock left) =>
+        leftConnected && left == ClickUnlock.Unknown && rightUp < RightWaitsUntil;
+
     /// <summary>A not enabled puck stops sending button frames about 48–52 s after connecting: one after this proves it enabled.</summary>
     public static readonly TimeSpan LockAfter = TimeSpan.FromSeconds(55);
 
