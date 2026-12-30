@@ -25,6 +25,33 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Null(Make(new FakeScreen()).Nav.Recognize());
     }
 
+    /// <summary>
+    /// The season's event ended (2026-12-28): its chest left the row under the name, the calendar moved left with the
+    /// rider's box, and the home screen was unknown. With the calendar anywhere else the rest still works.
+    /// </summary>
+    [Fact]
+    public void TheHomeScreenIsKnownWithoutTheEventChest()
+    {
+        var (nav, pointer, _) = Make(new FakeScreen(MenuScreens.HomeNoEvent));
+        Assert.Same(MenuScreens.HomeNoEvent, nav.Recognize()?.Screen);
+        nav.Handle(MenuKey.HoldZ);
+        Assert.Equal((866, 224), pointer.Clicks.Single());                 // the calendar where it is now
+
+        var other = Make(new FakeScreen(MenuScreens.HomeOtherRow));
+        Assert.Same(MenuScreens.HomeOtherRow, other.Nav.Recognize()?.Screen);
+        Assert.DoesNotContain(other.Nav.Recognize()!.Targets, t => t.Name == "calendar");
+        other.Nav.Handle(MenuKey.HoldZ);
+        Assert.Empty(other.Pointer.Clicks);
+        other.Nav.Handle(MenuKey.HoldA);
+        Assert.Single(other.Pointer.Clicks);                               // Workout
+
+        Assert.All([MenuScreens.Home, MenuScreens.HomeNoEvent, MenuScreens.HomeOtherRow], s => Assert.True(MenuScreens.IsHome(s)));
+        Assert.False(MenuScreens.IsHome(MenuScreens.Worlds));
+        // the rider's weight is read where the box is
+        Assert.Equal(RiderText.Regions(MenuScreens.Home)!.Value.Weight.X - 366, RiderText.Regions(MenuScreens.HomeNoEvent)!.Value.Weight.X);
+        Assert.Null(RiderText.Regions(MenuScreens.HomeOtherRow));
+    }
+
     [Fact]
     public void ClickPressesWaitWhileTheBridgePressesByItself()
     {
@@ -896,6 +923,119 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(new byte[] { 0x14 }, obc);
     }
 
+    /// <summary>
+    /// A world's routes with OpenBikeControl: cards 283 px apart, the framed one, and the chosen one's name on the right.
+    /// A name is a row of bars, white on the card and dark on the right, in the places measured on the screenshots.
+    /// </summary>
+    static void Routes(FakeScreen screen, int framed, string chosen, params string[] names)
+    {
+        screen.Show(MenuScreens.Routes);
+        screen.Fill(0, 206, 748, 780, 0x3A5AD4);                              // the list's blue
+        for (int i = 0; i < names.Length; i++)
+        {
+            int middle = 359 + i * 283;
+            screen.Fill(79, middle - 126, 590, 252, 0x406040);
+            if (i != framed) continue;
+            screen.Fill(50, middle - 138, 647, 276, 0xF7CF3A);                // the frame, its corners round
+            screen.Fill(53, middle - 135, 641, 270, 0x406040);
+            foreach (int x in new[] { 50, 694 })
+                foreach (int y in new[] { middle - 138, middle + 131 }) screen.Fill(x, y, 3, 7, 0x3A5AD4);
+            Name(names[i], 71, middle - 107, 0xFFFFFF);
+        }
+        Name(chosen, 779, 147, 0x3B4254);
+
+        void Name(string name, int x, int y, int rgb)
+        {
+            foreach (char c in name) { screen.Fill(x, y + (c % 3) * 5, 4 + c % 7, 22, rgb); x += 16; }
+        }
+    }
+
+    /// <summary>
+    /// The route list with MyWhoosh's focus: up and down only move its frame, and Ride started the route shown on the
+    /// right, the one clicked last (2026-12-30). Now the framed route is clicked once the frame rests.
+    /// </summary>
+    [Fact]
+    public void TheFramedRouteIsChosenOnceTheFocusRests()
+    {
+        string[] names = ["Ardennes", "Bruges", "Ghent"];
+        var clock = new FakeClock();
+        var screen = new FakeScreen();
+        int framed = 0;
+        string chosen = names[0];
+        void Draw() => Routes(screen, framed, chosen, names);
+        Draw();
+        // MyWhoosh chooses the card that is clicked, whichever is framed
+        var (nav, pointer, obc) = Make(screen, clock: clock, onClick: p =>
+        {
+            if (p.X < 748) { chosen = names[(p.Y - 221) / 283]; Draw(); }
+        });
+        void Look(int ms) { for (int t = 0; t < ms; t += 40) { clock.Advance(TimeSpan.FromMilliseconds(40)); nav.Observe(); } }
+        void Down() { nav.Handle(MenuKey.Down); framed = Math.Min(framed + 1, 2); Draw(); }
+
+        nav.Observe();
+        Down();
+        Look(200);
+        Down();                                                               // walking on: nothing is clicked on the way
+        Assert.Empty(pointer.Clicks);
+        Look(1000);
+        Assert.Equal((373, 925), pointer.Clicks.Single());                    // the route it stopped on, once
+        Assert.Equal("Ghent", chosen);
+        Down();                                                               // the end of the list: it is chosen already
+        Look(2000);
+        Assert.Single(pointer.Clicks);
+        nav.Handle(MenuKey.Activate);                                         // "+" on the chosen route: "select" as before
+        Assert.Equal(0x14, obc[^1]);
+
+        // Ride right after an arrow: the framed route first, then Ride
+        nav.Handle(MenuKey.Up);
+        framed = 1; Draw();
+        Assert.Contains("clicked Ride", nav.Handle(MenuKey.Main));
+        Assert.Equal([(373, 925), (373, 642), (1710, 1025)], pointer.Clicks);
+        Assert.Equal("Bruges", chosen);
+    }
+
+    /// <summary>A lost click on the framed route is clicked once more, and never more than that; Ride still goes on.</summary>
+    [Fact]
+    public void ALostClickOnTheFramedRouteIsClickedOnceMore()
+    {
+        var clock = new FakeClock();
+        var screen = new FakeScreen();
+        Routes(screen, 0, "Ardennes", "Ardennes", "Bruges");
+        var (nav, pointer, _) = Make(screen, clock: clock);
+        nav.Observe();
+        nav.Handle(MenuKey.Down);
+        Routes(screen, 1, "Ardennes", "Ardennes", "Bruges");                  // the frame moved, no click changes the right side
+        nav.Handle(MenuKey.Main);
+        Assert.Equal([(373, 642), (373, 642), (1710, 1025)], pointer.Clicks);
+
+        // back drops the choice: nothing is clicked on the screen it leads to
+        (nav, pointer, _) = Make(screen, clock: clock);
+        nav.Observe();
+        nav.Handle(MenuKey.Down);
+        nav.Handle(MenuKey.Back);
+        screen.Show(MenuScreens.Worlds);
+        for (int i = 0; i < 50; i++) { clock.Advance(TimeSpan.FromMilliseconds(40)); nav.Observe(); }
+        Assert.Equal((60, 60), pointer.Clicks.Single());
+    }
+
+    /// <summary>A route whose name begins like the chosen one's is another route.</summary>
+    [Fact]
+    public void ALongerRouteNameIsNotTheChosenOne()
+    {
+        var choice = MenuScreens.Routes.Choice!;
+        bool Shown(string framed, string chosen)
+        {
+            var screen = new FakeScreen();
+            Routes(screen, 0, chosen, framed);
+            var r = new ProbeReader(screen);
+            return choice.Shown(r, choice.Framed(r)!.Value);
+        }
+        Assert.True(Shown("Arctic Trail", "Arctic Trail"));
+        Assert.False(Shown("Arctic Trail Reverse", "Arctic Trail"));
+        Assert.False(Shown("Arctic Trail", "Arctic Trail Reverse"));
+        Assert.Null(choice.Framed(new ProbeReader(new FakeScreen(MenuScreens.Routes))));
+    }
+
     [Fact]
     public void SliderStepsDragTheHandle()
     {
@@ -922,7 +1062,7 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
         int checkedFiles = 0;
         var expected = new Dictionary<string, string?>
         {
-            ["00-start"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes",
+            ["00-start"] = "home", ["00b-home-no-event"] = "home", ["01-freeride"] = "worlds", ["03-belgium-select"] = "routes", ["07-routes-select"] = "routes", ["09-click-bruges"] = "routes",
             ["11-ride"] = "ride", ["ride-hud-2"] = "ride", ["13-ride-menu"] = "paused", ["13b-ride-menu-stats"] = "paused", ["13c-pause"] = "paused", ["28b-devices-ride"] = "devices (ride)", ["28c-devices-ride-cleanup"] = "devices (ride)", ["28d-devices-ride-cleanup-empty"] = "devices (ride)",["14-end-ride"] = "ride summary", ["17b-workout-summary"] = "workout summary", ["18b-favorites-empty"] = "favorites (empty)", ["16c-milestone"] = "milestone", ["16e-streak-intro-1"] = "streak intro", ["16f-streak-intro-2"] = "streak intro", ["16g-my-streak"] = "my streak", ["16d-ride-reward-claimed"] = "ride reward", ["14b-end-ride-secondary"] = "ride summary (secondary power)", ["16b-ride-reward"] = "ride reward",
             ["15-discard"] = "yes / no", ["17-workout"] = "workouts", ["18-all-workouts"] = "workout list",
             ["37-categories"] = "workout categories", ["39-workout-card"] = "workout", ["22-calendar"] = "calendar", ["22b-calendar-wednesday"] = "calendar", ["01b-worlds-workout"] = "worlds",
@@ -949,6 +1089,17 @@ public class MenuTests(Xunit.Abstractions.ITestOutputHelper output)
                 var (mouse, _, _) = Make(FakeScreen.FromFile(file), obcOn: () => false);
                 var found = mouse.Recognize()!.Targets.Where(t => !t.Name.Contains("scroll")).ToList();
                 Assert.True(found.Count == (name == "07-routes-select" ? 3 : 4), $"{name}: {string.Join(", ", found.Select(t => $"{t.Name} {t.Area}"))}");
+            }
+            if (name is "03-belgium-select" or "07-routes-select" or "09-click-bruges")
+            {
+                // the framed card and whether the right side shows it: Ardennes twice, Bruges framed over Ardennes, Bruges chosen
+                foreach (var source in new TrainerBridge.Core.Platform.IScreen[] { FakeScreen.FromFile(file), new BiggerScreen(FakeScreen.FromFile(file), 2560, 1440) })
+                {
+                    var r = new ProbeReader(source);
+                    var card = MenuScreens.Routes.Choice!.Framed(r);
+                    Assert.InRange(card!.Value.Cy, name == "03-belgium-select" ? 356 : 639, name == "03-belgium-select" ? 361 : 644);
+                    Assert.True(MenuScreens.Routes.Choice!.Shown(r, card.Value) == (name != "07-routes-select"), $"{name}: the chosen route");
+                }
             }
             var (nav, _, _) = Make(FakeScreen.FromFile(file));
             var s = nav.Recognize();

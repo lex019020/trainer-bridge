@@ -42,7 +42,7 @@ public sealed class RideFinisher(MenuNavigator menus, ScreenWatcher watcher, Tim
         if (DateTime.UtcNow - _since > _timeout) { _requested = false; Log.Warn("save and exit: gave up (the home screen did not come)"); return; }
         var st = watcher.Look();
         if (!st.MyWhooshInFront || st.Menu?.Screen is not { } screen) return;   // unknown: loading, a popup
-        if (screen == MenuScreens.Home) { _requested = false; Log.Info("save and exit: done, home screen"); return; }
+        if (MenuScreens.IsHome(screen)) { _requested = false; Log.Info("save and exit: done, home screen"); return; }
         var wait = Uploads.Contains(screen.Name) ? _retry * 4 : _retry;
         if (_pressedOn == screen.Name && DateTime.UtcNow - _pressed < wait) return;  // its press is on the way
         string? what = Press(screen);

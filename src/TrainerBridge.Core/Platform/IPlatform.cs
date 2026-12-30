@@ -117,6 +117,11 @@ public interface IClickDevice : IDeviceLink
     /// sleep then); when it turns false, the RESET comes at the next pause in the presses.
     /// </summary>
     Func<bool> RestWhen { get; set; }
+    /// <summary>
+    /// True (given the time since this puck connected): a RESET that is due waits (the right puck while the left one's
+    /// unlock is being decided, <see cref="LeftUnlockCheck.RightWaits"/>).
+    /// </summary>
+    Func<TimeSpan, bool> ResetWaitsWhen { get; set; }
     /// <summary>What the left puck's frames say about its Zwift unlock on this connection (Unknown on the right puck).</summary>
     ClickUnlock Unlock { get; }
     /// <summary>

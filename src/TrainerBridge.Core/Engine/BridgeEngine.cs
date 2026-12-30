@@ -201,7 +201,10 @@ public sealed class BridgeEngine : IAsyncDisposable
             // with the left puck connected and enabled (so not rebooted by its own keep-alive) the right one does not
             // sleep: it needs no RESET then (tried live: idle 136 s, 70 s past its usual sleep)
             if (cfg.LeftClickKeepAlive != ClickKeepAlive.Reset)
+            {
                 _click.RestWhen = () => _left is { IsConnected: true, Unlock: ClickUnlock.Enabled };
+                _click.ResetWaitsWhen = up => _left is { } l && LeftUnlockCheck.RightWaits(up, l.IsConnected, l.Unlock);
+            }
             _left.Pressed += OnLeftClick;
             _left.Released += OnLeftClickReleased;
             _left.ReadyChanged += r => Log.Info($"left click {(r ? "connected" : "asleep/disconnected")}");

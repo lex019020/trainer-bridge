@@ -221,7 +221,8 @@ gears will work, but the load may differ from the calculated one; you can adjust
    - Y / Z / A / B — the frame up / left / right / down, to the nearest item in that direction (the letters on the
      Click form a diamond); on worlds and routes they move MyWhoosh's own focus (with OpenBikeControl on; while it is
      off, for example after setting the devices up by hand, the frame moves over the world and route cards and "+"
-     clicks them);
+     clicks them); a route is chosen as soon as MyWhoosh's frame rests on it: its map shows on the right, and Ride
+     starts it;
    - "+" — press the selected item;
    - hold "+" (0.6 s) — back (the arrow in the corner, Cancel, No, Resume Ride, Skip);
    - hold Y — the screen's main button (Free Ride, Ride, Resume Ride, Load, Participate, Done, Upload, Save…); on

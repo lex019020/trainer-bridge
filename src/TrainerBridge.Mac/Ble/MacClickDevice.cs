@@ -91,6 +91,7 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
 
     public Func<bool> KeepAwakeWhen { get; set; } = () => true;
     public Func<bool> RestWhen { get; set; } = () => false;
+    public Func<TimeSpan, bool> ResetWaitsWhen { get; set; } = _ => false;
     public Func<bool> VouchedWhen { get; set; } = () => false;
     public Func<bool> ConnectWhen { get; set; } = () => true;
     public string? UnlockHelper { get; set; } = "";
@@ -223,6 +224,7 @@ sealed class MacClickDevice : IClickDevice, IMacBleConsumer
                         Log.Info($"{_tag}: the left Click is gone or not enabled: keep-alive RESET again");
                         continue;
                     }
+                    if (ResetWaitsWhen(up)) continue; // the left puck is being decided: enabled, it spares this one the RESET
                     if (left && _keepAlive == ClickKeepAlive.Auto)
                     {
                         if (unlock == ClickUnlock.Enabled) continue;

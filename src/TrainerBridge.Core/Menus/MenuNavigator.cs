@@ -224,7 +224,7 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         var r = new ProbeReader(screen);
         var chosen = Choose(r);
         // (before the state: a screen entered anew starts on its first item)
-        pressedAgain = MyWhooshInFront && Track(chosen?.Name);
+        pressedAgain = MyWhooshInFront && (Track(chosen?.Name) || ChooseFramed(r, chosen));
         var state = Build(r, chosen, keep: true);
         Last = state;
         // (pressed again: the screen is changing, this look is not fresh)
@@ -366,6 +366,9 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             RaiseClicked();
             // the last press shows first (the auto setup's Pair: a "+" right after it pressed the list MyWhoosh was leaving)
             AwaitSettled();
+            // Ride starts the chosen route: the framed one is chosen first. Moving on or back drops that choice
+            if (key is MenuKey.Main or MenuKey.Activate or MenuKey.Right) AwaitChosen();
+            else if (key is MenuKey.Up or MenuKey.Down or MenuKey.Next or MenuKey.Prev or MenuKey.Back) lock (_gate) _choosing = null;
             lock (_gate)
             {
                 // moving the frame needs no new look at the screen when the last one is fresh: instant
@@ -609,8 +612,72 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
         });
     }
 
+    // ---- the route list: MyWhoosh's focus only frames a card there, a click chooses it
+
+    /// <summary>
+    /// The focus moved in a list where a click chooses (<see cref="FocusChoice"/>): the framed card is clicked once it
+    /// rests. <paramref name="At"/>: where the frame was in the last look (it is clicked when it stands still).
+    /// </summary>
+    sealed record Choosing(string Screen, DateTime Due, Area? At = null, int Clicks = 0);
+    Choosing? _choosing;
+
+    /// <summary>
+    /// One look's step towards the framed card being the chosen one (<see cref="MenuTiming.ChooseAfter"/>): true when it
+    /// clicked. Until 2026-12-30 only the frame moved, and Ride started the route shown before. Under the lock.
+    /// </summary>
+    bool ChooseFramed(ProbeReader r, MenuScreen? on)
+    {
+        if (_choosing is not { } c) return false;
+        if (on is not null && on.Name != c.Screen || !ObcOn) { _choosing = null; return false; }
+        if (_busyWho is not null || on?.Choice is not { } choice || choice.Framed(r) is not { } card)
+        {
+            if (Now - c.Due <= MenuTiming.ChosenShows) return false;
+            Log.Info($"menu {c.Screen}: no framed card found to click");
+            _choosing = null;
+            return false;
+        }
+        if (c.At is not { } was || Math.Abs(was.Cy - card.Cy) > 2) { _choosing = c with { At = card }; return false; }
+        if (Now < c.Due) return false;
+        if (choice.Shown(r, card))
+        {
+            if (c.Clicks > 0) Log.Info($"menu {c.Screen}: the framed card is the chosen one now");
+            _choosing = null;
+            return false;
+        }
+        if (c.Clicks == 2)
+        {
+            Log.Info($"menu {c.Screen}: clicked the framed card twice, its name does not show as chosen");
+            _choosing = null;
+            return false;
+        }
+        var a = card.Scale(r.ScaleX, r.ScaleY);
+        pointer.Click(a.Cx, a.Cy);
+        Log.Info($"menu {c.Screen}: clicked the framed card at {a.Cx},{a.Cy}");
+        _choosing = c with { Clicks = c.Clicks + 1, Due = Now + MenuTiming.ChosenShows };
+        Pressed(c.Screen, null, null);
+        return true;
+    }
+
+    /// <summary>Waits (out of the lock) until the framed card is the chosen one, if the focus has just moved.</summary>
+    void AwaitChosen()
+    {
+        var until = Now + MenuTiming.ChooseCap;
+        for (;;)
+        {
+            lock (_gate) if (_choosing is null) return;
+            if (!MyWhooshInFront) return;
+            if (Now >= until) { lock (_gate) _choosing = null; return; }
+            Observe();
+            _clock.Sleep(MenuTiming.BurstStep);
+        }
+    }
+
     string HandleObc(MenuState s, ObcNav obc, MenuKey key)
     {
+        // up and down in the list: the framed card is clicked once the focus rests (with the focus moved off the list by
+        // →, the frame stays on the chosen card and nothing is clicked)
+        if (s.Screen.Choice is not null && key is MenuKey.Up or MenuKey.Down or MenuKey.Next or MenuKey.Prev)
+            _choosing = new Choosing(s.Screen.Name, Now + MenuTiming.ChooseAfter);
         switch (key)
         {
             // MyWhoosh moves its own focus: the arrows go straight to it
@@ -620,6 +687,10 @@ public sealed class MenuNavigator(IScreen screen, IPointer pointer, IForegroundA
             case MenuKey.Right: return Tap(0x13, "right");
             case MenuKey.Next: return Tap(obc.Next, "next");
             case MenuKey.Prev: return Tap(obc.Prev, "previous");
+            // a framed card that is not the chosen one is clicked: only a click is known to choose it
+            case MenuKey.Activate when s.Screen.Choice is { } choice && new ProbeReader(screen) is var r
+                                       && choice.Framed(r) is { } card && !choice.Shown(r, card):
+                return Click(s, new MenuTarget("route (framed)", card));
             case MenuKey.Activate: _via = "select"; return Tap(obc.Select, "select");
             case MenuKey.Back: return s.Screen.Back is { } back ? Click(s, back) : "no back here";
             case MenuKey.Cancel: return "nothing asked here";
