@@ -58,6 +58,13 @@ public sealed record DeviceTile(string Name, Area Area, TileState State)
 public sealed record ObcNav(byte Next, byte Prev, byte Select);
 
 /// <summary>
+/// A list where MyWhoosh's own focus only frames a card and a click chooses it (the routes: the map and Ride stay with
+/// the route clicked last). <paramref name="Framed"/> finds the framed card, <paramref name="Shown"/> tells whether the
+/// screen shows what is on it as chosen.
+/// </summary>
+public sealed record FocusChoice(Func<ProbeReader, Area?> Framed, Func<ProbeReader, Area, bool> Shown);
+
+/// <summary>
 /// Where the legend of the Click buttons goes on a screen: its centre in reference pixels, laid out in a row or a
 /// column. A centre past an edge puts the panel against that edge (X = 1920: at the right edge).
 /// </summary>
@@ -88,7 +95,8 @@ public sealed record MenuScreen(
     LegendPlace? Legend = null,
     Func<ProbeReader, IReadOnlyList<MenuTarget>>? WithoutObc = null,
     bool MainFound = false,
-    bool NoRetry = false)
+    bool NoRetry = false,
+    FocusChoice? Choice = null)
 {
     // MainFound: the main button is on the screen only when it is among the found items (Load on a calendar day with a
     // workout to ride); otherwise there is none
@@ -96,6 +104,7 @@ public sealed record MenuScreen(
     // turned the OpenBikeControl remote on (that is done on the device screen, once per session)
     // NoRetry: a second press could undo or confirm something here (a pairing, a question, a field, closing MyWhoosh):
     // a press that seems lost is never pressed again by itself
+    // Choice: MyWhoosh's focus (Obc) only frames a card here; the bridge clicks the framed one once the focus rests
 
     /// <summary>The target a held letter clicks (holding Y: the main button), or null.</summary>
     public MenuTarget? Hold(MenuKey key) => key switch
@@ -396,7 +405,8 @@ public static class MenuScreens
         Main: T("Ride", 1530, 990, 360, 70),
         Obc: new ObcNav(Next: 0x11, Prev: 0x10, Select: 0x14),
         Legend: new(1320, 62),             // above the route name and the map
-        WithoutObc: RouteCards);
+        WithoutObc: RouteCards,
+        Choice: new FocusChoice(FramedRoute, ShowsRoute));
 
     public static readonly MenuScreen Worlds = new(ScreenName.Worlds,
         [P(30, 30, 0x3B4254), P(1000, 900, 0xA5ACB0), P(1060, 900, 0xECECEC), P(960, 960, 0xF2F3F5)],
@@ -880,6 +890,60 @@ public static class MenuScreens
         list.Add(new MenuTarget("scroll down", new Area(79, 1062, 590, 14), Wheel: -4, WheelAt: new Area(274, 600, 200, 60)));
         list.Add(new MenuTarget("scroll up", new Area(79, 206, 590, 8), Wheel: +4, WheelAt: new Area(274, 600, 200, 60)));
         return list;
+    }
+
+    const int RouteListTop = 206, RouteFrameCorner = 7;
+
+    /// <summary>
+    /// The route card in MyWhoosh's yellow frame, or null. The frame's sides (x 51 and 696) lie outside the other cards
+    /// (79 to 669), on the list's blue: nothing else is yellow on both at once. Its corners are round.
+    /// </summary>
+    static Area? FramedRoute(ProbeReader r)
+    {
+        static bool Yellow(int c) => Rgb.R(c) >= 215 && Rgb.G(c) is >= 165 and <= 225 && Rgb.B(c) <= 130;
+        int[][] left = [.. Enumerable.Range(49, 5).Select(x => Column(r, x, RouteListTop, Height))];
+        int[][] right = [.. Enumerable.Range(693, 6).Select(x => Column(r, x, RouteListTop, Height))];
+        var sides = Runs(Height - RouteListTop, i => left.Any(c => Yellow(c[i])) && right.Any(c => Yellow(c[i])), gap: 8, minLength: 200);
+        if (sides.Count == 0) return null;
+        var (start, length) = sides.MaxBy(s => s.Length);
+        return new Area(51, RouteListTop + start - RouteFrameCorner, 645, length + 2 * RouteFrameCorner);
+    }
+
+    /// <summary>
+    /// The route on the right is the one on the framed card: its name there (dark, at the top) and on the card (white)
+    /// are written in the same size, so they are laid over each other. On the screenshots 98 % of the letters' pixels
+    /// meet for the same route, 58 % for another. A longer name that starts the same leaves white past the title's end.
+    /// </summary>
+    static bool ShowsRoute(ProbeReader r, Area card)
+    {
+        const int x0 = 775, x1 = 1435, y0 = 138, rows = 52;   // the name on the right
+        const int left = 708, middle = 254;                   // the same letter on the card: 708 px to the left, 254 px less one card's middle down
+        const int cardEnd = 560;                              // (then the frame's arrow)
+        var title = new List<(int X, int Y)>();
+        for (int y = 0; y < rows; y++)
+        {
+            var row = r.Row(y0 + y, x0, x1);
+            for (int x = 0; x < row.Length; x++)
+                if (Rgb.IsDark(row[x], 110)) title.Add((x, y));
+        }
+        if (title.Count < 200) return false;
+        int end = title.Max(p => p.X);
+        int top = y0 + card.Cy - middle;
+        const int slack = 3;                                  // the frame's middle is found to a pixel or two
+        var white = new int[rows + 2 * slack][];
+        for (int y = 0; y < white.Length; y++) white[y] = r.Row(top + y - slack, x0 - left - slack, x1 - left + slack);
+        bool White(int x, int y) => Rgb.IsWhite(white[y + slack][x + slack], 215);
+        for (int dy = -slack; dy <= slack; dy++)
+            for (int dx = -slack; dx <= slack; dx++)
+            {
+                if (title.Count(p => White(p.X + dx, p.Y + dy)) < 0.85 * title.Count) continue;
+                int past = 0;
+                for (int y = 0; y < rows; y++)
+                    for (int x = end + 12; x < cardEnd; x++)
+                        if (White(x, y)) past++;
+                return past <= 0.05 * title.Count;
+            }
+        return false;
     }
 
     /// <summary>Runs of "card" pixels down the column at <paramref name="x"/> from y0 to y1 (min length), as (top, height).</summary>

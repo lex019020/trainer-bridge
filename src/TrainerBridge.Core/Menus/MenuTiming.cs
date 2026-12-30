@@ -55,6 +55,15 @@ public static class MenuTiming
     /// </summary>
     public static readonly TimeSpan PressSettle = TimeSpan.FromMilliseconds(400), PressCap = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// A list where a click chooses and MyWhoosh's focus only frames (<see cref="FocusChoice"/>, the routes): the framed
+    /// card is clicked once the focus has rested for <see cref="ChooseAfter"/> (walking on through the list clicks
+    /// nothing), and once more when it does not show as chosen <see cref="ChosenShows"/> after that. A press that needs
+    /// the choice (Ride) waits for it, for at most <see cref="ChooseCap"/>, more than both clicks take.
+    /// </summary>
+    public static readonly TimeSpan ChooseAfter = TimeSpan.FromMilliseconds(400), ChosenShows = TimeSpan.FromMilliseconds(800),
+        ChooseCap = TimeSpan.FromSeconds(4);
+
     /// <summary>How many screens the history keeps.</summary>
     public const int HistoryLength = 30;
 
